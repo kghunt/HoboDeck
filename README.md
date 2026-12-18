@@ -1,0 +1,48 @@
+# HoboDeck
+
+Touchscreen volume control for everyone in your current Discord call, plus the game you are playing.
+Runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows tray app.
+
+## Setting up
+
+Put `HoboDeck.exe` in a folder of its own, because it keeps its settings beside it, and run it.
+Everything is in the menu of its tray icon.
+
+1. **Install the firmware.** Choose **Install firmware on deck...** and click **Install**. If it asks, hold
+   BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on the board.
+2. **Connect Discord.** The setup window opens on first run. You register a free app in the Discord Developer
+   Portal, add the redirect `http://localhost` on its OAuth2 page, and paste in its Client ID and Client Secret.
+   Discord only allows this for an app of your own, so each person needs to do it once.
+3. **Start with Windows**, if you want it to.
+
+## Using it
+
+- Tap the **top half** of a tile for +10%, the **bottom half** for -10%.
+- **Hold** a tile to mute or unmute it. Changing the volume also unmutes.
+- A green border means that person is speaking.
+- The orange tile at the bottom right is the current game.
+- With more than five people, tap `<` or `>` in the top bar to change page.
+
+Volumes you set on the deck are remembered per person and put back the next time you share a call.
+Discord itself undoes them while the tray app is not running.
+
+## Screen
+
+**Screen** in the tray menu switches between landscape and portrait, either way up. If dark colours look
+white, toggle **Invert colours**: CYD panels differ. The deck remembers both.
+
+## Game detection
+
+The current game is the last foreground app that is in a game library folder (Steam, Epic, Xbox, GOG, Riot,
+EA, Ubisoft, Battle.net), or that is playing sound and fills the whole screen without a title bar.
+To correct it, exit the tray app and edit `hobodeck.json`: add exe names without `.exe` to `Games` or `NotGames`.
+
+## Building from source
+
+1. Compile `HoboDeck.ino` for "ESP32 Dev Module" into `build\`, with TFT_eSPI (its `User_Setup.h` set
+   for the CYD) and XPT2046_Touchscreen.
+2. Run `companion\build.ps1`, adding `-Zip` to make `release\HoboDeck.zip`. It uses the compiler built
+   into Windows and puts the firmware inside the exe. Exit the tray app first.
+
+`HoboDeck.exe --demo` shows made-up people. Never share `hobodeck.json` (your encrypted Discord keys) or
+`hobodeck.log` (Discord user IDs).

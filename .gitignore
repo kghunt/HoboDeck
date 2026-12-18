@@ -1,0 +1,9 @@
+# Private: encrypted Discord keys, saved volumes and Discord user IDs
+hobodeck.json*
+*.log
+
+# Generated
+build/
+release/
+backup/
+*.exe

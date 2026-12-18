@@ -1,0 +1,529 @@
+// Tray app: links the CYD deck (USB serial) to Discord and the current game's volume.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.IO.Ports;
+using System.Management;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace HoboDeck
+{
+    static class Log
+    {
+        static readonly object gate = new object();
+        static readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "hobodeck.log");
+
+        public static void Write(string text)
+        {
+            lock (gate)
+            {
+                try
+                {
+                    if (File.Exists(path) && new FileInfo(path).Length > 500000) File.Delete(path);
+                    File.AppendAllText(path, DateTime.Now.ToString("s") + "  " + text + Environment.NewLine);
+                }
+                catch (IOException) { }
+            }
+        }
+    }
+
+    static class Text
+    {
+        // The deck's fonts are ASCII only: strip accents, drop emoji and the rest.
+        public static string Ascii(string s)
+        {
+            if (s == null) return "";
+            var sb = new StringBuilder();
+            foreach (char c in s.Normalize(NormalizationForm.FormKD))
+                if (c >= ' ' && c <= '~') sb.Append(c);
+            return Regex.Replace(sb.ToString(), " +", " ").Trim();
+        }
+
+        public static string Field(string s, int max)
+        {
+            s = Ascii(s);
+            return s.Length > max ? s.Substring(0, max) : s;
+        }
+    }
+
+    // Saved next to the exe. Secrets are encrypted for this Windows user (DPAPI).
+    class Config
+    {
+        public string ClientId = "";
+        public string SecretEnc, AccessEnc, RefreshEnc;
+        public Dictionary<string, int> Volumes = new Dictionary<string, int>();
+        public List<string> Games = new List<string>();      // extra exe names to treat as games
+        public List<string> NotGames = new List<string>();   // exe names never to treat as games
+
+        public int Rotation = 1;       // 0 portrait, 1 landscape, 2 and 3 the same upside down
+        public bool Invert = true;
+
+        static readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "hobodeck.json");
+        readonly object gate = new object();
+
+        public static Config Load()
+        {
+            if (!File.Exists(path)) return new Config();
+            return new JavaScriptSerializer().Deserialize<Config>(File.ReadAllText(path)) ?? new Config();
+        }
+
+        void Save() { File.WriteAllText(path, new JavaScriptSerializer().Serialize(this)); }
+
+        [ScriptIgnore] public string ClientSecret { get { return Decrypt(SecretEnc); } }
+        [ScriptIgnore] public string AccessToken { get { return Decrypt(AccessEnc); } }
+        [ScriptIgnore] public string RefreshToken { get { return Decrypt(RefreshEnc); } }
+
+        public void SetApp(string id, string secret)
+        {
+            lock (gate)
+            {
+                ClientId = id;
+                if (secret != "") SecretEnc = Encrypt(secret);
+                AccessEnc = RefreshEnc = null;
+                Save();
+            }
+        }
+
+        public void SetTokens(string access, string refresh)
+        {
+            lock (gate) { AccessEnc = Encrypt(access); RefreshEnc = Encrypt(refresh); Save(); }
+        }
+
+        public void SetScreen(int rotation, bool invert)
+        {
+            lock (gate) { Rotation = rotation; Invert = invert; Save(); }
+        }
+
+        public int SavedVolume(string id)
+        {
+            lock (gate) { int v; return Volumes.TryGetValue(id, out v) ? v : -1; }
+        }
+
+        public void SaveVolume(string id, int volume)
+        {
+            lock (gate) { Volumes[id] = volume; Save(); }
+        }
+
+        public void UpdateIfSaved(string id, int volume)
+        {
+            lock (gate) { if (Volumes.ContainsKey(id)) { Volumes[id] = volume; Save(); } }
+        }
+
+        static string Encrypt(string s)
+        {
+            return s == null ? null : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser));
+        }
+
+        static string Decrypt(string s)
+        {
+            return s == null ? null : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, DataProtectionScope.CurrentUser));
+        }
+    }
+
+    // Finds the deck and keeps it linked.
+    class Deck
+    {
+        public Func<List<string>> Render;
+        public Action<string, char> Touched = delegate { };
+        public volatile string Port;
+        public Action<int> Linked = delegate { };   // passes the deck's firmware version
+
+        readonly object portGate = new object();
+        volatile bool paused;
+
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        readonly Queue<string> outbox = new Queue<string>();
+        volatile bool dirty = true;
+
+        public void Start() { new Thread(Run) { IsBackground = true, Name = "deck" }.Start(); }
+        public void Refresh() { dirty = true; wake.Set(); }
+
+        // Runs something that needs the serial port to itself, such as installing firmware.
+        public void WithPort(Action action)
+        {
+            paused = true;
+            wake.Set();
+            try { lock (portGate) action(); }
+            finally { paused = false; }
+        }
+
+        public void Speaking(string id, bool on)
+        {
+            lock (outbox) outbox.Enqueue("SPK\t" + id + "\t" + (on ? "1" : "0"));
+            wake.Set();
+        }
+
+        void Run()
+        {
+            while (true)
+            {
+                foreach (string name in Candidates())
+                {
+                    if (paused) break;
+                    try { lock (portGate) Link(name); }
+                    catch (Exception e)
+                    {
+                        if (Port != null) Log.Write("deck " + name + ": " + e.Message);
+                    }
+                    Port = null;
+                }
+                Thread.Sleep(2000);
+            }
+        }
+
+        // USB serial chips used on CYD boards: CH340 and CP210x.
+        public static List<string> Candidates()
+        {
+            var ports = new List<string>();
+            try
+            {
+                using (var search = new ManagementObjectSearcher("SELECT Name, DeviceID FROM Win32_PnPEntity WHERE Name LIKE '%(COM%'"))
+                    foreach (ManagementBaseObject d in search.Get())
+                    {
+                        string id = Convert.ToString(d["DeviceID"]);
+                        Match m = Regex.Match(Convert.ToString(d["Name"]), @"\((COM\d+)\)");
+                        if (m.Success && (id.Contains("VID_1A86") || id.Contains("VID_10C4"))) ports.Add(m.Groups[1].Value);
+                    }
+            }
+            catch (ManagementException e) { Log.Write("port scan: " + e.Message); }
+            return ports;
+        }
+
+        void Link(string name)
+        {
+            using (var port = new SerialPort(name, 115200))
+            {
+                // Both lines low keeps the ESP32 out of reset and bootloader mode.
+                port.DtrEnable = port.RtsEnable = false;
+                port.WriteTimeout = 2000;
+                port.Encoding = Encoding.ASCII;
+                port.Open();
+
+                // Only listen until it introduces itself, so other serial boards are never written to.
+                var pending = new StringBuilder();
+                DateTime lastSeen = DateTime.UtcNow, lastPing = DateTime.MinValue;
+                while (!paused)
+                {
+                    pending.Append(port.ReadExisting());
+                    int end;
+                    while ((end = pending.ToString().IndexOf('\n')) >= 0)
+                    {
+                        string line = pending.ToString(0, end).Trim();
+                        pending.Remove(0, end + 1);
+                        if (line.StartsWith("CYDDECK"))
+                        {
+                            bool isNew = Port == null;
+                            Port = name;
+                            int version;
+                            string[] hello = line.Split('\t');
+                            if (hello.Length < 2 || !int.TryParse(hello[1], out version)) version = 0;
+                            if (isNew)
+                            {
+                                Log.Write("deck found on " + name + ", firmware " + version);
+                                Linked(version);
+                            }
+                            dirty = true;
+                        }
+                        if (Port == null) continue;
+                        lastSeen = DateTime.UtcNow;
+                        string[] f = line.Split('\t');
+                        if (f[0] == "T" && f.Length == 3 && f[2].Length == 1) Touched(f[1], f[2][0]);
+                    }
+                    if (pending.Length > 4096) pending.Clear();
+                    if ((DateTime.UtcNow - lastSeen).TotalSeconds > 5)
+                    {
+                        if (Port != null) Log.Write("deck on " + name + " stopped answering");
+                        return;
+                    }
+
+                    if (Port != null)
+                    {
+                        if (dirty)
+                        {
+                            dirty = false;
+                            lock (outbox) outbox.Clear();    // the full redraw includes who is speaking
+                            port.Write(string.Join("\n", Render()) + "\n");
+                        }
+                        string[] lines;
+                        lock (outbox) { lines = outbox.ToArray(); outbox.Clear(); }
+                        foreach (string l in lines) port.Write(l + "\n");
+                        if ((DateTime.UtcNow - lastPing).TotalSeconds > 1)
+                        {
+                            lastPing = DateTime.UtcNow;
+                            port.Write("PING\n");
+                        }
+                    }
+                    wake.WaitOne(15);
+                }
+            }
+        }
+    }
+
+    static class Program
+    {
+        public static int Step(int volume, char action, int max)
+        {
+            int delta = action == '+' ? 10 : action == '-' ? -10 : 0;
+            return Math.Max(0, Math.Min(max, volume + delta));
+        }
+
+        [STAThread]
+        static void Main(string[] args)
+        {
+            bool first;
+            using (new Mutex(true, "HoboDeck", out first))
+            {
+                if (!first) return;
+                System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
+                Application.EnableVisualStyles();
+                Application.Run(new Tray(Array.IndexOf(args, "--demo") >= 0, Array.IndexOf(args, "--flash") >= 0));
+            }
+        }
+    }
+
+    class Tray : ApplicationContext
+    {
+        readonly Config config = Config.Load();
+        readonly Discord discord;
+        readonly Games games;
+        readonly Deck deck = new Deck();
+        readonly NotifyIcon icon;
+        readonly List<Participant> demo;
+
+        public Tray(bool demoMode, bool flashNow)
+        {
+            discord = new Discord(config);
+            games = new Games(config);
+            if (demoMode) demo = DemoPeople();
+
+            deck.Render = Render;
+            deck.Touched = OnTouch;
+            discord.Changed += deck.Refresh;
+            discord.SpeakingChanged += deck.Speaking;
+
+            var menu = new ContextMenuStrip();
+            var deckItem = new ToolStripMenuItem { Enabled = false };
+            var discordItem = new ToolStripMenuItem { Enabled = false };
+            var gameItem = new ToolStripMenuItem { Enabled = false };
+            menu.Items.Add(deckItem);
+            menu.Items.Add(discordItem);
+            menu.Items.Add(gameItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Discord setup...", null, delegate { ShowSetup(); });
+            menu.Items.Add(ScreenMenu());
+            menu.Items.Add("Install firmware on deck...", null, delegate { ShowFlash(false); });
+            var startup = new ToolStripMenuItem("Start with Windows");
+            startup.Click += delegate { SetStartup(!File.Exists(StartupLink)); };
+            menu.Items.Add(startup);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Exit", null, delegate { icon.Visible = false; ExitThread(); });
+            menu.Opening += delegate {
+                startup.Checked = File.Exists(StartupLink);
+                GameState g = games.Current;
+                deckItem.Text = "Deck: " + (deck.Port ?? "not found");
+                discordItem.Text = "Discord: " + (discord.ChannelName ?? discord.Status);
+                gameItem.Text = "Game: " + (g == null ? "none" : g.Name);
+            };
+
+            icon = new NotifyIcon { Icon = DrawIcon(), Text = "HoboDeck", ContextMenuStrip = menu, Visible = true };
+            icon.DoubleClick += delegate { ShowSetup(); };
+            icon.BalloonTipClicked += delegate { ShowFlash(false); };
+            deck.Linked = version => {
+                if (version < Firmware.Version)
+                    icon.ShowBalloonTip(10000, "HoboDeck update available", "Click here to update the firmware on your deck.", ToolTipIcon.Info);
+            };
+            if (flashNow) OnceRunning(() => ShowFlash(true));
+
+            new Thread(PollGame) { IsBackground = true, Name = "game" }.Start();
+            deck.Start();
+            if (demo == null)
+            {
+                discord.Start();
+                if (string.IsNullOrEmpty(config.ClientId)) OnceRunning(ShowSetup);
+            }
+        }
+
+        // Windows can only be shown once the message loop has started.
+        static void OnceRunning(Action action)
+        {
+            var once = new System.Windows.Forms.Timer { Interval = 300, Enabled = true };
+            once.Tick += delegate { once.Dispose(); action(); };
+        }
+
+        ToolStripMenuItem ScreenMenu()
+        {
+            var screen = new ToolStripMenuItem("Screen");
+            string[] names = { "Portrait", "Landscape", "Portrait, upside down", "Landscape, upside down" };
+            foreach (int r in new[] { 1, 3, 0, 2 })
+            {
+                int rotation = r;
+                var item = new ToolStripMenuItem(names[r]) { Tag = r };
+                item.Click += delegate { config.SetScreen(rotation, config.Invert); deck.Refresh(); };
+                screen.DropDownItems.Add(item);
+            }
+            screen.DropDownItems.Add(new ToolStripSeparator());
+            var invert = new ToolStripMenuItem("Invert colours");
+            invert.Click += delegate { config.SetScreen(config.Rotation, !config.Invert); deck.Refresh(); };
+            screen.DropDownItems.Add(invert);
+            screen.DropDownOpening += delegate {
+                invert.Checked = config.Invert;
+                foreach (ToolStripItem i in screen.DropDownItems)
+                    if (i.Tag != null) ((ToolStripMenuItem)i).Checked = (int)i.Tag == config.Rotation;
+            };
+            return screen;
+        }
+
+        static string StartupLink
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "HoboDeck.lnk"); }
+        }
+
+        static void SetStartup(bool on)
+        {
+            try
+            {
+                if (!on) { File.Delete(StartupLink); return; }
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                object shell = Activator.CreateInstance(shellType);
+                object link = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { StartupLink });
+                Type t = link.GetType();
+                t.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, link, new object[] { Application.ExecutablePath });
+                t.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, link, new object[] { AppDomain.CurrentDomain.BaseDirectory });
+                t.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, link, null);
+            }
+            catch (Exception e)
+            {
+                Log.Write("startup: " + e);
+                MessageBox.Show("Could not change the startup setting.", "HoboDeck");
+            }
+        }
+
+        FlashForm flash;
+
+        void ShowFlash(bool startNow)
+        {
+            if (flash != null) { flash.Activate(); return; }
+            flash = new FlashForm(deck, startNow);
+            flash.FormClosed += delegate { flash = null; };
+            flash.Show();
+            flash.Activate();
+        }
+
+        void PollGame()
+        {
+            while (true)
+            {
+                try { if (games.Poll()) deck.Refresh(); }
+                catch (Exception e) { Log.Write("game: " + e.Message); }
+                Thread.Sleep(1500);
+            }
+        }
+
+        void OnTouch(string id, char action)
+        {
+            Log.Write("touch " + id + " " + action);
+            try
+            {
+                if (id == "game") games.Apply(action);
+                else if (demo != null)
+                {
+                    Participant p = demo.Find(x => x.Id == id);
+                    if (p == null) return;
+                    p.Volume = Program.Step(p.Volume, action, 200);
+                    p.Muted = action == 'm' && !p.Muted;
+                }
+                else discord.Apply(id, action);
+            }
+            catch (Exception e) { Log.Write("touch failed: " + e.Message); }
+            deck.Refresh();
+        }
+
+        List<string> Render()
+        {
+            string channel = demo != null ? "Demo channel" : discord.ChannelName;
+            string message = channel != null ? "Nobody else is here yet" : discord.Status;
+            var lines = new List<string> { "CFG\t" + config.Rotation + "\t" + (config.Invert ? 1 : 0), "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) };
+            foreach (Participant p in demo ?? discord.People())
+                lines.Add(string.Join("\t", "U", p.Id, Text.Field(p.Name, 30), p.Volume, p.Muted ? 1 : 0, p.Speaking ? 1 : 0));
+            GameState g = games.Current;
+            if (g != null) lines.Add(string.Join("\t", "G", Text.Field(g.Name, 30), g.Volume, g.Muted ? 1 : 0));
+            lines.Add("END");
+            return lines;
+        }
+
+        static List<Participant> DemoPeople()
+        {
+            return new List<Participant> {
+                new Participant { Id = "1", Name = "Alex", Volume = 100 },
+                new Participant { Id = "2", Name = "Sam", Volume = 140, Speaking = true },
+                new Participant { Id = "3", Name = "A very long nickname", Volume = 60 },
+                new Participant { Id = "4", Name = "Jo", Volume = 80, Muted = true },
+                new Participant { Id = "5", Name = "MusicBot", Volume = 20 },
+                new Participant { Id = "6", Name = "Page two", Volume = 200 },
+            };
+        }
+
+        static Icon DrawIcon()
+        {
+            using (var bmp = new Bitmap(32, 32))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.FromArgb(88, 101, 242));
+                int[] heights = { 12, 22, 16 };
+                for (int i = 0; i < 3; i++) g.FillRectangle(Brushes.White, 5 + i * 8, 27 - heights[i], 6, heights[i]);
+                return Icon.FromHandle(bmp.GetHicon());
+            }
+        }
+
+        Form setup;
+
+        void ShowSetup()
+        {
+            if (setup != null) { setup.Activate(); return; }
+            setup = new Form {
+                Text = "HoboDeck - Discord setup", ClientSize = new Size(470, 330), FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen,
+                Font = new Font("Segoe UI", 9f), TopMost = true
+            };
+            var help = new Label {
+                Location = new Point(16, 14), Size = new Size(440, 130),
+                Text = "Discord only lets an app registered to you change volumes.\r\n\r\n" +
+                       "1.  Open the Developer Portal and click New Application (any name).\r\n" +
+                       "2.  On its OAuth2 page, add the redirect  http://localhost  and save.\r\n" +
+                       "3.  Copy the Client ID and Client Secret from that page into here.\r\n" +
+                       "4.  Click Connect, then Authorise in the Discord window."
+            };
+            var link = new LinkLabel { Location = new Point(16, 146), AutoSize = true, Text = "Open the Discord Developer Portal" };
+            link.LinkClicked += delegate { System.Diagnostics.Process.Start("https://discord.com/developers/applications"); };
+            var idLabel = new Label { Location = new Point(16, 184), AutoSize = true, Text = "Client ID" };
+            var id = new TextBox { Location = new Point(120, 181), Width = 330, Text = config.ClientId };
+            var secretLabel = new Label { Location = new Point(16, 217), AutoSize = true, Text = "Client Secret" };
+            var secret = new TextBox { Location = new Point(120, 214), Width = 330, UseSystemPasswordChar = true };
+            var note = new Label {
+                Location = new Point(117, 242), Size = new Size(340, 34), ForeColor = SystemColors.GrayText,
+                Text = config.SecretEnc == null ? "Stored encrypted on this PC." : "Already saved. Leave blank to keep it."
+            };
+            var ok = new Button { Location = new Point(350, 284), Size = new Size(100, 30), Text = "Connect" };
+            ok.Click += delegate {
+                string clientId = id.Text.Trim(), key = secret.Text.Trim();
+                if (!Regex.IsMatch(clientId, @"^\d{15,22}$")) { note.Text = "The Client ID is a long number."; return; }
+                if (key == "" && config.SecretEnc == null) { note.Text = "The Client Secret is needed too."; return; }
+                config.SetApp(clientId, key);
+                setup.Close();
+                discord.Reauthorise();
+            };
+            setup.AcceptButton = ok;
+            setup.Controls.AddRange(new Control[] { help, link, idLabel, id, secretLabel, secret, note, ok });
+            setup.FormClosed += delegate { setup = null; };
+            setup.Show();
+            setup.Activate();
+        }
+    }
+}

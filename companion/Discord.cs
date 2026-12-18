@@ -1,0 +1,431 @@
+// Talks to the running Discord desktop client over its local RPC pipe.
+// Reference: https://docs.discord.com/developers/topics/rpc
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.IO;
+using System.IO.Pipes;
+using System.Net;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+namespace HoboDeck
+{
+    class Participant
+    {
+        public string Id;
+        public string Name;
+        public int Volume = 100;
+        public bool Muted;
+        public bool Speaking;
+        public DateTime SetAt;   // when the deck last changed this person
+    }
+
+    class Discord
+    {
+        const string RedirectUri = "http://localhost";
+        static readonly string[] Scopes = { "rpc", "rpc.voice.read", "rpc.voice.write" };
+        static readonly string[] ChannelEvents = {
+            "VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP"
+        };
+
+        public event Action Changed = delegate { };
+        public event Action<string, bool> SpeakingChanged = delegate { };
+
+        readonly Config config;
+        readonly object gate = new object();
+        readonly object writeGate = new object();
+        readonly JavaScriptSerializer json = new JavaScriptSerializer();
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        readonly List<Participant> people = new List<Participant>();
+
+        NamedPipeClientStream pipe;
+        string selfId, channelId, channelName;
+        string status = "Starting";
+        bool askUser;            // show Discord's permission prompt on the next connection
+        bool triedRefresh;
+
+        public Discord(Config config) { this.config = config; }
+
+        public string Status { get { lock (gate) return status; } }
+        public string ChannelName { get { lock (gate) return channelName; } }
+
+        public List<Participant> People()
+        {
+            lock (gate) return people.ConvertAll(p => new Participant {
+                Id = p.Id, Name = p.Name, Volume = p.Volume, Muted = p.Muted, Speaking = p.Speaking
+            });
+        }
+
+        public void Start()
+        {
+            new Thread(Run) { IsBackground = true, Name = "discord" }.Start();
+        }
+
+        // Called after the setup dialog: drop the connection and authorise afresh.
+        public void Reauthorise()
+        {
+            askUser = true;
+            NamedPipeClientStream p = pipe;
+            if (p != null) p.Dispose();
+            wake.Set();
+        }
+
+        void Run()
+        {
+            while (true)
+            {
+                if (string.IsNullOrEmpty(config.ClientId))
+                {
+                    SetStatus("Set up Discord in the tray app");
+                    wake.WaitOne();
+                    continue;
+                }
+                if (config.AccessToken == null && !askUser)
+                {
+                    SetStatus("Connect Discord in the tray app");
+                    wake.WaitOne();
+                    continue;
+                }
+                try { Session(); }
+                catch (Exception e)
+                {
+                    Log.Write("discord: " + e.Message);
+                    if (!(e is SetupException)) SetStatus("Waiting for Discord");
+                    else
+                    {
+                        askUser = false;
+                        SetStatus(e.Message);
+                        wake.WaitOne();
+                    }
+                }
+                finally
+                {
+                    if (pipe != null) pipe.Dispose();
+                    pipe = null;
+                    lock (gate) { people.Clear(); channelId = channelName = null; }
+                    Changed();
+                }
+                wake.WaitOne(3000);
+            }
+        }
+
+        void Session()
+        {
+            pipe = Open();
+            triedRefresh = false;
+            Write(0, new Dictionary<string, object> { { "v", 1 }, { "client_id", config.ClientId } });
+            while (true)
+            {
+                int op;
+                string body = ReadFrame(out op);
+                if (op == 3) { WriteRaw(4, body); continue; }
+                var msg = json.Deserialize<Dictionary<string, object>>(body);
+                if (op == 2)
+                {
+                    string why = Str(msg, "message");
+                    throw Str(msg, "code") == "4000" ? new SetupException("Discord rejected the client ID") : (Exception)new IOException("closed: " + why);
+                }
+                if (op == 1) Handle(msg);
+            }
+        }
+
+        static NamedPipeClientStream Open()
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                // Asynchronous is required: a synchronous pipe cannot be written while a read is pending.
+                var p = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.Asynchronous);
+                try { p.Connect(200); return p; }
+                catch (TimeoutException) { p.Dispose(); }
+                catch (IOException) { p.Dispose(); }
+            }
+            throw new IOException("Discord is not running");
+        }
+
+        void Handle(Dictionary<string, object> msg)
+        {
+            string cmd = Str(msg, "cmd"), evt = Str(msg, "evt");
+            var data = Obj(msg, "data");
+
+            if (evt == "ERROR") { HandleError(cmd, data); return; }
+            if (cmd == "DISPATCH") { HandleEvent(evt, data); return; }
+
+            switch (cmd)
+            {
+                case "AUTHORIZE":
+                    Exchange(new NameValueCollection {
+                        { "grant_type", "authorization_code" }, { "code", Str(data, "code") }, { "redirect_uri", RedirectUri }
+                    });
+                    askUser = false;
+                    Authenticate();
+                    break;
+                case "AUTHENTICATE":
+                    selfId = Str(Obj(data, "user"), "id");
+                    SetStatus("Not in a voice channel");
+                    Subscribe("VOICE_CHANNEL_SELECT", null, true);
+                    Send("GET_SELECTED_VOICE_CHANNEL", new Dictionary<string, object>());
+                    break;
+                case "GET_SELECTED_VOICE_CHANNEL":
+                    EnterChannel(data);
+                    break;
+                case "SET_USER_VOICE_SETTINGS":
+                    Log.Write("discord set " + Str(data, "user_id") + " volume=" + Str(data, "volume") + " mute=" + Str(data, "mute"));
+                    break;
+            }
+        }
+
+        void HandleError(string cmd, Dictionary<string, object> data)
+        {
+            string why = Str(data, "message");
+            Log.Write("discord " + cmd + " error " + Str(data, "code") + ": " + why);
+            if (cmd == "AUTHENTICATE")
+            {
+                if (!triedRefresh && config.RefreshToken != null)
+                {
+                    triedRefresh = true;
+                    Exchange(new NameValueCollection { { "grant_type", "refresh_token" }, { "refresh_token", config.RefreshToken } });
+                    Authenticate();
+                    return;
+                }
+                config.SetTokens(null, null);
+                throw new SetupException("Reconnect Discord in the tray app");
+            }
+            if (cmd == "AUTHORIZE") throw new SetupException("Discord permission was not given");
+        }
+
+        void HandleEvent(string evt, Dictionary<string, object> data)
+        {
+            switch (evt)
+            {
+                case "READY":
+                    if (askUser || config.AccessToken == null) Authorise();
+                    else Authenticate();
+                    break;
+                case "VOICE_CHANNEL_SELECT":
+                    Send("GET_SELECTED_VOICE_CHANNEL", new Dictionary<string, object>());
+                    break;
+                case "VOICE_STATE_CREATE":
+                case "VOICE_STATE_UPDATE":
+                    if (Merge(data)) Changed();
+                    break;
+                case "VOICE_STATE_DELETE":
+                    string gone = Str(Obj(data, "user"), "id");
+                    lock (gate) people.RemoveAll(p => p.Id == gone);
+                    Changed();
+                    break;
+                case "SPEAKING_START":
+                case "SPEAKING_STOP":
+                    string id = Str(data, "user_id");
+                    bool on = evt == "SPEAKING_START";
+                    lock (gate)
+                    {
+                        Participant p = people.Find(x => x.Id == id);
+                        if (p == null) return;
+                        p.Speaking = on;
+                    }
+                    SpeakingChanged(id, on);
+                    break;
+            }
+        }
+
+        void Authorise()
+        {
+            SetStatus("Approve the request in Discord");
+            Send("AUTHORIZE", new Dictionary<string, object> { { "client_id", config.ClientId }, { "scopes", Scopes } });
+        }
+
+        void Authenticate()
+        {
+            Send("AUTHENTICATE", new Dictionary<string, object> { { "access_token", config.AccessToken } });
+        }
+
+        // Trades an authorisation code or refresh token for new tokens.
+        void Exchange(NameValueCollection form)
+        {
+            form["client_id"] = config.ClientId;
+            form["client_secret"] = config.ClientSecret;
+            try
+            {
+                using (var web = new WebClient())
+                {
+                    string body = Encoding.UTF8.GetString(web.UploadValues("https://discord.com/api/oauth2/token", form));
+                    var r = json.Deserialize<Dictionary<string, object>>(body);
+                    config.SetTokens(Str(r, "access_token"), Str(r, "refresh_token"));
+                }
+            }
+            catch (WebException e)
+            {
+                var response = e.Response as HttpWebResponse;
+                if (response == null || (int)response.StatusCode >= 500 || (int)response.StatusCode == 429) throw;
+                using (var reader = new StreamReader(response.GetResponseStream()))
+                    Log.Write("token exchange " + (int)response.StatusCode + ": " + reader.ReadToEnd());
+                if (form["grant_type"] == "refresh_token") config.SetTokens(null, null);
+                throw new SetupException("Discord sign-in failed: check setup");
+            }
+        }
+
+        void EnterChannel(Dictionary<string, object> channel)
+        {
+            string id = Str(channel, "id"), old;
+            lock (gate)
+            {
+                old = channelId;
+                channelId = id;
+                string name = Str(channel, "name");
+                channelName = id == null ? null : string.IsNullOrEmpty(name) ? "Private call" : name;
+                people.Clear();
+            }
+            if (old != id)
+            {
+                if (old != null) foreach (string e in ChannelEvents) Subscribe(e, old, false);
+                if (id != null) foreach (string e in ChannelEvents) Subscribe(e, id, true);
+            }
+            if (id != null && channel.ContainsKey("voice_states"))
+                foreach (object state in (System.Collections.IEnumerable)channel["voice_states"])
+                    Merge((Dictionary<string, object>)state);
+            Changed();
+        }
+
+        // Adds or updates one person; returns true if anything the deck shows changed.
+        bool Merge(Dictionary<string, object> state)
+        {
+            var user = Obj(state, "user");
+            string id = Str(user, "id");
+            if (id == null || id == selfId) return false;
+            string name = Text.Ascii(Str(state, "nick"));
+            if (name == "") name = Text.Ascii(Str(user, "global_name"));
+            if (name == "") name = Text.Ascii(Str(user, "username"));
+            if (name == "") name = "User " + id.Substring(Math.Max(0, id.Length - 4));
+            int volume = state.ContainsKey("volume") ? (int)Math.Round(Convert.ToDouble(state["volume"])) : 100;
+            bool muted = state.ContainsKey("mute") && Convert.ToBoolean(state["mute"]);
+
+            bool changed, added = false;
+            int saved = -1;
+            lock (gate)
+            {
+                Participant p = people.Find(x => x.Id == id);
+                if (p == null)
+                {
+                    added = changed = true;
+                    p = new Participant { Id = id };
+                    people.Add(p);
+                    saved = config.SavedVolume(id);
+                }
+                else changed = p.Name != name;
+                p.Name = name;
+                // Ignore echoes of older values while the deck is being tapped.
+                if (added || (DateTime.UtcNow - p.SetAt).TotalSeconds > 1.5)
+                {
+                    changed |= p.Volume != volume || p.Muted != muted;
+                    // Changed in Discord itself: follow it, so it is not undone next time.
+                    if (!added && p.Volume != volume) config.UpdateIfSaved(id, volume);
+                    p.Volume = volume;
+                    p.Muted = muted;
+                }
+                if (saved >= 0 && saved != volume)
+                {
+                    p.Volume = saved;
+                    p.SetAt = DateTime.UtcNow;
+                }
+                else saved = -1;
+                if (added) people.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            }
+            // Discord reverts RPC volumes when the app disconnects, so put the saved one back.
+            if (saved >= 0)
+                Send("SET_USER_VOICE_SETTINGS", new Dictionary<string, object> { { "user_id", id }, { "volume", saved } });
+            return changed;
+        }
+
+        public void Apply(string id, char action)
+        {
+            int volume;
+            bool muted;
+            lock (gate)
+            {
+                Participant p = people.Find(x => x.Id == id);
+                if (p == null) return;
+                p.Volume = volume = Program.Step(p.Volume, action, 200);
+                p.Muted = muted = action == 'm' ? !p.Muted : false;
+                p.SetAt = DateTime.UtcNow;
+            }
+            if (action != 'm') config.SaveVolume(id, volume);
+            try
+            {
+                Send("SET_USER_VOICE_SETTINGS", new Dictionary<string, object> {
+                    { "user_id", id }, { "volume", volume }, { "mute", muted }
+                });
+            }
+            catch (Exception e) { Log.Write("discord set failed: " + e.Message); }
+            Changed();
+        }
+
+        void Subscribe(string evt, string channel, bool on)
+        {
+            var args = new Dictionary<string, object>();
+            if (channel != null) args["channel_id"] = channel;
+            Write(1, new Dictionary<string, object> {
+                { "cmd", on ? "SUBSCRIBE" : "UNSUBSCRIBE" }, { "evt", evt }, { "args", args }, { "nonce", Guid.NewGuid().ToString() }
+            });
+        }
+
+        void Send(string cmd, Dictionary<string, object> args)
+        {
+            Write(1, new Dictionary<string, object> { { "cmd", cmd }, { "args", args }, { "nonce", Guid.NewGuid().ToString() } });
+        }
+
+        void Write(int op, object payload) { WriteRaw(op, json.Serialize(payload)); }
+
+        void WriteRaw(int op, string text)
+        {
+            NamedPipeClientStream p = pipe;
+            if (p == null) throw new IOException("not connected");
+            byte[] body = Encoding.UTF8.GetBytes(text), frame = new byte[body.Length + 8];
+            BitConverter.GetBytes(op).CopyTo(frame, 0);
+            BitConverter.GetBytes(body.Length).CopyTo(frame, 4);
+            body.CopyTo(frame, 8);
+            lock (writeGate) p.WriteAsync(frame, 0, frame.Length).GetAwaiter().GetResult();
+        }
+
+        string ReadFrame(out int op)
+        {
+            byte[] head = ReadExactly(8);
+            op = BitConverter.ToInt32(head, 0);
+            return Encoding.UTF8.GetString(ReadExactly(BitConverter.ToInt32(head, 4)));
+        }
+
+        byte[] ReadExactly(int count)
+        {
+            var buf = new byte[count];
+            for (int got = 0; got < count;)
+            {
+                int n = pipe.ReadAsync(buf, got, count - got).GetAwaiter().GetResult();
+                if (n == 0) throw new IOException("Discord closed the connection");
+                got += n;
+            }
+            return buf;
+        }
+
+        void SetStatus(string s)
+        {
+            lock (gate) status = s;
+            Changed();
+        }
+
+        static string Str(Dictionary<string, object> d, string key)
+        {
+            object v;
+            return d != null && d.TryGetValue(key, out v) && v != null ? Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) : null;
+        }
+
+        static Dictionary<string, object> Obj(Dictionary<string, object> d, string key)
+        {
+            object v;
+            return d != null && d.TryGetValue(key, out v) ? v as Dictionary<string, object> : null;
+        }
+    }
+
+    // Something only the user can fix, so retrying on a timer would be pointless.
+    class SetupException : Exception { public SetupException(string m) : base(m) { } }
+}

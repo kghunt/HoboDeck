@@ -1,0 +1,34 @@
+# Builds HoboDeck.exe, with the compiled firmware inside, using the C# compiler that ships with Windows.
+# Compile the sketch to ..\build first. -OutDir builds somewhere else, -Zip also makes the release zip.
+param([string]$OutDir = $PSScriptRoot, [switch]$Zip)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$build = Join-Path $root 'build'
+
+# The flash image without the empty space after the app.
+$merged = [IO.File]::ReadAllBytes("$build\HoboDeck.ino.merged.bin")
+$used = 0x10000 + (Get-Item "$build\HoboDeck.ino.bin").Length
+$image = New-Object byte[] $used
+[Array]::Copy($merged, $image, $used)
+[IO.File]::WriteAllBytes("$build\firmware.bin", $image)
+
+& 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /nologo /target:winexe /optimize+ /platform:x64 "/out:$OutDir\HoboDeck.exe" `
+    /r:System.Management.dll /r:System.Security.dll /r:System.Web.Extensions.dll `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    "/resource:$build\firmware.bin,firmware.bin" `
+    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+"Built $OutDir\HoboDeck.exe"
+
+if ($Zip) {
+    # Only these two files: hobodeck.json and hobodeck.log are private.
+    New-Item -ItemType Directory -Force "$root\release" | Out-Null
+    # A virus scan can hold a brand-new exe open for a moment, so try more than once.
+    foreach ($try in 1..10) {
+        try {
+            Compress-Archive -Force -Path "$OutDir\HoboDeck.exe", "$root\README.md" -DestinationPath "$root\release\HoboDeck.zip" -ErrorAction Stop
+            break
+        } catch { if ($try -eq 10) { throw }; Start-Sleep 1 }
+    }
+    "Packed $root\release\HoboDeck.zip"
+}
