@@ -46,3 +46,8 @@ To correct it, exit the tray app and edit `hobodeck.json`: add exe names without
 
 `HoboDeck.exe --demo` shows made-up people. Never share `hobodeck.json` (your encrypted Discord keys) or
 `hobodeck.log` (Discord user IDs).
+
+## Licence
+
+MIT, see `LICENSE.txt`. The firmware also includes the Arduino core for ESP32 (LGPL 2.1), TFT_eSPI and
+XPT2046_Touchscreen, under their own licences. HoboDeck is not affiliated with Discord.

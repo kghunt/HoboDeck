@@ -21,12 +21,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 "Built $OutDir\HoboDeck.exe"
 
 if ($Zip) {
-    # Only these two files: hobodeck.json and hobodeck.log are private.
+    # Only these files: hobodeck.json and hobodeck.log are private.
     New-Item -ItemType Directory -Force "$root\release" | Out-Null
     # A virus scan can hold a brand-new exe open for a moment, so try more than once.
     foreach ($try in 1..10) {
         try {
-            Compress-Archive -Force -Path "$OutDir\HoboDeck.exe", "$root\README.md" -DestinationPath "$root\release\HoboDeck.zip" -ErrorAction Stop
+            Compress-Archive -Force -Path "$OutDir\HoboDeck.exe", "$root\README.md", "$root\LICENSE.txt" -DestinationPath "$root\release\HoboDeck.zip" -ErrorAction Stop
             break
         } catch { if ($try -eq 10) { throw }; Start-Sleep 1 }
     }
