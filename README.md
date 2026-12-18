@@ -31,7 +31,8 @@ Discord itself undoes them while the tray app is not running.
 ## Screen
 
 **Screen** in the tray menu switches between landscape and portrait, either way up. If dark colours look
-white, toggle **Invert colours**: CYD panels differ. The deck remembers both.
+white, toggle **Invert colours**: CYD panels differ. **Brightness** is a
+slider in the same menu. The deck remembers all of these.
 
 ## Game detection
 

@@ -64,6 +64,7 @@ namespace HoboDeck
 
         public int Rotation = 1;       // 0 portrait, 1 landscape, 2 and 3 the same upside down
         public bool Invert = true;
+        public int Brightness = 100;   // percent
 
         static readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "hobodeck.json");
         readonly object gate = new object();
@@ -99,6 +100,17 @@ namespace HoboDeck
         public void SetScreen(int rotation, bool invert)
         {
             lock (gate) { Rotation = rotation; Invert = invert; Save(); }
+        }
+
+        public void SetBrightness(int percent)
+        {
+            lock (gate) { Brightness = percent; Save(); }
+        }
+
+        // The deck's CFG command.
+        public string ScreenLine()
+        {
+            return "CFG\t" + Rotation + "\t" + (Invert ? 1 : 0) + "\t" + Brightness;
         }
 
         public int SavedVolume(string id)
@@ -154,9 +166,12 @@ namespace HoboDeck
             finally { paused = false; }
         }
 
-        public void Speaking(string id, bool on)
+        public void Speaking(string id, bool on) { Send("SPK\t" + id + "\t" + (on ? "1" : "0")); }
+
+        // For changes too small to need a full redraw.
+        public void Send(string line)
         {
-            lock (outbox) outbox.Enqueue("SPK\t" + id + "\t" + (on ? "1" : "0"));
+            lock (outbox) outbox.Enqueue(line);
             wake.Set();
         }
 
@@ -372,6 +387,23 @@ namespace HoboDeck
             var invert = new ToolStripMenuItem("Invert colours");
             invert.Click += delegate { config.SetScreen(config.Rotation, !config.Invert); deck.Refresh(); };
             screen.DropDownItems.Add(invert);
+            screen.DropDownItems.Add(new ToolStripSeparator());
+            var level = new ToolStripMenuItem { Enabled = false };
+            var slider = new TrackBar {
+                Minimum = 1, Maximum = 20, TickFrequency = 5, AutoSize = false, Size = new Size(200, 34),
+                BackColor = SystemColors.Menu, AccessibleName = "Brightness"
+            };
+            slider.ValueChanged += delegate {
+                int percent = slider.Value * 5;
+                level.Text = "Brightness: " + percent + "%";
+                if (percent == config.Brightness) return;
+                config.SetBrightness(percent);
+                deck.Send(config.ScreenLine());
+            };
+            level.Text = "Brightness: " + config.Brightness + "%";
+            slider.Value = Math.Max(1, Math.Min(20, config.Brightness / 5));
+            screen.DropDownItems.Add(level);
+            screen.DropDownItems.Add(new ToolStripControlHost(slider) { AutoSize = false, Size = slider.Size });
             screen.DropDownOpening += delegate {
                 invert.Checked = config.Invert;
                 foreach (ToolStripItem i in screen.DropDownItems)
@@ -449,7 +481,7 @@ namespace HoboDeck
         {
             string channel = demo != null ? "Demo channel" : discord.ChannelName;
             string message = channel != null ? "Nobody else is here yet" : discord.Status;
-            var lines = new List<string> { "CFG\t" + config.Rotation + "\t" + (config.Invert ? 1 : 0), "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) };
+            var lines = new List<string> { config.ScreenLine(), "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) };
             foreach (Participant p in demo ?? discord.People())
                 lines.Add(string.Join("\t", "U", p.Id, Text.Field(p.Name, 30), p.Volume, p.Muted ? 1 : 0, p.Speaking ? 1 : 0));
             GameState g = games.Current;

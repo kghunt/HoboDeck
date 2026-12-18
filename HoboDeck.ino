@@ -4,7 +4,7 @@
 // Tab-separated lines over USB serial at 115200:
 //   PC -> deck   BEGIN <title> <message> | U <id> <name> <vol> <mute> <speaking>
 //                G <name> <vol> <mute>   | END | SPK <id> <0/1> | PING | SHOT
-//                CFG <rotation 0-3> <invert 0/1>   (remembered by the deck)
+//                CFG <rotation 0-3> <invert 0/1> <brightness %>   (remembered by the deck)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
 //
 // Needs TFT_eSPI configured for the CYD (User_Setup.h: pins 12-15, DC 2, BL 21, USE_HSPI_PORT).
@@ -15,7 +15,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 3;
+static const int FIRMWARE_VERSION = 4;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -42,6 +42,8 @@ struct Tile {
 int screenW, screenH, cols, rows, cellW, cellH, tileW, tileH;
 int rotation = 1;
 bool invertColours = true;
+int brightness = 100;           // percent
+uint32_t brightnessChanged = 0;  // when it last moved; 0 = already saved
 
 Preferences prefs;
 TFT_eSPI tft;
@@ -91,7 +93,8 @@ void applyScreen() {
 
 void setAwake(bool on) {
   awake = on;
-  digitalWrite(TFT_BL, on ? HIGH : LOW);
+  // Squared, because eyes notice changes far more at the dim end.
+  ledcWrite(TFT_BL, on ? max(3, 255 * brightness * brightness / 10000) : 0);
 }
 
 // Shorten text with ".." until it fits; works on whichever surface will draw it.
@@ -244,6 +247,12 @@ void handleLine(char *s) {
   } else if (!strcmp(cmd, "CFG") && n >= 3) {
     int r = atoi(f[1]) & 3;
     bool inv = f[2][0] == '1';
+    int b = n >= 4 ? constrain(atoi(f[3]), 5, 100) : brightness;
+    if (b != brightness) {
+      brightness = b;
+      brightnessChanged = millis() | 1;
+      setAwake(true);
+    }
     if (r == rotation && inv == invertColours) return;
     rotation = r;
     invertColours = inv;
@@ -320,12 +329,13 @@ void readTouch() {
 void setup() {
   Serial.setRxBufferSize(4096);
   Serial.begin(115200);
-  pinMode(TFT_BL, OUTPUT);
   tft.init();
   prefs.begin("cyddeck");
   rotation = prefs.getInt("rotation", 1) & 3;
   invertColours = prefs.getBool("invert", true);  // some CYD panels need this, some do not
+  brightness = constrain(prefs.getInt("brightness", 100), 5, 100);
   applyScreen();
+  ledcAttach(TFT_BL, 5000, 8);  // after tft.init(), which sets the pin up as a plain output
   setAwake(true);
   touchSpi.begin(T_CLK, T_MISO, T_MOSI, T_CS);
   ts.begin(touchSpi);
@@ -338,6 +348,11 @@ void loop() {
   readSerial();
   readTouch();
   now = millis();
+  // Save once the slider stops, to spare the flash memory.
+  if (brightnessChanged && now - brightnessChanged > 2000) {
+    brightnessChanged = 0;
+    prefs.putInt("brightness", brightness);
+  }
   if (linked && now - lastRx > LINK_TIMEOUT_MS) {
     linked = false;
     lastActive = now;
