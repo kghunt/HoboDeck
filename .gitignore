@@ -4,6 +4,5 @@ hobodeck.json*
 
 # Generated
 build/
-release/
 backup/
 *.exe

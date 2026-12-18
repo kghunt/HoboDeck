@@ -1,0 +1,15 @@
+# Pushing a tag such as v1.2 publishes release/HoboDeck.zip with release/NOTES.md as its notes.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh release create "$GITHUB_REF_NAME" release/HoboDeck.zip --verify-tag --title "HoboDeck $GITHUB_REF_NAME" --notes-file release/NOTES.md
+        env:
+          GH_TOKEN: ${{ github.token }}
