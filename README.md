@@ -3,6 +3,8 @@
 Touchscreen volume control for everyone in your current Discord call, plus the game you are playing.
 Runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows tray app.
 
+![HoboDeck showing a tile for each person in a Discord call and one for the current game](docs/hobodeck.jpg)
+
 ## Setting up
 
 Put `HoboDeck.exe` in a folder of its own, because it keeps its settings beside it, and run it.
