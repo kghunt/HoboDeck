@@ -34,6 +34,21 @@ Discord itself undoes them while the tray app is not running.
 white, toggle **Invert colours**: CYD panels differ. **Brightness** is a
 slider in the same menu. The deck remembers all of these.
 
+## Case
+
+![HoboDeck in its printed case](docs/case.jpg)
+
+The [case](case) folder has a snap-fit case and a separate stand for the USB-C version of the board:
+
+- `HoboDeck-front.stl` and `HoboDeck-back.stl`: the case. It needs no screws. Hook the back in along one long
+  edge and press the other until it snaps. The two small holes are for pressing BOOT and RST with a paperclip.
+- `HoboDeck-stand.stl`: holds the case at an angle, in landscape or in portrait with the cable at the top. Four
+  recesses underneath take 10 mm stick-on rubber feet. The stand has not been test printed yet.
+- `HoboDeck-case.sc`: the editable design, for [SolidCraft](https://github.com/tangency-labs/solidcraft).
+
+The files are already the right way up for printing and are designed to print without supports. PETG suits the
+front and back, because the snap has to flex. The micro-USB port and SD card slot are covered.
+
 ## Game detection
 
 The current game is the last foreground app that is in a game library folder (Steam, Epic, Xbox, GOG, Riot,
