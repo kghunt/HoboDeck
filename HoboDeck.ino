@@ -2,10 +2,11 @@
 //
 // The PC companion owns all state; this sketch only draws it and reports touches.
 // Tab-separated lines over USB serial at 115200:
-//   PC -> deck   BEGIN <title> <message> | U <id> <name> <vol> <mute> <speaking>
+//   PC -> deck   BEGIN <title> <message> <whisper 0/1> | U <id> <name> <vol> <mute> <speaking>
 //                G <name> <vol> <mute>   | END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %>   (remembered by the deck)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
+//                W (the Whisper button was tapped: turn everyone down, or back up)
 //
 // Needs TFT_eSPI configured for the CYD (User_Setup.h: pins 12-15, DC 2, BL 21, USE_HSPI_PORT).
 
@@ -15,7 +16,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 4;
+static const int FIRMWARE_VERSION = 5;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -23,6 +24,7 @@ static const int TX_MIN = 200, TX_MAX = 3700, TY_MIN = 240, TY_MAX = 3800;
 
 static const int HEADER_H = 24;
 static const int USERS_PER_PAGE = 5, GAME_SLOT = 5, MAX_USERS = 50;
+static const int PAGER_W = 110, WHISPER_W = 78, WHISPER_SLOT = -2;  // header controls; slot -1 is the pager
 static const uint32_t HOLD_MS = 600, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, SLEEP_MS = 60000;
 
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
@@ -54,7 +56,7 @@ XPT2046_Touchscreen ts(T_CS, T_IRQ);
 Tile users[MAX_USERS], incoming[MAX_USERS], game, incomingGame;
 int userCount = 0, incomingCount = 0, page = 0;
 char title[48] = "", message[80] = "", incomingTitle[48], incomingMessage[80];
-bool linked = false, awake = true;
+bool linked = false, awake = true, whisper = false, incomingWhisper = false;
 uint32_t lastRx = 0, lastHello = 0, lastActive = 0;
 
 char line[256];
@@ -71,6 +73,10 @@ Tile *tileAt(int slot) {
   int i = page * USERS_PER_PAGE + slot;
   return (slot >= 0 && i < userCount) ? &users[i] : nullptr;
 }
+
+bool paged() { return linked && pageCount() > 1; }
+bool showWhisper() { return linked && (userCount > 0 || whisper); }
+int whisperX() { return screenW - WHISPER_W - (paged() ? PAGER_W : 4); }
 
 int tileX(int slot) { return (slot % cols) * cellW + 1; }
 int tileY(int slot) { return HEADER_H + 2 + (slot / cols) * cellH; }
@@ -108,10 +114,22 @@ String fit(TFT_eSPI &g, const char *text, int width, int font) {
 void drawHeader() {
   tft.fillRect(0, 0, screenW, HEADER_H, C_BG);
   tft.setTextColor(TFT_WHITE, C_BG);
-  bool paged = linked && pageCount() > 1;
   tft.setTextDatum(ML_DATUM);
-  tft.drawString(fit(tft, linked ? title : "HoboDeck", screenW - (paged ? 110 : 14), 2), 6, HEADER_H / 2, 2);
-  if (paged) {
+  int titleW = (showWhisper() ? whisperX() : screenW - (paged() ? PAGER_W : 0)) - 14;
+  tft.drawString(fit(tft, linked ? title : "HoboDeck", titleW, 2), 6, HEADER_H / 2, 2);
+  if (showWhisper()) {
+    // Lit while everyone is turned down, so it is obvious how to get them back.
+    int x = whisperX();
+    bool down = pressed && pressSlot == WHISPER_SLOT;
+    uint16_t fill = whisper ? C_GAME : (down ? C_PRESS : C_TILE);
+    tft.fillRoundRect(x, 2, WHISPER_W, HEADER_H - 4, 6, fill);
+    tft.drawRoundRect(x, 2, WHISPER_W, HEADER_H - 4, 6, whisper ? C_GAME : C_DIM);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(whisper ? C_BG : TFT_WHITE, fill);
+    tft.drawString(whisper ? "Whispering" : "Whisper", x + WHISPER_W / 2, HEADER_H / 2, 2);
+    tft.setTextColor(TFT_WHITE, C_BG);
+  }
+  if (paged()) {
     char buf[24];
     snprintf(buf, sizeof buf, "<   %d/%d   >", page + 1, pageCount());
     tft.setTextDatum(MR_DATUM);
@@ -213,6 +231,7 @@ void handleLine(char *s) {
     incomingGame = Tile();
     copyText(incomingTitle, sizeof incomingTitle, f[1]);
     copyText(incomingMessage, sizeof incomingMessage, f[2]);
+    incomingWhisper = n >= 4 && f[3][0] == '1';
   } else if (!strcmp(cmd, "U") && n >= 6 && incomingCount < MAX_USERS) {
     Tile &t = incoming[incomingCount++];
     copyText(t.id, sizeof t.id, f[1]);
@@ -232,6 +251,7 @@ void handleLine(char *s) {
     game = incomingGame;
     strcpy(title, incomingTitle);
     strcpy(message, incomingMessage);
+    whisper = incomingWhisper;
     page = min(page, pageCount() - 1);
     linked = true;
     if (!awake) setAwake(true);
@@ -301,9 +321,12 @@ void readTouch() {
       holdFired = !awake;  // the touch that wakes the screen does nothing else
       lastActive = now;
       if (!awake) setAwake(true);
-      bool onHeader = pressY < HEADER_H + 8 && pageCount() > 1;
-      pressSlot = onHeader ? -1 : constrain((pressY - HEADER_H) / cellH, 0, rows - 1) * cols + min(pressX / cellW, cols - 1);
+      bool onWhisper = showWhisper() && pressY < HEADER_H + 8 && pressX >= whisperX() - 6 && pressX < whisperX() + WHISPER_W + 6;
+      bool onPager = !onWhisper && pressY < HEADER_H + 8 && pageCount() > 1;
+      pressSlot = onWhisper ? WHISPER_SLOT : onPager ? -1
+                : constrain((pressY - HEADER_H) / cellH, 0, rows - 1) * cols + min(pressX / cellW, cols - 1);
       if (linked && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
+      if (pressSlot == WHISPER_SLOT) drawHeader();
     } else if (linked && !holdFired && pressSlot >= 0 && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
@@ -313,6 +336,14 @@ void readTouch() {
   if (!pressed || now - lastTouch < RELEASE_MS) return;
   pressed = false;
   if (!linked) return;
+  if (pressSlot == WHISPER_SLOT) {
+    if (!holdFired) {
+      whisper = !whisper;  // shown at once; the PC's next redraw confirms it
+      Serial.println("W");
+    }
+    drawHeader();
+    return;
+  }
   if (!holdFired) {
     if (pressSlot < 0) {
       int n = pageCount();

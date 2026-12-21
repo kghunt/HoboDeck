@@ -23,6 +23,9 @@ Everything is in the menu of its tray icon.
 - **Hold** a tile to mute or unmute it. Changing the volume also unmutes.
 - A green border means that person is speaking.
 - The orange tile at the bottom right is the current game.
+- Tap **Whisper** in the top bar to turn everyone in the call down to 10% while you concentrate, and tap
+  it again to put them all back. Anyone you adjust while whispering keeps the volume you give them. The
+  level is `WhisperVolume` in `hobodeck.json`.
 - With more than five people, tap `<` or `>` in the top bar to change page.
 
 Volumes you set on the deck are remembered per person and put back the next time you share a call.

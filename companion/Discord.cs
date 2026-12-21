@@ -39,6 +39,9 @@ namespace HoboDeck
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly List<Participant> people = new List<Participant>();
+        // While whispering: each quietened person's volume to put back. Never saved to the config.
+        readonly Dictionary<string, int> whisper = new Dictionary<string, int>();
+        bool whispering;
 
         NamedPipeClientStream pipe;
         string selfId, channelId, channelName;
@@ -50,6 +53,62 @@ namespace HoboDeck
 
         public string Status { get { lock (gate) return status; } }
         public string ChannelName { get { lock (gate) return channelName; } }
+        public bool Whispering { get { lock (gate) return whispering; } }
+
+        // Turns everyone in the call down to the whisper volume, or puts them back.
+        public void ToggleWhisper()
+        {
+            var changes = new Dictionary<string, int>();
+            lock (gate)
+            {
+                if (!whispering)
+                {
+                    if (people.Count == 0) return;
+                    whispering = true;
+                    foreach (Participant p in people) Quieten(p, p.Volume, changes);
+                }
+                else changes = EndWhisper();
+            }
+            Log.Write("whisper " + (Whispering ? "on" : "off") + ", " + changes.Count + " changed");
+            SetVolumes(changes);
+            Changed();
+        }
+
+        // Call inside the lock. Remembers the volume to go back to and turns the person down.
+        void Quieten(Participant p, int restoreTo, Dictionary<string, int> changes)
+        {
+            whisper[p.Id] = restoreTo;
+            int quiet = Math.Min(restoreTo, Math.Max(0, Math.Min(200, config.WhisperVolume)));
+            if (p.Volume != quiet) changes[p.Id] = quiet;
+            p.Volume = quiet;
+            p.SetAt = DateTime.UtcNow;
+        }
+
+        // Call inside the lock: the volumes to put back, for everyone whispered, here or not.
+        Dictionary<string, int> EndWhisper()
+        {
+            var back = new Dictionary<string, int>(whisper);
+            foreach (Participant p in people)
+            {
+                int v;
+                if (!whisper.TryGetValue(p.Id, out v)) continue;
+                if (p.Volume == v) back.Remove(p.Id);
+                p.Volume = v;
+                p.SetAt = DateTime.UtcNow;
+            }
+            whisper.Clear();
+            whispering = false;
+            return back;
+        }
+
+        void SetVolumes(Dictionary<string, int> volumes)
+        {
+            foreach (var kv in volumes)
+            {
+                try { Send("SET_USER_VOICE_SETTINGS", new Dictionary<string, object> { { "user_id", kv.Key }, { "volume", kv.Value } }); }
+                catch (Exception e) { Log.Write("discord set failed: " + e.Message); }
+            }
+        }
 
         public List<Participant> People()
         {
@@ -104,7 +163,8 @@ namespace HoboDeck
                 {
                     if (pipe != null) pipe.Dispose();
                     pipe = null;
-                    lock (gate) { people.Clear(); channelId = channelName = null; }
+                    // Discord itself puts every volume back when the app disconnects.
+                    lock (gate) { people.Clear(); channelId = channelName = null; whisper.Clear(); whispering = false; }
                     Changed();
                 }
                 wake.WaitOne(3000);
@@ -212,7 +272,15 @@ namespace HoboDeck
                     break;
                 case "VOICE_STATE_DELETE":
                     string gone = Str(Obj(data, "user"), "id");
-                    lock (gate) people.RemoveAll(p => p.Id == gone);
+                    int was = -1;
+                    lock (gate)
+                    {
+                        people.RemoveAll(p => p.Id == gone);
+                        // Discord keeps a volume for later calls, so do not leave them whispered.
+                        if (gone != null && whisper.TryGetValue(gone, out was)) whisper.Remove(gone);
+                        else was = -1;
+                    }
+                    if (was >= 0) SetVolumes(new Dictionary<string, int> { { gone, was } });
                     Changed();
                     break;
                 case "SPEAKING_START":
@@ -269,14 +337,17 @@ namespace HoboDeck
         void EnterChannel(Dictionary<string, object> channel)
         {
             string id = Str(channel, "id"), old;
+            Dictionary<string, int> back = null;
             lock (gate)
             {
+                if (whispering) back = EndWhisper();
                 old = channelId;
                 channelId = id;
                 string name = Str(channel, "name");
                 channelName = id == null ? null : string.IsNullOrEmpty(name) ? "Private call" : name;
                 people.Clear();
             }
+            if (back != null) SetVolumes(back);
             if (old != id)
             {
                 if (old != null) foreach (string e in ChannelEvents) Subscribe(e, old, false);
@@ -320,11 +391,19 @@ namespace HoboDeck
                 {
                     changed |= p.Volume != volume || p.Muted != muted;
                     // Changed in Discord itself: follow it, so it is not undone next time.
-                    if (!added && p.Volume != volume) config.UpdateIfSaved(id, volume);
+                    if (!added && p.Volume != volume && !whisper.ContainsKey(id)) config.UpdateIfSaved(id, volume);
                     p.Volume = volume;
                     p.Muted = muted;
                 }
-                if (saved >= 0 && saved != volume)
+                if (added && whispering)
+                {
+                    // Joined while whispering: quiet them too, and put them back with the rest.
+                    var quiet = new Dictionary<string, int>();
+                    Quieten(p, saved >= 0 ? saved : volume, quiet);
+                    p.Muted = muted;
+                    saved = quiet.ContainsKey(id) ? quiet[id] : -1;
+                }
+                else if (saved >= 0 && saved != volume)
                 {
                     p.Volume = saved;
                     p.SetAt = DateTime.UtcNow;
@@ -346,6 +425,7 @@ namespace HoboDeck
             {
                 Participant p = people.Find(x => x.Id == id);
                 if (p == null) return;
+                whisper.Remove(id);   // changed by hand: keep what they choose now
                 p.Volume = volume = Program.Step(p.Volume, action, 200);
                 p.Muted = muted = action == 'm' ? !p.Muted : false;
                 p.SetAt = DateTime.UtcNow;

@@ -65,6 +65,7 @@ namespace HoboDeck
         public int Rotation = 1;       // 0 portrait, 1 landscape, 2 and 3 the same upside down
         public bool Invert = true;
         public int Brightness = 100;   // percent
+        public int WhisperVolume = 10; // percent the Whisper button turns everyone down to
 
         static readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "hobodeck.json");
         readonly object gate = new object();
@@ -250,6 +251,7 @@ namespace HoboDeck
                         lastSeen = DateTime.UtcNow;
                         string[] f = line.Split('\t');
                         if (f[0] == "T" && f.Length == 3 && f[2].Length == 1) Touched(f[1], f[2][0]);
+                        else if (f[0] == "W") Touched("whisper", 'w');
                     }
                     if (pending.Length > 4096) pending.Clear();
                     if ((DateTime.UtcNow - lastSeen).TotalSeconds > 5)
@@ -311,6 +313,7 @@ namespace HoboDeck
         readonly Deck deck = new Deck();
         readonly NotifyIcon icon;
         readonly List<Participant> demo;
+        bool demoWhisper;
 
         public Tray(bool demoMode, bool flashNow)
         {
@@ -463,7 +466,12 @@ namespace HoboDeck
             Log.Write("touch " + id + " " + action);
             try
             {
-                if (id == "game") games.Apply(action);
+                if (id == "whisper")
+                {
+                    if (demo == null) discord.ToggleWhisper();
+                    else demoWhisper = !demoWhisper;
+                }
+                else if (id == "game") games.Apply(action);
                 else if (demo != null)
                 {
                     Participant p = demo.Find(x => x.Id == id);
@@ -481,7 +489,9 @@ namespace HoboDeck
         {
             string channel = demo != null ? "Demo channel" : discord.ChannelName;
             string message = channel != null ? "Nobody else is here yet" : discord.Status;
-            var lines = new List<string> { config.ScreenLine(), "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) };
+            bool whisper = demo != null ? demoWhisper : discord.Whispering;
+            var lines = new List<string> { config.ScreenLine(),
+                "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) + "\t" + (whisper ? 1 : 0) };
             foreach (Participant p in demo ?? discord.People())
                 lines.Add(string.Join("\t", "U", p.Id, Text.Field(p.Name, 30), p.Volume, p.Muted ? 1 : 0, p.Speaking ? 1 : 0));
             GameState g = games.Current;
