@@ -405,7 +405,8 @@ namespace HoboDeck
                 gameItem.Text = "Game: " + (g == null ? "none" : g.Name);
             };
 
-            icon = new NotifyIcon { Icon = DrawIcon(), Text = "HoboDeck", ContextMenuStrip = menu, Visible = true };
+            Theme.Menu(menu);
+            icon = new NotifyIcon { Icon = Theme.TrayIcon, Text = "HoboDeck", ContextMenuStrip = menu, Visible = true };
             icon.DoubleClick += delegate { if (DiscordOn) ShowSetup(); else ShowTiles(); };
             icon.BalloonTipClicked += delegate { balloonClick(); };
             deck.Linked = version => {
@@ -896,18 +897,6 @@ namespace HoboDeck
             };
         }
 
-        static Icon DrawIcon()
-        {
-            using (var bmp = new Bitmap(32, 32))
-            using (Graphics g = Graphics.FromImage(bmp))
-            {
-                g.Clear(Color.FromArgb(88, 101, 242));
-                int[] heights = { 12, 22, 16 };
-                for (int i = 0; i < 3; i++) g.FillRectangle(Brushes.White, 5 + i * 8, 27 - heights[i], 6, heights[i]);
-                return Icon.FromHandle(bmp.GetHicon());
-            }
-        }
-
         Form setup;
 
         void ShowSetup()
@@ -947,6 +936,7 @@ namespace HoboDeck
             };
             setup.AcceptButton = ok;
             setup.Controls.AddRange(new Control[] { help, link, idLabel, id, secretLabel, secret, note, ok });
+            Theme.Apply(setup, "Discord setup", "Let HoboDeck set call volumes in your Discord app");
             setup.FormClosed += delegate { setup = null; };
             setup.Show();
             setup.Activate();

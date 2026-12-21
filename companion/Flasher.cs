@@ -258,6 +258,7 @@ namespace HoboDeck
             };
             Controls.AddRange(new Control[] { new Label { Location = new Point(16, 18), AutoSize = true, Text = "Port" }, ports, status, bar, go });
             if (startNow) Shown += delegate { if (go.Enabled) Begin(); };
+            Theme.Apply(this, "Install firmware", "Puts the HoboDeck software on the deck over USB");
         }
 
         void Ui(Action a)

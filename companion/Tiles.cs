@@ -970,6 +970,7 @@ namespace HoboDeck
 
             Commit();
             ShowPages(0);
+            Theme.Apply(this, "Tiles", "Choose what each square on the deck shows and does");
         }
 
         readonly TextBox gamesBox = new TextBox();
@@ -1060,11 +1061,23 @@ namespace HoboDeck
                 bool empty = t.Kind == "";
                 Button b = squares[i];
                 b.Text = empty ? "(empty)" : TileKinds.Label(t) + "\n" + TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)];
-                b.BackColor = empty ? SystemColors.Control : Color.FromArgb(43, 45, 56);
+                b.BackColor = empty ? (i == slot ? Color.FromArgb(236, 238, 255) : Color.White) : i == slot ? Color.FromArgb(70, 74, 96) : Color.FromArgb(43, 45, 56);
                 b.ForeColor = empty ? SystemColors.GrayText : Color.White;
-                b.FlatAppearance.BorderColor = i == slot ? SystemColors.Highlight : empty ? SystemColors.ControlDark : Swatches[t.Colour % 6];
-                b.FlatAppearance.BorderSize = i == slot ? 4 : 2;
+                b.FlatAppearance.BorderColor = empty ? Theme.Border : Swatches[t.Colour % 6];
+                b.FlatAppearance.BorderSize = 2;
             }
+            Invalidate();
+        }
+
+        // A ring around the chosen square, drawn on the window behind it, so it shows whatever the tile's colour.
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (slot < 0 || slot >= squares.Length || squares[slot] == null) return;
+            Rectangle r = squares[slot].Bounds;
+            r.Inflate(4, 4);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var pen = new Pen(Theme.Accent, 3)) e.Graphics.DrawRectangle(pen, r);
         }
 
         void SelectSquare(int s)
@@ -1309,6 +1322,7 @@ namespace HoboDeck
                 f.Controls.AddRange(new Control[] { new Label { Text = question, AutoSize = true, Location = new Point(12, 12) }, box, ok, cancel });
                 f.AcceptButton = ok;
                 f.CancelButton = cancel;
+                Theme.Apply(f, "HoboDeck", null);
                 if (f.ShowDialog(this) != DialogResult.OK) return null;
                 string name = HoboDeck.Text.Ascii(box.Text);
                 return name == "" ? null : name;

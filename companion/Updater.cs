@@ -15,8 +15,8 @@ namespace HoboDeck
 {
     static class Updater
     {
-        // Raise with each release, to match its tag (v1.9 here).
-        public const string Version = "1.9";
+        // Raise with each release, to match its tag (v1.10 here).
+        public const string Version = "1.10";
 
         const string Latest = "https://api.github.com/repos/kghunt/HoboDeck/releases/latest";
         const string Downloads = "https://github.com/kghunt/HoboDeck/releases/download/";
@@ -183,6 +183,7 @@ namespace HoboDeck
             AcceptButton = update;
             CancelButton = later;
             notes.SelectionStart = 0;
+            Theme.Apply(this, "Update available", "What is new in HoboDeck " + r.Tag);
         }
     }
 }
