@@ -1,6 +1,7 @@
 // Tray app: links the CYD deck (USB serial) to Discord, the current game's volume and the custom tile pages.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -67,6 +68,7 @@ namespace HoboDeck
         public int Brightness = 100;   // percent
         public int WhisperVolume = 10; // percent the Whisper button turns everyone down to
         public bool DiscordEnabled = true;
+        public string SkipVersion = "";   // a release the user chose to skip, such as v1.8
         public List<TilePage> Pages = new List<TilePage>();
 
         static readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "hobodeck.json");
@@ -93,6 +95,11 @@ namespace HoboDeck
                 Pages = pages.ConvertAll(p => { TilePage c = p.Copy(); c.Normalise(); return c; });
                 Save();
             }
+        }
+
+        public void SetSkipVersion(string tag)
+        {
+            lock (gate) { SkipVersion = tag ?? ""; Save(); }
         }
 
         public void SetDiscordEnabled(bool on)
@@ -324,7 +331,8 @@ namespace HoboDeck
             using (var only = new Mutex(true, "HoboDeck", out first))
             {
                 // Started as administrator: the copy that asked for it is closing, so wait for it.
-                if (!first && Array.IndexOf(args, "--elevated") >= 0)
+                // ...or after an update, when the old copy is closing.
+                if (!first && (Array.IndexOf(args, "--elevated") >= 0 || Array.IndexOf(args, "--updated") >= 0))
                     try { first = only.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }
                 if (!first) return;
                 System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
@@ -362,6 +370,9 @@ namespace HoboDeck
             discord.SpeakingChanged += deck.Speaking;
 
             var menu = new ContextMenuStrip();
+            updateItem = new ToolStripMenuItem { Visible = false, Font = new Font(menu.Font, FontStyle.Bold) };
+            updateItem.Click += delegate { if (available != null) OfferUpdate(available); };
+            menu.Items.Add(updateItem);
             var deckItem = new ToolStripMenuItem { Enabled = false };
             var discordItem = new ToolStripMenuItem { Enabled = false };
             var gameItem = new ToolStripMenuItem { Enabled = false };
@@ -373,6 +384,7 @@ namespace HoboDeck
             menu.Items.Add("Discord setup...", null, delegate { ShowSetup(); });
             menu.Items.Add(ScreenMenu());
             menu.Items.Add("Install firmware on deck...", null, delegate { ShowFlash(false); });
+            menu.Items.Add("Check for updates (v" + Updater.Version + ")...", null, delegate { CheckForUpdate(true); });
             var startup = new ToolStripMenuItem("Start with Windows");
             startup.Click += delegate {
                 if (adminStart) { if (AdminStart.Set(false, false)) adminStart = false; }
@@ -395,16 +407,27 @@ namespace HoboDeck
 
             icon = new NotifyIcon { Icon = DrawIcon(), Text = "HoboDeck", ContextMenuStrip = menu, Visible = true };
             icon.DoubleClick += delegate { if (DiscordOn) ShowSetup(); else ShowTiles(); };
-            icon.BalloonTipClicked += delegate { ShowFlash(false); };
+            icon.BalloonTipClicked += delegate { balloonClick(); };
             deck.Linked = version => {
                 if (version < Firmware.Version)
+                {
+                    balloonClick = () => ShowFlash(false);
                     icon.ShowBalloonTip(10000, "HoboDeck update available", "Click here to update the firmware on your deck.", ToolTipIcon.Info);
+                }
             };
             if (flashNow) OnceRunning(() => ShowFlash(true));
 
             new Thread(PollGame) { IsBackground = true, Name = "game" }.Start();
             new Thread(PollTiles) { IsBackground = true, Name = "tiles" }.Start();
             ThreadPool.QueueUserWorkItem(delegate { adminStart = AdminStart.Enabled; });
+            Updater.CleanUp(Application.ExecutablePath);
+            ui.CreateControl();
+            if (demo == null)
+            {
+                // A minute after starting, then once a day.
+                var daily = new System.Windows.Forms.Timer { Interval = 60000, Enabled = true };
+                daily.Tick += delegate { daily.Interval = 24 * 60 * 60 * 1000; CheckForUpdate(false); };
+            }
             Log.Write(CpuTemp.IsAdmin ? "running as administrator" : "running without admin rights");
             deck.Start();
             if (demo == null && config.DiscordEnabled)
@@ -424,6 +447,78 @@ namespace HoboDeck
         }
 
         volatile bool adminStart;
+
+        // Runs code on the tray's own thread, for windows and the menu.
+        readonly Control ui = new Control();
+        Action balloonClick = delegate { };
+        ToolStripMenuItem updateItem;
+        Updater.Release available;
+        bool updating;
+
+        void CheckForUpdate(bool asked)
+        {
+            ThreadPool.QueueUserWorkItem(delegate {
+                Updater.Release r = null;
+                string failed = null;
+                try { r = Updater.Check(); }
+                catch (Exception e) { failed = e.Message; Log.Write("update check: " + e.Message); }
+                ui.BeginInvoke((Action)delegate {
+                    if (failed != null)
+                    {
+                        if (asked) MessageBox.Show("HoboDeck could not reach GitHub to check for updates.\n\n" + failed, "HoboDeck");
+                        return;
+                    }
+                    if (!Updater.IsNewer(r))
+                    {
+                        if (asked) MessageBox.Show("You have the latest HoboDeck, v" + Updater.Version + ".", "HoboDeck", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+                    available = r;
+                    updateItem.Text = "Update to " + r.Tag + "...";
+                    updateItem.Visible = true;
+                    if (asked) { OfferUpdate(r); return; }
+                    if (r.Tag == config.SkipVersion) return;
+                    Log.Write("update available: " + r.Tag);
+                    balloonClick = () => OfferUpdate(r);
+                    icon.ShowBalloonTip(15000, "HoboDeck " + r.Tag + " is available", "Click here to see what is new and update.", ToolTipIcon.Info);
+                });
+            });
+        }
+
+        void OfferUpdate(Updater.Release r)
+        {
+            if (updating) return;
+            DialogResult answer;
+            bool skip;
+            using (var f = new UpdateForm(r)) { answer = f.ShowDialog(); skip = f.Skip; }
+            if (skip) { config.SetSkipVersion(r.Tag); updateItem.Visible = false; return; }
+            if (answer != DialogResult.OK) return;
+            updating = true;
+            updateItem.Text = "Downloading " + r.Tag + "...";
+            updateItem.Enabled = false;
+            string exe = Application.ExecutablePath;
+            ThreadPool.QueueUserWorkItem(delegate {
+                string failed = null;
+                try { Updater.Install(r, exe); }
+                catch (Exception e) { failed = e.Message; Log.Write("update failed: " + e.Message); }
+                ui.BeginInvoke((Action)delegate {
+                    if (failed != null)
+                    {
+                        updating = false;
+                        updateItem.Text = "Update to " + r.Tag + "...";
+                        updateItem.Enabled = true;
+                        if (MessageBox.Show("The update could not be installed:\n\n" + failed + "\n\nOpen the release on GitHub to download it yourself?",
+                                            "HoboDeck", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                            try { Process.Start(new ProcessStartInfo(r.Page) { UseShellExecute = true }); } catch (Exception) { }
+                        return;
+                    }
+                    // The new copy waits for this one to close, then takes over (with the same rights, if started as administrator).
+                    Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+                    icon.Visible = false;
+                    ExitThread();
+                });
+            });
+        }
 
         void ToggleAdmin()
         {

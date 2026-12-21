@@ -64,6 +64,15 @@ is built into HoboDeck.exe; see `companion/lib/THIRD-PARTY-NOTICES.txt`.
 Tap the page name at the top left of the deck to go to the next page. The window can also turn the
 Discord page off, for a deck without Discord.
 
+## Updates
+
+HoboDeck checks GitHub for a new release a minute after it starts and then once a day, and shows a notification
+when there is one. Click it, or **Update to ...** in the tray menu, to see what is new and choose **Update now**,
+**Later** or **Skip this**. It downloads the release from this repository, checks it against GitHub's checksum,
+swaps in the new HoboDeck.exe and restarts; if the deck needs new firmware, it offers that next.
+**Check for updates** in the tray menu checks straight away. The only thing sent is an ordinary request for the
+latest release.
+
 ## Screen
 
 **Screen** in the tray menu switches between landscape and portrait, either way up. If dark colours look

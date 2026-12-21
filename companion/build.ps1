@@ -17,9 +17,9 @@ $libs = Get-ChildItem "$PSScriptRoot\lib" -Filter *.dll | ForEach-Object { "/res
 
 & 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /nologo /target:winexe /optimize+ /platform:x64 "/out:$OutDir\HoboDeck.exe" `
     /r:System.Management.dll /r:System.Security.dll /r:System.Web.Extensions.dll `
-    /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$PSScriptRoot\lib\LibreHardwareMonitorLib.dll" $libs `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/r:$PSScriptRoot\lib\LibreHardwareMonitorLib.dll" $libs `
     "/resource:$build\firmware.bin,firmware.bin" `
-    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs"
+    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 "Built $OutDir\HoboDeck.exe"
 
