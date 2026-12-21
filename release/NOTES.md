@@ -1,4 +1,6 @@
-**New: an icon and a fresh look.** HoboDeck now has its own icon (three volume sliders) in the taskbar, Explorer, title bars and the tray, in sizes that stay crisp. Every window has a dark header with the icon, flat modern buttons with the main action in blue, and matching colours; on Windows 11 the title bar matches too. In the tile editor, the chosen square now has a clear ring around it, and the tray menu has the same style.
+**Fixed:** in the tile editor, a long caption above a box (such as "Program, file or web address") could cover the start of the **Examples...** link, and hid the top border of the box below it. The link now sits clear at the right, captions are shorter, and every box has its full border.
+
+Also in recent releases: an app icon and a fresh look for every window (v1.10), ready-made examples for webhook, macro, toggle and value tiles (v1.9), game profiles and webhook tiles (v1.8), and automatic update checks (v1.7).
 
 **To update:** HoboDeck v1.7 and later offer this update themselves (or choose **Check for updates** in the tray menu). From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it. No firmware update is needed if you have v1.5 or later.
 
