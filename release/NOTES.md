@@ -1,18 +1,13 @@
-**New: temperature tiles.**
+**New: ping tile.** Choose **Ping an address** in **Tiles...** and enter a name or IP address, such as `1.1.1.1`, your router or a game server. While the page is on the deck it pings every 2 seconds and shows the time in ms, or lights up with **Timeout** or **Not found** when the address stops answering.
 
-- **GPU temperature** comes straight from the graphics driver, the same reading Task Manager shows. Nothing else to install.
-- **CPU temperature** is read from the processor through [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), which is built into HoboDeck.exe. Windows only lets a driver read it, so it needs two steps once:
-  1. Install the free [PawnIO](https://pawnio.eu) driver ([installer](https://github.com/namazso/PawnIO.Setup/releases/latest)).
-  2. Choose **Start as administrator (for CPU temp)** in the tray menu and allow the Windows prompt. HoboDeck then starts with admin rights at sign-in, through a scheduled task instead of the Startup shortcut.
+**Easier to read:** the labels on reading tiles are now white, and the small line under them is brighter. This needs the firmware update (firmware 8).
 
-  Until then the tile says **No driver** or **Needs admin**.
-
-**Fixed:** deleting the last page in the tile editor no longer crashes HoboDeck.
+**CPU temperature setup:** the tile editor now has a **Get PawnIO** button that opens the driver's download page when it is not installed, and **Start as administrator** offers the same.
 
 **To update from an earlier version**
 
-1. Exit HoboDeck from its tray icon and replace `HoboDeck.exe` with the one in the zip. Keep `hobodeck.json` beside it, as it holds your settings.
-2. Run it. If you are coming from v1.2 or earlier, choose **Install firmware on deck...** from the tray menu. v1.3 decks need no firmware update.
+1. Exit HoboDeck from its tray icon and replace `HoboDeck.exe` with the one in the zip. Keep `hobodeck.json` beside it, as it holds your settings. If you turned on **Start as administrator**, HoboDeck runs with admin rights: exit it from the tray icon (or end it in Task Manager) before replacing the file.
+2. Run it, then choose **Install firmware on deck...** from the tray menu.
 
 **New to HoboDeck?** Unzip it into a folder of its own, run `HoboDeck.exe`, and follow the README.
 
