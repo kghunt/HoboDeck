@@ -57,6 +57,27 @@ namespace HoboDeck
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
+        // Ready-made shortcuts for keyboard tiles: what the list says, the keys, and the tile's label.
+        // Some, such as Win+Alt+G, cannot be recorded by pressing them, as Windows acts on them first.
+        public static readonly string[][] KeyPresets = {
+            new[] { "Game Bar: save the last 30 s (Record that)", "Win+Alt+G", "Clip" },
+            new[] { "Game Bar: start or stop recording", "Win+Alt+R", "Record" },
+            new[] { "Game Bar: screenshot", "Win+Alt+PrintScreen", "Snap" },
+            new[] { "Game Bar: open", "Win+G", "Game Bar" },
+            new[] { "AMD: save Instant Replay", "Ctrl+Shift+S", "Replay" },
+            new[] { "Steam overlay", "Shift+Tab", "Steam" },
+            new[] { "Switch to the last window (Alt+Tab)", "Alt+Tab", "Switch" },
+            new[] { "Close the window in front (Alt+F4)", "Alt+F4", "Close" },
+            new[] { "Move the window to the other screen", "Win+Shift+Right", "Move" },
+            new[] { "Show the desktop", "Win+D", "Desktop" },
+            new[] { "Task Manager", "Ctrl+Shift+Escape", "Tasks" },
+            new[] { "File Explorer", "Win+E", "Files" },
+            new[] { "Clipboard history", "Win+V", "Clipboard" },
+            new[] { "Emoji panel", "Win+OemPeriod", "Emoji" },
+            new[] { "Copy", "Ctrl+C", "Copy" },
+            new[] { "Paste", "Ctrl+V", "Paste" },
+            new[] { "Undo", "Ctrl+Z", "Undo" },
+        };
         public static readonly string[] ColourNames = { "Blue", "Orange", "Green", "Red", "Purple", "Teal" };
 
         public static bool IsStat(string kind) { return kind == "cpu" || kind == "ram" || kind == "gpu" || kind == "vram" || kind == "gtemp" || kind == "ctemp"; }
@@ -659,6 +680,7 @@ namespace HoboDeck
         readonly ComboBox screenBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox fanBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox choiceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly ComboBox presetBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 300 };
         string[] choiceArgs = new string[0];
         readonly TextBox stepsBox = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, WordWrap = false };
         readonly CheckedListBox outBox = new CheckedListBox { CheckOnClick = true, IntegralHeight = false };
@@ -792,6 +814,22 @@ namespace HoboDeck
                 Commit();
             };
             Controls.Add(choiceBox);
+            presetBox.Items.Add("Or pick a common shortcut...");
+            foreach (string[] p in TileKinds.KeyPresets) presetBox.Items.Add(p[0] + "  (" + p[1] + ")");
+            presetBox.SetBounds(x, 202, 216, 24);
+            presetBox.SelectedIndexChanged += delegate {
+                if (loading || presetBox.SelectedIndex <= 0) return;
+                string[] p = TileKinds.KeyPresets[presetBox.SelectedIndex - 1];
+                Current.Arg = p[1];
+                // A blank label, or one from another preset, takes this one's.
+                if (string.IsNullOrWhiteSpace(Current.Label) || Array.Exists(TileKinds.KeyPresets, q => q[2] == Current.Label)) Current.Label = p[2];
+                loading = true;
+                argBox.Text = p[1];
+                labelBox.Text = Current.Label;
+                loading = false;
+                Commit();
+            };
+            Controls.Add(presetBox);
             stepsBox.SetBounds(x, 172, 216, 84);
             stepsBox.TextChanged += delegate {
                 if (loading) return;
@@ -1024,16 +1062,18 @@ namespace HoboDeck
         {
             TileDef t = Current;
             bool keys = t.Kind == "keys", open = t.Kind == "open", ping = t.Kind == "ping", media = t.Kind == "media", shot = t.Kind == "screenshot";
-            argLabel.Visible = keys || open || ping || media || shot;
+            // Set once: Visible reads back false while the window is not yet on screen.
+            bool showArgLabel = keys || open || ping || media || shot;
             screenBox.Visible = shot;
             if (shot) ListScreens(t.Arg);
             bool fan = t.Kind == "fan";
             fanBox.Visible = fan;
-            argLabel.Visible |= fan;
+            showArgLabel |= fan;
             if (fan) ListFans(t.Arg);
             bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net";
             bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web", outputs = t.Kind == "audioout";
-            argLabel.Visible |= countdown || choice || steps || outputs;
+            showArgLabel |= countdown || choice || steps || outputs;
+            argLabel.Visible = showArgLabel;
             choiceBox.Visible = choice;
             stepsBox.Visible = steps;
             outBox.Visible = outputs;
@@ -1042,6 +1082,12 @@ namespace HoboDeck
             if (outputs) ListOutputs(t.Arg);
             argBox.Visible = keys || open || ping || countdown;
             argBox.ReadOnly = keys;
+            presetBox.Visible = keys;
+            if (keys)
+            {
+                int preset = Array.FindIndex(TileKinds.KeyPresets, p => p[1] == t.Arg);
+                presetBox.SelectedIndex = preset + 1;
+            }
             argBox.BackColor = SystemColors.Window;
             browse.Visible = open;
             getDriver.Visible = (t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled;
@@ -1055,7 +1101,7 @@ namespace HoboDeck
             labelBox.Enabled = colourBox.Enabled = t.Kind != "";
             switch (t.Kind)
             {
-                case "keys": hint.Text = "Sent to whichever window is in front, so it reaches your game. Backspace clears it."; break;
+                case "keys": hint.Text = "Sent to whichever window is in front, so it reaches your game. Backspace clears it. Shortcuts Windows keeps for itself, such as Win+Alt+G, are in the list."; break;
                 case "screenshot": hint.Text = "Saved to " + TileActions.ScreenshotFolder + ". The screen in front is the one your game is on."; break;
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;

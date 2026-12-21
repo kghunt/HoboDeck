@@ -39,7 +39,8 @@ Choose **Tiles...** in the tray menu to set up pages of six tiles. Each square c
 - **A reading:** CPU, RAM, GPU or GPU memory use, GPU temperature, CPU temperature or a fan's speed, updated every second.
 - **Ping:** pings an address you choose every 2 seconds and shows the time, or Timeout.
 - **Screenshot:** saves the screen your game is on (or one chosen screen, or all of them) to `Pictures\Screenshots`. **Snip** opens the Windows snipping bar instead.
-- **Keyboard shortcut:** sent to whichever window is in front, so it works in games.
+- **Keyboard shortcut:** sent to whichever window is in front, so it works in games. A list of common ones includes
+  Xbox Game Bar's **Record that** (Win+Alt+G, saves the last 30 s), which Windows will not let you record by pressing it.
 - **Media control:** play/pause, next, previous, stop, or volume up and down.
 - **Mute PC sound** or **Mute microphone:** the tile lights up while muted.
 - **Open:** a program, file or web address.
