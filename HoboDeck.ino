@@ -19,7 +19,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 6;
+static const int FIRMWARE_VERSION = 7;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -167,6 +167,11 @@ void drawHeader() {
   }
 }
 
+// A tile border this many pixels thick, drawn inwards on the sprite.
+void outline(int width, uint16_t colour) {
+  for (int i = 0; i < width; i++) spr.drawRoundRect(i, i, tileW - 2 * i, tileH - 2 * i, 8 - i, colour);
+}
+
 void drawCustom(int slot, Tile *t) {
   bool down = pressed && pressSlot == slot;
   uint16_t accent = PALETTE[t->colour % 6];
@@ -174,7 +179,7 @@ void drawCustom(int slot, Tile *t) {
   const int cx = tileW / 2;
   spr.fillSprite(C_BG);
   spr.fillRoundRect(0, 0, tileW, tileH, 8, bg);
-  spr.drawRoundRect(0, 0, tileW, tileH, 8, down && t->lit ? TFT_WHITE : accent);
+  outline(2, down && t->lit ? TFT_WHITE : accent);
   spr.setTextDatum(MC_DATUM);
   if (t->value[0] || t->bar >= 0) {
     // A reading: label, big figure, detail, bar.
@@ -226,11 +231,7 @@ void drawTile(int slot) {
   spr.fillSprite(C_BG);
   spr.fillRoundRect(0, 0, tileW, tileH, 8, bg);
   uint16_t border = t->speaking ? C_LIVE : accent;
-  spr.drawRoundRect(0, 0, tileW, tileH, 8, border);
-  if (t->speaking) {
-    spr.drawRoundRect(1, 1, tileW - 2, tileH - 2, 7, border);
-    spr.drawRoundRect(2, 2, tileW - 4, tileH - 4, 6, border);
-  }
+  outline(t->speaking ? 4 : 2, border);
 
   spr.setTextDatum(MC_DATUM);
   spr.setTextColor(TFT_WHITE, bg);

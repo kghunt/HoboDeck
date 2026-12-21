@@ -48,7 +48,7 @@ namespace HoboDeck
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
         public static readonly string[] Names = {
-            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "Screenshot (save to file)", "Snip (choose an area)",
+            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website"
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
@@ -231,7 +231,7 @@ namespace HoboDeck
         {
             switch (t.Kind)
             {
-                case "screenshot": return Screenshot();
+                case "screenshot": return Screenshot(t.Arg);
                 case "snip": Process.Start("ms-screenclip:"); return null;
                 case "keys": Keyboard.Send(t.Arg); return null;
                 case "media": Keyboard.Media(t.Arg); return null;
@@ -246,14 +246,73 @@ namespace HoboDeck
             return null;
         }
 
-        static string Screenshot()
+        public class Monitor
         {
-            // Capture at full resolution even though the rest of the app is not DPI aware.
+            public string Device;   // such as \\.\DISPLAY1, what a screenshot tile keeps
+            public Rectangle Bounds;   // in real pixels
+            public bool Primary;
+            public string Name;     // as the editor lists it
+        }
+
+        // Every monitor, left to right, at its real resolution even though the app is not DPI aware.
+        public static List<Monitor> Monitors()
+        {
+            var list = new List<Monitor>();
+            WithRealPixels(() => {
+                EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr m, IntPtr dc, ref RECT r, IntPtr data) => {
+                    Monitor found = Describe(m);
+                    if (found != null) list.Add(found);
+                    return true;
+                }, IntPtr.Zero);
+            });
+            list.Sort((a, b) => a.Bounds.X != b.Bounds.X ? a.Bounds.X.CompareTo(b.Bounds.X) : a.Bounds.Y.CompareTo(b.Bounds.Y));
+            for (int i = 0; i < list.Count; i++)
+                list[i].Name = "Screen " + (i + 1) + ": " + list[i].Bounds.Width + " x " + list[i].Bounds.Height + (list[i].Primary ? " (main)" : "");
+            return list;
+        }
+
+        static Monitor Describe(IntPtr handle)
+        {
+            var info = new MONITORINFOEX();
+            info.Size = Marshal.SizeOf(typeof(MONITORINFOEX));
+            if (!GetMonitorInfo(handle, ref info)) return null;
+            RECT r = info.Monitor;
+            return new Monitor {
+                Device = info.Device, Primary = (info.Flags & 1) != 0,
+                Bounds = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom)
+            };
+        }
+
+        static void WithRealPixels(Action action)
+        {
+            IntPtr old = IntPtr.Zero;
+            try { old = SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
+            try { action(); }
+            finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+        }
+
+        // which: "" for the screen with the window in front (the game), "all", or a monitor's device name.
+        static string Screenshot(string which)
+        {
+            Rectangle area = Rectangle.Empty;
+            WithRealPixels(() => {
+                if (which == "all")
+                    area = new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
+                else
+                {
+                    Monitor chosen = null;
+                    if (!string.IsNullOrEmpty(which)) chosen = Monitors().Find(m => m.Device == which);
+                    // A monitor that has gone falls back to the one in front.
+                    if (chosen == null) chosen = Describe(MonitorFromWindow(GetForegroundWindow(), 2));
+                    if (chosen != null) area = chosen.Bounds;
+                }
+            });
+            if (area.IsEmpty) return "Failed";
+            int x = area.X, y = area.Y, w = area.Width, h = area.Height;
             IntPtr old = IntPtr.Zero;
             try { old = SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
             try
             {
-                int x = GetSystemMetrics(76), y = GetSystemMetrics(77), w = GetSystemMetrics(78), h = GetSystemMetrics(79);
                 Directory.CreateDirectory(ScreenshotFolder);
                 string file = Path.Combine(ScreenshotFolder, "HoboDeck " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss") + ".png");
                 using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppRgb))
@@ -267,6 +326,22 @@ namespace HoboDeck
             finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct MONITORINFOEX
+        {
+            public int Size;
+            public RECT Monitor, Work;
+            public int Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+        }
+        delegate bool MonitorProc(IntPtr monitor, IntPtr dc, ref RECT rect, IntPtr data);
+
+        [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc proc, IntPtr data);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFOEX info);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, int flags);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
         [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     }
@@ -449,6 +524,8 @@ namespace HoboDeck
         readonly Label argLabel = new Label { AutoSize = true };
         readonly TextBox argBox = new TextBox();
         readonly ComboBox mediaBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly ComboBox screenBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly List<string> screenArgs = new List<string>();
         readonly Button browse = new Button { Text = "Browse...", AutoSize = true };
         readonly Label hint = new Label { AutoSize = false, ForeColor = SystemColors.GrayText };
         readonly ComboBox colourBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -553,6 +630,13 @@ namespace HoboDeck
                 Commit();
             };
             Controls.Add(mediaBox);
+            screenBox.SetBounds(x, 172, 216, 24);
+            screenBox.SelectedIndexChanged += delegate {
+                if (loading || screenBox.SelectedIndex < 0) return;
+                Current.Arg = screenArgs[screenBox.SelectedIndex];
+                Commit();
+            };
+            Controls.Add(screenBox);
             browse.Location = new Point(x, 202);
             browse.Click += delegate {
                 using (var d = new OpenFileDialog { Title = "Choose what the tile opens", Filter = "Programs|*.exe;*.lnk;*.bat;*.cmd|All files|*.*" })
@@ -651,6 +735,28 @@ namespace HoboDeck
             DrawSquares();
         }
 
+        // Lists the monitors connected now; one chosen earlier that is unplugged stays listed.
+        void ListScreens(string current)
+        {
+            screenBox.Items.Clear();
+            screenArgs.Clear();
+            screenBox.Items.Add("The screen with the window in front");
+            screenArgs.Add("");
+            screenBox.Items.Add("All screens together");
+            screenArgs.Add("all");
+            foreach (TileActions.Monitor m in TileActions.Monitors())
+            {
+                screenBox.Items.Add(m.Name);
+                screenArgs.Add(m.Device);
+            }
+            if (!screenArgs.Contains(current ?? ""))
+            {
+                screenBox.Items.Add(current + " (not connected)");
+                screenArgs.Add(current);
+            }
+            screenBox.SelectedIndex = screenArgs.IndexOf(current ?? "");
+        }
+
         void KindChanged()
         {
             TileDef t = Current;
@@ -669,21 +775,23 @@ namespace HoboDeck
         void ShowArg()
         {
             TileDef t = Current;
-            bool keys = t.Kind == "keys", open = t.Kind == "open", media = t.Kind == "media";
-            argLabel.Visible = keys || open || media;
+            bool keys = t.Kind == "keys", open = t.Kind == "open", media = t.Kind == "media", shot = t.Kind == "screenshot";
+            argLabel.Visible = keys || open || media || shot;
+            screenBox.Visible = shot;
+            if (shot) ListScreens(t.Arg);
             argBox.Visible = keys || open;
             argBox.ReadOnly = keys;
             argBox.BackColor = SystemColors.Window;
             browse.Visible = open;
             mediaBox.Visible = media;
-            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : "Action";
+            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : shot ? "Which screen" : "Action";
             argBox.Text = keys || open ? t.Arg : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
             labelBox.Enabled = colourBox.Enabled = t.Kind != "";
             switch (t.Kind)
             {
                 case "keys": hint.Text = "Sent to whichever window is in front, so it reaches your game. Backspace clears it."; break;
-                case "screenshot": hint.Text = "Saves every screen to " + TileActions.ScreenshotFolder; break;
+                case "screenshot": hint.Text = "Saved to " + TileActions.ScreenshotFolder + ". The screen in front is the one your game is on."; break;
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
