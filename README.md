@@ -1,24 +1,62 @@
 # HoboDeck
 
-Touchscreen volume control for everyone in your current Discord call, plus the game you are playing,
-and pages of your own tiles: PC readings and buttons.
-Runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows tray app.
+A touchscreen deck for your desk. It controls the volume of everyone in your Discord call and of the game you
+are playing, and shows pages of your own tiles: PC readings, shortcuts, timers, macros, web values and more.
+It runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows tray app.
 
 ![HoboDeck showing a tile for each person in a Discord call and one for the current game](docs/hobodeck.jpg)
 
+<p>
+  <img src="docs/stats-page.webp" width="49%" alt="A Stats page: CPU, GPU and GPU memory use, CPU and GPU temperature, and RAM, each with a bar">
+  <img src="docs/extra-page.webp" width="49%" alt="An Extra page: download and upload speed, a screenshot button, an AMD replay shortcut, a ping time and a microphone mute">
+</p>
+
+**At a glance**
+
+- Discord call volumes, mute and a one-tap **Whisper**, with your volumes remembered per person.
+- The current game's volume, found automatically.
+- Pages of six tiles: CPU, GPU, RAM, temperatures, fans, ping and network speed; shortcuts, media keys, mute,
+  screenshots, open anything; clock, stopwatch and countdown; audio output switching; macros, toggles,
+  values from the web or a file, and webhooks.
+- **Game profiles** that jump to a page when a game starts.
+- Ready-made **examples** for the harder tiles.
+- Updates itself from this repository, including the deck's firmware.
+- A snap-fit printed case and stand.
+
 ## Setting up
 
-Put `HoboDeck.exe` in a folder of its own, because it keeps its settings beside it, and run it.
-Everything is in the menu of its tray icon.
+1. Download `HoboDeck.zip` from the [latest release](../../releases/latest) and unzip it into a folder of its own.
+   HoboDeck keeps its settings beside the exe. Run `HoboDeck.exe`; it lives in the tray, by the clock.
+   Windows may warn about an unknown publisher, because the exe is not signed.
+2. **Install the firmware.** Plug in the deck, choose **Install firmware on deck...** in the tray menu and click
+   **Install**. If it asks, hold BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on
+   the board.
+3. **Connect Discord** (optional). The setup window opens on first run. Register a free app in the Discord
+   Developer Portal, add the redirect `http://localhost` on its OAuth2 page, then paste in its Client ID and
+   Client Secret and click **Connect**. Discord only allows this for an app of your own, so each person does it
+   once. Not using Discord? Untick **Show the Discord page** in **Tiles...**.
+4. Tick **Start with Windows** in the tray menu if you want it to start at sign-in.
 
-1. **Install the firmware.** Choose **Install firmware on deck...** and click **Install**. If it asks, hold
-   BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on the board.
-2. **Connect Discord.** The setup window opens on first run. You register a free app in the Discord Developer
-   Portal, add the redirect `http://localhost` on its OAuth2 page, and paste in its Client ID and Client Secret.
-   Discord only allows this for an app of your own, so each person needs to do it once.
-3. **Start with Windows**, if you want it to.
+## The tray menu
 
-## Using it
+Right-click the HoboDeck icon. The top lines show the deck's port, Discord's state and the current game.
+
+| Item | What it does |
+| --- | --- |
+| **Update to v...** | Shown when a new release is out (see [Updates](#updates)). |
+| **Tiles...** | The tile editor: pages, squares and game profiles. |
+| **Discord setup...** | Your Discord app's Client ID and Secret. |
+| **Screen** | Landscape or portrait, either way up, **Invert colours** and **Brightness**. |
+| **Install firmware on deck...** | Puts the firmware that came with this version on the deck. |
+| **Check for updates** | Asks GitHub straight away. |
+| **Start with Windows** | Starts HoboDeck at sign-in. |
+| **Start as administrator (for CPU temp)** | Needed for CPU temperature and fan tiles (see [below](#cpu-temperature-and-fans)). |
+| **Exit** | Closes HoboDeck. Discord puts its own volumes back while it is not running. |
+
+Double-click the icon to open Discord setup, or the tile editor when the Discord page is off. When the deck
+needs newer firmware, a notification says so; click it to install.
+
+## The Discord page
 
 - Tap the **top half** of a tile for +10%, the **bottom half** for -10%.
 - **Hold** a tile to mute or unmute it. Changing the volume also unmutes.
@@ -30,65 +68,82 @@ Everything is in the menu of its tray icon.
 - With more than five people, tap `<` or `>` in the top bar to change page.
 
 Volumes you set on the deck are remembered per person and put back the next time you share a call.
-Discord itself undoes them while the tray app is not running.
 
 ## Your own tiles
 
-Choose **Tiles...** in the tray menu to set up pages of six tiles. Each square can be:
+Choose **Tiles...** in the tray menu. Changes go to the deck straight away.
 
-- **A reading:** CPU, RAM, GPU or GPU memory use, GPU temperature, CPU temperature or a fan's speed, updated every second.
-- **Ping:** pings an address you choose every 2 seconds and shows the time, or Timeout.
-- **Screenshot:** saves the screen your game is on (or one chosen screen, or all of them) to `Pictures\Screenshots`. **Snip** opens the Windows snipping bar instead.
-- **Keyboard shortcut:** sent to whichever window is in front, so it works in games. A list of common ones includes
-  Xbox Game Bar's **Record that** (Win+Alt+G, saves the last 30 s), which Windows will not let you record by pressing it.
-- **Media control:** play/pause, next, previous, stop, or volume up and down.
-- **Mute PC sound** or **Mute microphone:** the tile lights up while muted.
-- **Open:** a program, file or web address.
-- **Clock** or **date**.
-- **Stopwatch** (tap to start, pause and reset) or **countdown** (tap to start; it lights up and beeps at zero).
-- **Network speed:** download and upload, in megabits per second.
-- **Switch audio output:** each tap moves Windows to the next of the outputs you tick, such as headset and speakers.
-- **Macro:** several steps in a row, one per line: `keys Ctrl+C`, `wait 500`, `type some text`, `open notepad`,
-  `media Next`, `mute`, `mic`, `screenshot`, `snip`.
-- **Toggle:** lit while on; runs the steps before a line of `---` to turn on and those after it to turn off.
-- **Value from a web address or file:** line 1 is an `https://` address or a file path, line 2 the JSON path of
-  the value (such as `current.temperature_2m`) and line 3 an optional one for the line under it. Without paths it
-  shows the first line of the text. Web addresses are fetched every 10 seconds and files read every 2.
-- **Webhook:** sends a web request when tapped, for Home Assistant, IFTTT, Node-RED and the like. Write it as
-  `POST https://...` (or GET, PUT...), then any headers such as `Authorization: Bearer ...`, a blank line and the
-  body. Headers are saved as typed in `hobodeck.json`.
+- **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. Tap the page name at
+  the top left of the deck to go to the next page; the Discord page, if shown, comes first.
+- **Squares:** click one of the six squares, then choose what it is under **Square**. Each square also has a
+  **Label** (blank uses the default) and a **Colour**. In portrait, the squares run two to a row.
+- **Examples...:** webhook, macro, toggle, value, open and ping squares have a link above their box with
+  ready-made settings (Home Assistant, Discord channel webhooks, IFTTT, ntfy, weather, game chat macros and
+  more). Replace the words in capitals, such as `YOUR_TOKEN`, with your own.
 
-**CPU temperature** and **fan speed** need two extra steps, because Windows only lets a driver read it:
-install the free [PawnIO](https://pawnio.eu) driver (the tile editor has a **Get PawnIO** button), then choose **Start as administrator (for CPU temp)** in the tray
-menu. HoboDeck then starts with admin rights at sign-in, through a scheduled task instead of the Startup shortcut.
-The reading comes from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), which
+On the deck, a **reading** shows its label, a large value, a line under it and, for some, a bar. A **button**
+shows its label large with a hint under it, and lights up while it is on (muted, toggled on, a countdown at
+zero).
+
+### Readings
+
+| Square | Shows |
+| --- | --- |
+| **CPU use**, **RAM**, **GPU use**, **GPU memory** | Percent, with the amount used for memory. Updated every second. |
+| **GPU temperature** | The graphics card in use, as Task Manager shows it. |
+| **CPU temperature**, **Fan speed** | From the processor and motherboard, as HWiNFO reads them. Needs [two extra steps](#cpu-temperature-and-fans). Pick the fan from a list; the bar shows how hard it is driven. |
+| **Ping** | The time to an address you choose (such as `1.1.1.1`, your router or a game server), every 2 seconds, or Timeout. |
+| **Network speed** | Download and upload, download only or upload only, in megabits per second. |
+| **Clock**, **Date** | 24-hour or 12-hour clock. |
+| **Value from a web address or file** | Line 1: an `https://` address or a file path. Line 2: the JSON path of the value, such as `current.temperature_2m` or `players[0].score`. Line 3 (optional): one for the line under it. With no paths it shows the first line of the text. Web addresses are fetched every 10 seconds, files read every 2. |
+
+### Buttons
+
+| Square | Does |
+| --- | --- |
+| **Keyboard shortcut** | Click the box, then press the shortcut (Backspace clears it). It goes to the window in front, so it works in games. The list under it has common ones Windows will not let you record by pressing them: Xbox Game Bar's **Record that** (Win+Alt+G, the last 30 s), recording and screenshots, AMD **Save Instant Replay** (Ctrl+Shift+S), the Steam overlay, Alt+Tab, Task Manager, clipboard history and more. |
+| **Media control** | Play/pause, next, previous, stop, volume up or down. |
+| **Mute PC sound**, **Mute microphone** | Lit while muted. |
+| **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
+| **Snip** | Opens the Windows snipping bar. |
+| **Open** | A program, file, folder, web address or link such as `steam://rungameid/...` or `ms-settings:sound`. |
+| **Stopwatch** | Tap to start, pause and reset. |
+| **Countdown** | Set a length such as `5:00`, `90` or `10m`. Tap to start or cancel; it lights up and beeps at zero. |
+| **Switch audio output** | Each tap moves Windows to the next of the outputs you tick, such as headset and speakers. Shows the one in use. |
+| **Macro** | Several steps, one per line: `keys Ctrl+C`, `wait 500` (ms), `type some text`, `open notepad`, `media Next`, `mute`, `mic`, `screenshot`, `snip`. The editor points out a line it does not understand. |
+| **Toggle** | Lit while on. The steps before a line of `---` turn it on, those after it turn it off; without `---`, the same steps run both ways. |
+| **Webhook** | Sends a web request: line 1 is `POST https://...` (or GET, PUT...), then any headers such as `Authorization: Bearer ...`, a blank line, and the body (JSON is sent as JSON). The tile shows **Sent**, or **Error 401**, **Timeout** or **Offline**, for a moment. |
+
+### Game profiles
+
+Under the page list, **Show this page while playing** takes programs such as `SnowRunner.exe`, separated by
+commas, or click **Add the current game** while it runs. The deck jumps to that page when one of them starts and
+goes back to the page you were on when it closes (unless you changed page in the meantime).
+
+### CPU temperature and fans
+
+Windows only lets a driver read these, so they need two extra steps:
+
+1. Install the free [PawnIO](https://pawnio.eu) driver (the tile editor has a **Get PawnIO** button).
+2. Choose **Start as administrator (for CPU temp)** in the tray menu. HoboDeck then starts with admin rights at
+   sign-in, through a scheduled task instead of the Startup shortcut.
+
+The readings come from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), which
 is built into HoboDeck.exe; see `companion/lib/THIRD-PARTY-NOTICES.txt`.
-
-Webhook, macro, toggle, value, open and ping squares have an **Examples...** link above their box with ready-made
-ones (Home Assistant, Discord channel webhooks, IFTTT, ntfy, weather, game chat macros and more). Replace the words in
-capitals, such as `YOUR_TOKEN`, with your own.
-
-**Game profiles:** under the page list, **Show this page while playing** takes programs such as `SnowRunner.exe`
-(or click **Add the current game** while it runs). The deck jumps to that page when one starts and goes back to the
-page you were on when it closes.
-
-Tap the page name at the top left of the deck to go to the next page. The window can also turn the
-Discord page off, for a deck without Discord.
 
 ## Updates
 
 HoboDeck checks GitHub for a new release a minute after it starts and then once a day, and shows a notification
 when there is one. Click it, or **Update to ...** in the tray menu, to see what is new and choose **Update now**,
 **Later** or **Skip this**. It downloads the release from this repository, checks it against GitHub's checksum,
-swaps in the new HoboDeck.exe and restarts; if the deck needs new firmware, it offers that next.
-**Check for updates** in the tray menu checks straight away. The only thing sent is an ordinary request for the
-latest release.
+swaps in the new HoboDeck.exe and restarts, with admin rights if it had them. If the deck needs new firmware, it
+offers that next. If anything goes wrong, the version you had stays, and it offers the release page instead.
 
 ## Screen
 
 **Screen** in the tray menu switches between landscape and portrait, either way up. If dark colours look
-white, toggle **Invert colours**: CYD panels differ. **Brightness** is a
-slider in the same menu. The deck remembers all of these.
+white, toggle **Invert colours**: CYD panels differ. **Brightness** is a slider in the same menu. The deck
+remembers all of these.
 
 ## Case
 
@@ -99,7 +154,7 @@ The [case](case) folder has a snap-fit case and a separate stand for the USB-C v
 - `HoboDeck-front.stl` and `HoboDeck-back.stl`: the case. It needs no screws. Hook the back in along one long
   edge and press the other until it snaps. The two small holes are for pressing BOOT and RST with a paperclip.
 - `HoboDeck-stand.stl`: holds the case at an angle, in landscape or in portrait with the cable at the top. Four
-  recesses underneath take 10 mm stick-on rubber feet. The stand has not been test printed yet.
+  recesses underneath take 10 mm stick-on rubber feet.
 - `HoboDeck-case.sc`: the editable design, for [SolidCraft](https://github.com/tangency-labs/solidcraft).
 
 The files are already the right way up for printing and are designed to print without supports. PETG suits the
@@ -111,17 +166,49 @@ The current game is the last foreground app that is in a game library folder (St
 EA, Ubisoft, Battle.net), or that is playing sound and fills the whole screen without a title bar.
 To correct it, exit the tray app and edit `hobodeck.json`: add exe names without `.exe` to `Games` or `NotGames`.
 
+## Privacy
+
+Everything stays on your PC, in `hobodeck.json` beside the exe: your settings, tiles, the volumes you set, and
+your Discord Client Secret (encrypted for your Windows account). Headers in webhook tiles, such as tokens, are
+saved as you typed them. HoboDeck only goes online for:
+
+- Discord, through the Discord app on your PC;
+- the update check, an ordinary request for this repository's latest release;
+- the addresses you put in ping, value and webhook tiles.
+
+Never share `hobodeck.json` or `hobodeck.log` (it lists Discord user IDs).
+
+## Troubleshooting
+
+- **No deck found:** try another USB cable (some only charge) and port. The board's USB chip is a CH340; Windows
+  usually installs its driver by itself.
+- **"The deck did not enter install mode":** click **Install** again, and when it says so, hold BOOT on the board, tap RST, then let go of BOOT.
+- **Colours look wrong or washed out:** toggle **Screen > Invert colours**.
+- **CPU temperature or fans show nothing:** check PawnIO is installed and HoboDeck was started as administrator.
+- **A shortcut does nothing in a game:** some games ignore keys sent by other programs while they run as
+  administrator; start HoboDeck as administrator too.
+- **The wrong game is picked:** see [Game detection](#game-detection).
+
+## Uninstalling
+
+Untick **Start with Windows** in the tray menu, which removes the startup shortcut or the administrator task,
+whichever is in use. Then choose **Exit** and delete the folder. To use the board for something else, flash
+other firmware over it.
+
 ## Building from source
 
 1. Compile `HoboDeck.ino` for "ESP32 Dev Module" into `build\`, with TFT_eSPI (its `User_Setup.h` set
    for the CYD) and XPT2046_Touchscreen.
 2. Run `companion\build.ps1`, adding `-Zip` to make `release\HoboDeck.zip`. It uses the compiler built
-   into Windows and puts the firmware inside the exe. Exit the tray app first.
+   into Windows and puts the firmware, the icon and the libraries inside the exe. Exit the tray app first.
+3. For a release, raise `Version` in `companion/Updater.cs` to match the new tag, commit, and push a `v*` tag;
+   GitHub Actions publishes the zip with `release/NOTES.md` as the notes.
 
-`HoboDeck.exe --demo` shows made-up people. Never share `hobodeck.json` (your encrypted Discord keys) or
-`hobodeck.log` (Discord user IDs).
+`HoboDeck.exe --demo` shows made-up people. `companion/icon/MakeIcon.cs` redraws `HoboDeck.ico`.
 
 ## Licence
 
 MIT, see `LICENSE.txt`. The firmware also includes the Arduino core for ESP32 (LGPL 2.1), TFT_eSPI and
-XPT2046_Touchscreen, under their own licences. HoboDeck is not affiliated with Discord.
+XPT2046_Touchscreen, under their own licences; the tray app includes LibreHardwareMonitor and the libraries it
+uses, listed in `companion/lib/THIRD-PARTY-NOTICES.txt`. HoboDeck is not affiliated with Discord, AMD, Microsoft
+or Valve.
