@@ -1,10 +1,4 @@
-**New: examples in the tile editor.** Webhook, macro, toggle, web/file value, open and ping squares have an **Examples...** link above their box. Pick one to fill it in, then replace the words in capitals, such as `YOUR_TOKEN`, with your own. Included:
-
-- **Webhooks:** Home Assistant (toggle a light, run a script), a Discord channel webhook, IFTTT, phone notifications through ntfy.sh, Node-RED.
-- **Macros:** say gg in game chat, pause music and mute the mic, screenshot and open the folder, save an AMD clip and say so in chat, open Discord and Spotify.
-- **Toggles:** quiet mode, Game Bar recording, Discord mute, OBS streaming hotkeys.
-- **Values:** the weather now (Open-Meteo, no key needed), GitHub stars, the Bitcoin price, a text file, a JSON file.
-- **Open and ping:** a Steam game, Windows sound settings, Task Manager, common DNS servers and your router.
+**New: an icon and a fresh look.** HoboDeck now has its own icon (three volume sliders) in the taskbar, Explorer, title bars and the tray, in sizes that stay crisp. Every window has a dark header with the icon, flat modern buttons with the main action in blue, and matching colours; on Windows 11 the title bar matches too. In the tile editor, the chosen square now has a clear ring around it, and the tray menu has the same style.
 
 **To update:** HoboDeck v1.7 and later offer this update themselves (or choose **Check for updates** in the tray menu). From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it. No firmware update is needed if you have v1.5 or later.
 
