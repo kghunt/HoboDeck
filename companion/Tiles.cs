@@ -66,6 +66,60 @@ namespace HoboDeck
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
+        // Examples for the tiles that take more than a click to set up: what the menu says, the setting, and the tile's label.
+        // Words in capitals, such as YOUR_TOKEN, are for the user to fill in.
+        public static string[][] Examples(string kind)
+        {
+            switch (kind)
+            {
+                case "webhook": return new[] {
+                    new[] { "Home Assistant: toggle a light",
+                            "POST http://homeassistant.local:8123/api/services/light/toggle\nAuthorization: Bearer YOUR_LONG_LIVED_TOKEN\n\n{\"entity_id\": \"light.desk\"}", "Desk light" },
+                    new[] { "Home Assistant: run a script or scene",
+                            "POST http://homeassistant.local:8123/api/services/script/turn_on\nAuthorization: Bearer YOUR_LONG_LIVED_TOKEN\n\n{\"entity_id\": \"script.game_time\"}", "Game time" },
+                    new[] { "Discord: post in a channel (channel webhook)",
+                            "POST https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN\n\n{\"content\": \"Hopping on, join me!\"}", "Join me" },
+                    new[] { "IFTTT: trigger an applet",
+                            "POST https://maker.ifttt.com/trigger/YOUR_EVENT/with/key/YOUR_KEY\n\n{\"value1\": \"from HoboDeck\"}", "IFTTT" },
+                    new[] { "Phone notification (ntfy.sh)",
+                            "POST https://ntfy.sh/YOUR_TOPIC\nTitle: HoboDeck\n\nGame's on!", "Notify" },
+                    new[] { "Node-RED: start a flow",
+                            "POST http://localhost:1880/hobodeck\n\n{\"button\": \"1\"}", "Node-RED" },
+                    new[] { "Plain GET request", "GET https://example.com/", "Ping site" } };
+                case "macro": return new[] {
+                    new[] { "Say gg in game chat", "keys Enter\nwait 150\ntype gg wp\nkeys Enter", "gg" },
+                    new[] { "Pause music and mute mic", "media PlayPause\nmic", "AFK" },
+                    new[] { "Screenshot, then open the folder", "screenshot\nwait 800\nopen " + TileActions.ScreenshotFolder, "Shot+" },
+                    new[] { "Save a clip (AMD) and say so in chat", "keys Ctrl+Shift+S\nwait 300\nkeys Enter\nwait 150\ntype Clipped!\nkeys Enter", "Clip+" },
+                    new[] { "Open Discord and Spotify", "open discord:\nwait 2000\nopen spotify:", "Apps" },
+                    new[] { "Copy, open Notepad, paste", "keys Ctrl+C\nopen notepad\nwait 1000\nkeys Ctrl+V", "To notes" },
+                    new[] { "Skip two tracks", "media Next\nwait 300\nmedia Next", "Skip 2" } };
+                case "toggle": return new[] {
+                    new[] { "Quiet mode: mute mic and pause music, then undo", "mic\nmedia PlayPause\n---\nmic\nmedia PlayPause", "Quiet" },
+                    new[] { "Game Bar recording (Win+Alt+R both ways), lit while recording", "keys Win+Alt+R", "Rec" },
+                    new[] { "Discord mute (Ctrl+Shift+M), lit while muted", "keys Ctrl+Shift+M", "Muted" },
+                    new[] { "Start streaming / stop (OBS hotkeys you set)", "keys Ctrl+F9\n---\nkeys Ctrl+F10", "Live" } };
+                case "web": return new[] {
+                    new[] { "Weather now (Open-Meteo, no key; set your latitude and longitude)",
+                            "https://api.open-meteo.com/v1/forecast?latitude=51.51&longitude=-0.13&current=temperature_2m,wind_speed_10m\ncurrent.temperature_2m\ncurrent.wind_speed_10m", "Outside" },
+                    new[] { "GitHub stars of a repository", "https://api.github.com/repos/kghunt/HoboDeck\nstargazers_count\nforks_count", "Stars" },
+                    new[] { "Bitcoin price in pounds (CoinGecko)", "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=gbp\nbitcoin.gbp", "BTC £" },
+                    new[] { "First line of a text file", "C:\\Users\\Public\\hobodeck.txt", "Note" },
+                    new[] { "Values from a JSON file (item 0 of a list)", "C:\\Users\\Public\\stats.json\nplayers[0].score\nplayers[0].name", "Score" } };
+                case "open": return new[] {
+                    new[] { "A Steam game (use its app id)", "steam://rungameid/1465360", "SnowRunner" },
+                    new[] { "Windows sound settings", "ms-settings:sound", "Sound" },
+                    new[] { "Task Manager", "taskmgr", "Tasks" },
+                    new[] { "Screenshots folder", TileActions.ScreenshotFolder, "Shots" },
+                    new[] { "A web page", "https://www.youtube.com/", "YouTube" } };
+                case "ping": return new[] {
+                    new[] { "Cloudflare DNS", "1.1.1.1", "Net" },
+                    new[] { "Google DNS", "8.8.8.8", "Google" },
+                    new[] { "Your router (often this)", "192.168.1.1", "Router" } };
+                default: return null;
+            }
+        }
+
         // Ready-made shortcuts for keyboard tiles: what the list says, the keys, and the tile's label.
         // Some, such as Win+Alt+G, cannot be recorded by pressing them, as Windows acts on them first.
         public static readonly string[][] KeyPresets = {
@@ -810,6 +864,10 @@ namespace HoboDeck
             Controls.Add(labelBox);
             argLabel.Location = new Point(x, 152);
             Controls.Add(argLabel);
+            examples.SetBounds(x + 136, 152, 80, 16);
+            examples.TextAlign = ContentAlignment.TopRight;
+            examples.LinkClicked += delegate { ShowExamples(); };
+            Controls.Add(examples);
             argBox.SetBounds(x, 172, 216, 24);
             argBox.TextChanged += delegate { if (!loading && (Current.Kind == "open" || Current.Kind == "ping" || Current.Kind == "countdown")) { Current.Arg = argBox.Text.Trim(); Commit(); } };
             argBox.KeyDown += RecordShortcut;
@@ -919,6 +977,38 @@ namespace HoboDeck
 
         // The program of the game HoboDeck sees now, such as SnowRunner.exe, or null.
         public Func<string> CurrentGame;
+
+        readonly LinkLabel examples = new LinkLabel { Text = "Examples..." };
+
+        void ShowExamples()
+        {
+            string[][] list = TileKinds.Examples(Current.Kind);
+            if (list == null) return;
+            var menu = new ContextMenuStrip();
+            foreach (string[] e in list)
+            {
+                string[] example = e;
+                menu.Items.Add(example[0], null, delegate { UseExample(example, list); });
+            }
+            menu.Show(examples, new Point(0, examples.Height));
+        }
+
+        void UseExample(string[] example, string[][] list)
+        {
+            TileDef t = Current;
+            if (!string.IsNullOrWhiteSpace(t.Arg) && t.Arg != example[1] && !Array.Exists(list, e => e[1] == t.Arg)
+                && MessageBox.Show(this, "Replace what is in this square's box with the example?", "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK)
+                return;
+            t.Arg = example[1];
+            // A blank label, or one from another example, takes this one's.
+            if (string.IsNullOrWhiteSpace(t.Label) || Array.Exists(list, e => e[2] == t.Label)) t.Label = example[2];
+            loading = true;
+            labelBox.Text = t.Label;
+            ShowArg();
+            loading = false;
+            Commit();
+            ShowStepsProblem();
+        }
 
         TileDef Current { get { return pages[pageIndex].Tiles[slot]; } }
 
@@ -1112,6 +1202,7 @@ namespace HoboDeck
             bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
             showArgLabel |= countdown || choice || steps || outputs;
             argLabel.Visible = showArgLabel;
+            examples.Visible = TileKinds.Examples(t.Kind) != null;
             choiceBox.Visible = choice;
             stepsBox.Visible = steps;
             outBox.Visible = outputs;

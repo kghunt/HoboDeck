@@ -15,8 +15,8 @@ namespace HoboDeck
 {
     static class Updater
     {
-        // Raise with each release, to match its tag (v1.8 here).
-        public const string Version = "1.8";
+        // Raise with each release, to match its tag (v1.9 here).
+        public const string Version = "1.9";
 
         const string Latest = "https://api.github.com/repos/kghunt/HoboDeck/releases/latest";
         const string Downloads = "https://github.com/kghunt/HoboDeck/releases/download/";

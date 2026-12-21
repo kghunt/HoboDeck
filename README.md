@@ -64,6 +64,10 @@ menu. HoboDeck then starts with admin rights at sign-in, through a scheduled tas
 The reading comes from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), which
 is built into HoboDeck.exe; see `companion/lib/THIRD-PARTY-NOTICES.txt`.
 
+Webhook, macro, toggle, value, open and ping squares have an **Examples...** link above their box with ready-made
+ones (Home Assistant, Discord channel webhooks, IFTTT, ntfy, weather, game chat macros and more). Replace the words in
+capitals, such as `YOUR_TOKEN`, with your own.
+
 **Game profiles:** under the page list, **Show this page while playing** takes programs such as `SnowRunner.exe`
 (or click **Add the current game** while it runs). The deck jumps to that page when one starts and goes back to the
 page you were on when it closes.
