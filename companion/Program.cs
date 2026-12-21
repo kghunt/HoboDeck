@@ -507,7 +507,7 @@ namespace HoboDeck
             int p = int.Parse(m.Groups[1].Value), s = int.Parse(m.Groups[2].Value);
             if (p >= pages.Count) return;
             TileDef t = pages[p].Tiles[s];
-            if (t.Kind == "" || t.Kind == "ping" || TileKinds.IsStat(t.Kind)) return;
+            if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             Log.Write("tile " + t.Kind);
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
@@ -558,6 +558,16 @@ namespace HoboDeck
                     break;
                 case "keys":
                     if (!string.IsNullOrWhiteSpace(t.Label)) detail = t.Arg;
+                    break;
+                case "fan":
+                    string fanWhy = null;
+                    double duty = -1;
+                    int split = t.Arg.IndexOf('|');
+                    double rpm = split < 0 ? -1 : CpuTemp.Shared.FanRpm(t.Arg.Substring(0, split), out duty, out fanWhy);
+                    if (split < 0) { fanWhy = "Choose a fan"; duty = -1; }
+                    value = rpm >= 0 ? Math.Round(rpm).ToString() : "--";
+                    detail = rpm >= 0 ? "rpm" + (duty >= 0 ? ", " + Math.Round(duty) + "%" : "") : fanWhy ?? "";
+                    bar = rpm >= 0 && duty >= 0 ? (int)Math.Round(duty) : -1;
                     break;
                 case "ping":
                     string why;

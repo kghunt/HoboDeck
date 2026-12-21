@@ -52,41 +52,126 @@ namespace HoboDeck
             }
         }
 
+        // One reader for everything, shared by the tiles and the tile editor.
+        public static readonly CpuTemp Shared = new CpuTemp();
+
         Computer computer;
-        IHardware cpu;
         DateTime retryAt = DateTime.MinValue;
+        readonly System.Collections.Generic.Dictionary<IHardware, DateTime> updated = new System.Collections.Generic.Dictionary<IHardware, DateTime>();
+
+        public class Fan { public string Id, Name; public double Rpm; }
+
+        // Opens the sensors once: processor, motherboard (fans) and graphics cards.
+        bool Ready(out string why)
+        {
+            why = null;
+            if (!DriverInstalled) { why = "No driver"; return false; }
+            if (!IsAdmin) { why = "Needs admin"; return false; }
+            if (computer != null) return true;
+            if (DateTime.UtcNow < retryAt) { why = "No reading"; return false; }
+            retryAt = DateTime.UtcNow.AddSeconds(30);
+            try
+            {
+                var c = new Computer { IsCpuEnabled = true, IsMotherboardEnabled = true, IsGpuEnabled = true };
+                c.Open();
+                computer = c;
+                var names = new System.Collections.Generic.List<string>();
+                foreach (IHardware h in c.Hardware) names.Add(h.Name);
+                Log.Write("sensors: " + string.Join(", ", names));
+                return true;
+            }
+            catch (Exception e) { Log.Write("sensors: " + e.Message); why = "No reading"; return false; }
+        }
+
+        // Each chip is read at most twice a second, however many tiles ask.
+        void Update(IHardware h)
+        {
+            DateTime at;
+            if (updated.TryGetValue(h, out at) && DateTime.UtcNow - at < TimeSpan.FromMilliseconds(500)) return;
+            h.Update();
+            updated[h] = DateTime.UtcNow;
+            foreach (IHardware sub in h.SubHardware) Update(sub);
+        }
+
+        static System.Collections.Generic.IEnumerable<IHardware> All(System.Collections.Generic.IEnumerable<IHardware> list)
+        {
+            foreach (IHardware h in list)
+            {
+                yield return h;
+                foreach (IHardware sub in All(h.SubHardware)) yield return sub;
+            }
+        }
 
         // Celsius, or -1 with the reason in why.
         public double Read(out string why)
         {
-            why = null;
-            if (!DriverInstalled) { why = "No driver"; return -1; }
-            if (!IsAdmin) { why = "Needs admin"; return -1; }
-            if (cpu == null)
+            lock (this)
             {
-                if (DateTime.UtcNow < retryAt) { why = "No reading"; return -1; }
-                retryAt = DateTime.UtcNow.AddSeconds(30);
-                try
+                if (!Ready(out why)) return -1;
+                double best = -1;
+                foreach (IHardware cpu in computer.Hardware)
                 {
-                    computer = new Computer { IsCpuEnabled = true };
-                    computer.Open();
-                    foreach (IHardware h in computer.Hardware) if (h.HardwareType == HardwareType.Cpu) { cpu = h; break; }
-                    Log.Write("cpu sensors: " + (cpu == null ? "no processor found" : cpu.Name));
+                    if (cpu.HardwareType != HardwareType.Cpu) continue;
+                    Update(cpu);
+                    // AMD calls it Tctl/Tdie, Intel calls it Package; otherwise the hottest core.
+                    foreach (ISensor s in cpu.Sensors)
+                    {
+                        if (s.SensorType != SensorType.Temperature || !s.Value.HasValue || s.Value.Value <= 0) continue;
+                        if (s.Name.Contains("Tctl") || s.Name.Contains("Package")) return s.Value.Value;
+                        if (s.Name.StartsWith("Core")) best = Math.Max(best, s.Value.Value);
+                    }
                 }
-                catch (Exception e) { Log.Write("cpu sensors: " + e.Message); }
-                if (cpu == null) { why = "No reading"; return -1; }
+                if (best < 0) why = "No reading";
+                return best;
             }
-            cpu.Update();
-            // AMD calls it Tctl/Tdie, Intel calls it Package; otherwise the hottest core.
-            double best = -1;
-            foreach (ISensor s in cpu.Sensors)
+        }
+
+        // Every fan the motherboard and graphics cards report, for the tile editor.
+        public System.Collections.Generic.List<Fan> Fans(out string why)
+        {
+            var list = new System.Collections.Generic.List<Fan>();
+            lock (this)
             {
-                if (s.SensorType != SensorType.Temperature || !s.Value.HasValue || s.Value.Value <= 0) continue;
-                if (s.Name.Contains("Tctl") || s.Name.Contains("Package")) return s.Value.Value;
-                if (s.Name.StartsWith("Core")) best = Math.Max(best, s.Value.Value);
+                if (!Ready(out why)) return list;
+                foreach (IHardware h in All(computer.Hardware))
+                {
+                    Update(h);
+                    foreach (ISensor s in h.Sensors)
+                        if (s.SensorType == SensorType.Fan)
+                            list.Add(new Fan {
+                                Id = s.Identifier.ToString(), Rpm = s.Value ?? 0,
+                                Name = h.HardwareType == HardwareType.GpuAmd || h.HardwareType == HardwareType.GpuNvidia || h.HardwareType == HardwareType.GpuIntel
+                                    ? (s.Name.StartsWith("GPU") ? s.Name : "GPU " + s.Name) : s.Name
+                            });
+                }
             }
-            if (best < 0) why = "No reading";
-            return best;
+            if (list.Count == 0 && why == null) why = "No fans found";
+            return list;
+        }
+
+        // A fan's speed in rpm, and how hard it is being driven (0-100, or -1 if not known); -1 rpm with why if not.
+        public double FanRpm(string id, out double duty, out string why)
+        {
+            duty = -1;
+            lock (this)
+            {
+                if (!Ready(out why)) return -1;
+                // The duty is the matching control: /lpc/nct6687d/0/fan/2 goes with .../control/2.
+                string control = id.Replace("/fan/", "/control/");
+                foreach (IHardware h in All(computer.Hardware))
+                    foreach (ISensor s in h.Sensors)
+                    {
+                        string sid = s.Identifier.ToString();
+                        if (sid != id && sid != control) continue;
+                        Update(h);
+                        if (sid == control && s.Value.HasValue) duty = s.Value.Value;
+                    }
+                foreach (IHardware h in All(computer.Hardware))
+                    foreach (ISensor s in h.Sensors)
+                        if (s.Identifier.ToString() == id) return s.Value ?? 0;
+                why = "Not found";
+                return -1;
+            }
         }
     }
 

@@ -47,9 +47,9 @@ namespace HoboDeck
 
     static class TileKinds
     {
-        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
+        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
         public static readonly string[] Names = {
-            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
+            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website"
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
@@ -68,6 +68,9 @@ namespace HoboDeck
                 case "vram": return "GPU RAM";
                 case "gtemp": return "GPU temp";
                 case "ctemp": return "CPU temp";
+                case "fan":
+                    int bar = t.Arg.IndexOf('|');
+                    return bar >= 0 ? t.Arg.Substring(bar + 1) : "Fan";
                 case "ping": return string.IsNullOrWhiteSpace(t.Arg) ? "Ping" : t.Arg.Trim();
                 case "screenshot": return "Screenshot";
                 case "snip": return "Snip";
@@ -95,7 +98,7 @@ namespace HoboDeck
                 case "gpu": return 3;
                 case "vram": return 4;
                 case "gtemp": case "ctemp": return 1;
-                case "ping": return 5;
+                case "ping": case "fan": return 5;
                 case "mic": case "mute": return 3;
                 case "screenshot": case "snip": return 2;
                 case "media": return 4;
@@ -115,7 +118,6 @@ namespace HoboDeck
         public double CpuTempC = -1;
         public string CpuTempWhy;
         public volatile bool WantCpuTemp;   // only opened while such a tile is on show
-        CpuTemp cpuTemp;
         string tempLuid;
         uint tempAdapter;
 
@@ -130,9 +132,8 @@ namespace HoboDeck
             if (WantCpuTemp)
                 try
                 {
-                    if (cpuTemp == null) cpuTemp = new CpuTemp();
                     string why;
-                    CpuTempC = cpuTemp.Read(out why);
+                    CpuTempC = CpuTemp.Shared.Read(out why);
                     CpuTempWhy = why;
                 }
                 catch (Exception e) { CpuTempC = -1; CpuTempWhy = "No reading"; Log.Write("cpu temp: " + e.Message); }
@@ -641,6 +642,8 @@ namespace HoboDeck
         readonly TextBox argBox = new TextBox();
         readonly ComboBox mediaBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox screenBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly ComboBox fanBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly List<string> fanArgs = new List<string>();
         readonly List<string> screenArgs = new List<string>();
         readonly Button browse = new Button { Text = "Browse...", AutoSize = true };
         readonly Button getDriver = new Button { Text = "Get PawnIO...", AutoSize = true };
@@ -755,6 +758,13 @@ namespace HoboDeck
                 Commit();
             };
             Controls.Add(screenBox);
+            fanBox.SetBounds(x, 172, 216, 24);
+            fanBox.SelectedIndexChanged += delegate {
+                if (loading || fanBox.SelectedIndex < 0 || fanArgs[fanBox.SelectedIndex] == "") return;
+                Current.Arg = fanArgs[fanBox.SelectedIndex];
+                Commit();
+            };
+            Controls.Add(fanBox);
             browse.Location = new Point(x, 202);
             browse.Click += delegate {
                 using (var d = new OpenFileDialog { Title = "Choose what the tile opens", Filter = "Programs|*.exe;*.lnk;*.bat;*.cmd|All files|*.*" })
@@ -765,7 +775,7 @@ namespace HoboDeck
             getDriver.Click += delegate { CpuTemp.OpenDriverPage(); };
             Controls.Add(getDriver);
             // After installing PawnIO in the browser, coming back here updates the hint and hides the button.
-            Activated += delegate { if (Current.Kind == "ctemp") { loading = true; ShowArg(); loading = false; } };
+            Activated += delegate { if (Current.Kind == "ctemp" || Current.Kind == "fan") { loading = true; ShowArg(); loading = false; } };
             hint.SetBounds(x, 236, 216, 64);
             Controls.Add(hint);
             Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 304) });
@@ -858,6 +868,35 @@ namespace HoboDeck
             DrawSquares();
         }
 
+        // The fans the PC reports now, with their speeds; one chosen earlier that is not found stays listed.
+        void ListFans(string current)
+        {
+            fanBox.Items.Clear();
+            fanArgs.Clear();
+            string why;
+            foreach (CpuTemp.Fan f in CpuTemp.Shared.Fans(out why))
+            {
+                fanBox.Items.Add(f.Name + " - " + Math.Round(f.Rpm) + " rpm");
+                fanArgs.Add(f.Id + "|" + f.Name);
+            }
+            if (!string.IsNullOrEmpty(current) && !fanArgs.Contains(current))
+            {
+                fanBox.Items.Add(TileKinds.Label(Current) + (why == null ? " (not found)" : ""));
+                fanArgs.Add(current);
+            }
+            if (fanArgs.Count == 0) { fanBox.Items.Add(why == null ? "No fans found" : "Fans need: " + why.ToLowerInvariant()); fanArgs.Add(""); }
+            int at = fanArgs.IndexOf(current ?? "");
+            if (at < 0 && fanArgs[0] != "")
+            {
+                // A new fan tile starts on the first fan that is turning.
+                at = 0;
+                for (int i = 0; i < fanBox.Items.Count; i++) if (!fanBox.Items[i].ToString().EndsWith(" 0 rpm")) { at = i; break; }
+                Current.Arg = fanArgs[at];
+                Commit();
+            }
+            fanBox.SelectedIndex = Math.Max(0, at);
+        }
+
         // Lists the monitors connected now; one chosen earlier that is unplugged stays listed.
         void ListScreens(string current)
         {
@@ -902,13 +941,17 @@ namespace HoboDeck
             argLabel.Visible = keys || open || ping || media || shot;
             screenBox.Visible = shot;
             if (shot) ListScreens(t.Arg);
+            bool fan = t.Kind == "fan";
+            fanBox.Visible = fan;
+            argLabel.Visible |= fan;
+            if (fan) ListFans(t.Arg);
             argBox.Visible = keys || open || ping;
             argBox.ReadOnly = keys;
             argBox.BackColor = SystemColors.Window;
             browse.Visible = open;
-            getDriver.Visible = t.Kind == "ctemp" && !CpuTemp.DriverInstalled;
+            getDriver.Visible = (t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled;
             mediaBox.Visible = media;
-            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : ping ? "Address to ping" : shot ? "Which screen" : "Action";
+            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : "Action";
             argBox.Text = keys || open || ping ? t.Arg : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
             labelBox.Enabled = colourBox.Enabled = t.Kind != "";
@@ -922,6 +965,11 @@ namespace HoboDeck
                 case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com"; break;
                 case "ping": hint.Text = "A name or IP address, such as 1.1.1.1, your router or a game server. Pinged every 2 seconds while the page is on the deck."; break;
                 case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
+                case "fan":
+                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then start HoboDeck as administrator from the tray menu."
+                              : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the tray menu."
+                              : "Fans showing 0 rpm are probably not plugged in. The bar shows how hard the fan is being driven.";
+                    break;
                 case "ctemp":
                     hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then start HoboDeck as administrator from the tray menu."
                               : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the tray menu." : "Read from the processor itself, as HWiNFO does.";
