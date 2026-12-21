@@ -1,12 +1,15 @@
-// HoboDeck: Discord volume deck for the ESP32-2432S028R "Cheap Yellow Display".
+// HoboDeck: Discord volume and custom tile deck for the ESP32-2432S028R "Cheap Yellow Display".
 //
 // The PC companion owns all state; this sketch only draws it and reports touches.
 // Tab-separated lines over USB serial at 115200:
-//   PC -> deck   BEGIN <title> <message> <whisper 0/1> | U <id> <name> <vol> <mute> <speaking>
-//                G <name> <vol> <mute>   | END | SPK <id> <0/1> | PING | SHOT
+//   PC -> deck   BEGIN <title> <message> <whisper 0/1> <tab name, empty for none> <D = Discord page, C = custom page>
+//                U <id> <name> <vol> <mute> <speaking> | G <name> <vol> <mute>   (Discord page)
+//                K <slot 0-5> <id> <label> <value> <detail> <bar %, -1 for none> <colour 0-5> <lit 0/1>   (custom page)
+//                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %>   (remembered by the deck)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
-//                W (the Whisper button was tapped: turn everyone down, or back up)
+//                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page)
+//                T <id> p (a custom tile was tapped)
 //
 // Needs TFT_eSPI configured for the CYD (User_Setup.h: pins 12-15, DC 2, BL 21, USE_HSPI_PORT).
 
@@ -16,7 +19,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 5;
+static const int FIRMWARE_VERSION = 6;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -24,13 +27,15 @@ static const int TX_MIN = 200, TX_MAX = 3700, TY_MIN = 240, TY_MAX = 3800;
 
 static const int HEADER_H = 24;
 static const int USERS_PER_PAGE = 5, GAME_SLOT = 5, MAX_USERS = 50;
-static const int PAGER_W = 110, WHISPER_W = 78, WHISPER_SLOT = -2;  // header controls; slot -1 is the pager
+static const int PAGER_W = 110, WHISPER_W = 78, WHISPER_SLOT = -2, TAB_SLOT = -3;  // header controls; slot -1 is the pager
 static const uint32_t HOLD_MS = 600, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, SLEEP_MS = 60000;
 
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 static const uint16_t C_BG = RGB(18, 19, 24), C_TILE = RGB(43, 45, 56), C_PRESS = RGB(75, 78, 96);
 static const uint16_t C_USER = RGB(88, 101, 242), C_GAME = RGB(240, 150, 40), C_LIVE = RGB(35, 200, 95);
 static const uint16_t C_MUTE = RGB(225, 60, 65), C_DIM = RGB(150, 153, 165), C_TRACK = RGB(25, 26, 33);
+// Custom tile colours: blue, orange, green, red, purple, teal.
+static const uint16_t PALETTE[6] = { C_USER, C_GAME, C_LIVE, C_MUTE, RGB(160, 95, 225), RGB(30, 175, 190) };
 
 struct Tile {
   char id[24];
@@ -38,6 +43,12 @@ struct Tile {
   int vol;        // percent; -1 = nothing to control
   bool muted;
   bool speaking;
+  // Custom tiles only:
+  char value[16];   // big figure, e.g. "42%"; empty on a button
+  char detail[24];  // small line underneath
+  int bar;          // percent, -1 = no bar
+  uint8_t colour;   // index into PALETTE
+  bool lit;         // an action that is on, such as a muted mic
 };
 
 // Landscape is 3 columns of 2 tiles, portrait 2 columns of 3; applyScreen() sets these.
@@ -57,6 +68,9 @@ Tile users[MAX_USERS], incoming[MAX_USERS], game, incomingGame;
 int userCount = 0, incomingCount = 0, page = 0;
 char title[48] = "", message[80] = "", incomingTitle[48], incomingMessage[80];
 bool linked = false, awake = true, whisper = false, incomingWhisper = false;
+Tile custom[6], incomingCustom[6];
+char mode = 'D', incomingMode = 'D';    // D = Discord page, C = custom page
+char tabName[24] = "", incomingTab[24];  // empty when there is only one page
 uint32_t lastRx = 0, lastHello = 0, lastActive = 0;
 
 char line[256];
@@ -69,13 +83,15 @@ uint32_t pressAt = 0, lastTouch = 0;
 int pageCount() { return userCount == 0 ? 1 : (userCount + USERS_PER_PAGE - 1) / USERS_PER_PAGE; }
 
 Tile *tileAt(int slot) {
+  if (mode == 'C') return (slot >= 0 && slot < 6 && custom[slot].id[0]) ? &custom[slot] : nullptr;
   if (slot == GAME_SLOT) return game.id[0] ? &game : nullptr;
   int i = page * USERS_PER_PAGE + slot;
   return (slot >= 0 && i < userCount) ? &users[i] : nullptr;
 }
 
-bool paged() { return linked && pageCount() > 1; }
-bool showWhisper() { return linked && (userCount > 0 || whisper); }
+bool paged() { return linked && mode == 'D' && pageCount() > 1; }
+bool showWhisper() { return linked && mode == 'D' && (userCount > 0 || whisper); }
+int tabW() { return linked && tabName[0] ? tft.textWidth(tabName, 2) + 24 : 0; }
 int whisperX() { return screenW - WHISPER_W - (paged() ? PAGER_W : 4); }
 
 int tileX(int slot) { return (slot % cols) * cellW + 1; }
@@ -115,8 +131,22 @@ void drawHeader() {
   tft.fillRect(0, 0, screenW, HEADER_H, C_BG);
   tft.setTextColor(TFT_WHITE, C_BG);
   tft.setTextDatum(ML_DATUM);
-  int titleW = (showWhisper() ? whisperX() : screenW - (paged() ? PAGER_W : 0)) - 14;
-  tft.drawString(fit(tft, linked ? title : "HoboDeck", titleW, 2), 6, HEADER_H / 2, 2);
+  int titleX = 6;
+  if (tabW()) {
+    // The page switcher: tap for the next page.
+    int w = tabW();
+    bool down = pressed && pressSlot == TAB_SLOT;
+    uint16_t fill = down ? C_PRESS : C_TILE;
+    tft.fillRoundRect(2, 2, w, HEADER_H - 4, 6, fill);
+    tft.drawRoundRect(2, 2, w, HEADER_H - 4, 6, C_DIM);
+    tft.setTextColor(TFT_WHITE, fill);
+    tft.drawString(tabName, 10, HEADER_H / 2, 2);
+    tft.fillTriangle(w - 9, 8, w - 9, HEADER_H - 9, w - 4, HEADER_H / 2, C_DIM);
+    tft.setTextColor(TFT_WHITE, C_BG);
+    titleX = w + 10;
+  }
+  int titleW = (showWhisper() ? whisperX() : screenW - (paged() ? PAGER_W : 0)) - titleX - 8;
+  if (titleW > 0) tft.drawString(fit(tft, linked ? title : "HoboDeck", titleW, 2), titleX, HEADER_H / 2, 2);
   if (showWhisper()) {
     // Lit while everyone is turned down, so it is obvious how to get them back.
     int x = whisperX();
@@ -137,11 +167,53 @@ void drawHeader() {
   }
 }
 
+void drawCustom(int slot, Tile *t) {
+  bool down = pressed && pressSlot == slot;
+  uint16_t accent = PALETTE[t->colour % 6];
+  uint16_t bg = t->lit ? accent : (down ? C_PRESS : C_TILE);
+  const int cx = tileW / 2;
+  spr.fillSprite(C_BG);
+  spr.fillRoundRect(0, 0, tileW, tileH, 8, bg);
+  spr.drawRoundRect(0, 0, tileW, tileH, 8, down && t->lit ? TFT_WHITE : accent);
+  spr.setTextDatum(MC_DATUM);
+  if (t->value[0] || t->bar >= 0) {
+    // A reading: label, big figure, detail, bar.
+    spr.setTextColor(t->lit ? TFT_WHITE : C_DIM, bg);
+    spr.drawString(fit(spr, t->name, tileW - 12, 2), cx, tileH * 17 / 106, 2);
+    spr.setTextColor(TFT_WHITE, bg);
+    spr.drawString(fit(spr, t->value, tileW - 8, 4), cx, tileH * 46 / 106, 4);
+    if (t->detail[0]) {
+      spr.setTextColor(t->lit ? TFT_WHITE : C_DIM, bg);
+      spr.drawString(fit(spr, t->detail, tileW - 12, 2), cx, tileH * 70 / 106, 2);
+    }
+    if (t->bar >= 0) {
+      int barW = tileW - 20, barY = tileH * 86 / 106;
+      spr.fillRect(10, barY, barW, 6, C_TRACK);
+      spr.fillRect(10, barY, barW * constrain(t->bar, 0, 100) / 100, 6, t->lit ? TFT_WHITE : accent);
+    }
+  } else {
+    // A button: its label as large as fits, and an optional detail line.
+    spr.setTextColor(TFT_WHITE, bg);
+    int labelY = t->detail[0] ? tileH * 42 / 106 : tileH / 2;
+    if (spr.textWidth(t->name, 4) <= tileW - 12) spr.drawString(t->name, cx, labelY, 4);
+    else spr.drawString(fit(spr, t->name, tileW - 12, 2), cx, labelY, 2);
+    if (t->detail[0]) {
+      spr.setTextColor(t->lit ? TFT_WHITE : C_DIM, bg);
+      spr.drawString(fit(spr, t->detail, tileW - 12, 2), cx, tileH * 72 / 106, 2);
+    }
+  }
+  spr.pushSprite(tileX(slot), tileY(slot));
+}
+
 void drawTile(int slot) {
   int x = tileX(slot), y = tileY(slot);
   Tile *t = tileAt(slot);
   if (!t) {
     tft.fillRect(x, y, tileW, tileH, C_BG);
+    return;
+  }
+  if (mode == 'C') {
+    drawCustom(slot, t);
     return;
   }
   bool down = pressed && pressSlot == slot;
@@ -185,12 +257,13 @@ void drawTile(int slot) {
 
 void drawAll() {
   drawHeader();
-  if (!linked || userCount == 0) {
+  if (!linked || (mode == 'D' && userCount == 0)) {
     tft.fillRect(0, HEADER_H, screenW, screenH - HEADER_H, C_BG);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_DIM, C_BG);
     tft.drawString(fit(tft, linked ? message : "Waiting for the PC app", screenW - 8, 2), screenW / 2, HEADER_H + cellH / 2, 2);
     if (linked) drawTile(GAME_SLOT);
+    else tft.fillRect(0, HEADER_H + cellH, screenW, screenH - HEADER_H - cellH, C_BG);
     return;
   }
   for (int s = 0; s < 6; s++) drawTile(s);
@@ -218,9 +291,9 @@ void screenshot() {
 void copyText(char *dst, size_t size, const char *src) { strlcpy(dst, src ? src : "", size); }
 
 void handleLine(char *s) {
-  char *f[7] = {};
+  char *f[10] = {};
   int n = 0;
-  for (char *p = s; p && n < 7;) f[n++] = strsep(&p, "\t");
+  for (char *p = s; p && n < 10;) f[n++] = strsep(&p, "\t");
   const char *cmd = f[0];
   lastRx = millis();
 
@@ -232,6 +305,9 @@ void handleLine(char *s) {
     copyText(incomingTitle, sizeof incomingTitle, f[1]);
     copyText(incomingMessage, sizeof incomingMessage, f[2]);
     incomingWhisper = n >= 4 && f[3][0] == '1';
+    copyText(incomingTab, sizeof incomingTab, n >= 5 ? f[4] : "");
+    incomingMode = n >= 6 && f[5][0] == 'C' ? 'C' : 'D';
+    for (int i = 0; i < 6; i++) incomingCustom[i] = Tile();
   } else if (!strcmp(cmd, "U") && n >= 6 && incomingCount < MAX_USERS) {
     Tile &t = incoming[incomingCount++];
     copyText(t.id, sizeof t.id, f[1]);
@@ -245,7 +321,31 @@ void handleLine(char *s) {
     incomingGame.vol = atoi(f[2]);
     incomingGame.muted = f[3][0] == '1';
     incomingGame.speaking = false;
+  } else if (!strcmp(cmd, "K") && n >= 9) {
+    int slot = atoi(f[1]);
+    if (slot < 0 || slot > 5) return;
+    Tile &t = incomingCustom[slot];
+    copyText(t.id, sizeof t.id, f[2]);
+    copyText(t.name, sizeof t.name, f[3]);
+    copyText(t.value, sizeof t.value, f[4]);
+    copyText(t.detail, sizeof t.detail, f[5]);
+    t.bar = atoi(f[6]);
+    t.colour = atoi(f[7]) % 6;
+    t.lit = f[8][0] == '1';
+    t.vol = -1;
   } else if (!strcmp(cmd, "END")) {
+    // A custom page that only changed its readings redraws just the tiles that changed.
+    bool sameView = linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab);
+    if (sameView) {
+      for (int i = 0; i < 6; i++) {
+        if (!memcmp(&custom[i], &incomingCustom[i], sizeof(Tile))) continue;
+        custom[i] = incomingCustom[i];
+        drawTile(i);
+      }
+    }
+    memcpy(custom, incomingCustom, sizeof custom);
+    mode = incomingMode;
+    strcpy(tabName, incomingTab);
     memcpy(users, incoming, sizeof(Tile) * incomingCount);
     userCount = incomingCount;
     game = incomingGame;
@@ -253,6 +353,7 @@ void handleLine(char *s) {
     strcpy(message, incomingMessage);
     whisper = incomingWhisper;
     page = min(page, pageCount() - 1);
+    if (sameView) return;
     linked = true;
     if (!awake) setAwake(true);
     drawAll();
@@ -260,7 +361,7 @@ void handleLine(char *s) {
     for (int i = 0; i < userCount; i++) {
       if (strcmp(users[i].id, f[1])) continue;
       users[i].speaking = f[2][0] == '1';
-      if (linked && i / USERS_PER_PAGE == page) drawTile(i % USERS_PER_PAGE);
+      if (linked && mode == 'D' && i / USERS_PER_PAGE == page) drawTile(i % USERS_PER_PAGE);
     }
   } else if (!strcmp(cmd, "SHOT")) {
     screenshot();
@@ -321,13 +422,15 @@ void readTouch() {
       holdFired = !awake;  // the touch that wakes the screen does nothing else
       lastActive = now;
       if (!awake) setAwake(true);
-      bool onWhisper = showWhisper() && pressY < HEADER_H + 8 && pressX >= whisperX() - 6 && pressX < whisperX() + WHISPER_W + 6;
-      bool onPager = !onWhisper && pressY < HEADER_H + 8 && pageCount() > 1;
-      pressSlot = onWhisper ? WHISPER_SLOT : onPager ? -1
+      bool inHeader = pressY < HEADER_H + 8;
+      bool onTab = inHeader && tabW() && pressX < tabW() + 8;
+      bool onWhisper = !onTab && showWhisper() && inHeader && pressX >= whisperX() - 6 && pressX < whisperX() + WHISPER_W + 6;
+      bool onPager = !onTab && !onWhisper && inHeader && paged();
+      pressSlot = onTab ? TAB_SLOT : onWhisper ? WHISPER_SLOT : onPager ? -1
                 : constrain((pressY - HEADER_H) / cellH, 0, rows - 1) * cols + min(pressX / cellW, cols - 1);
       if (linked && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
-      if (pressSlot == WHISPER_SLOT) drawHeader();
-    } else if (linked && !holdFired && pressSlot >= 0 && now - pressAt > HOLD_MS) {
+      if (pressSlot == WHISPER_SLOT || pressSlot == TAB_SLOT) drawHeader();
+    } else if (linked && mode == 'D' && !holdFired && pressSlot >= 0 && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
     }
@@ -336,6 +439,17 @@ void readTouch() {
   if (!pressed || now - lastTouch < RELEASE_MS) return;
   pressed = false;
   if (!linked) return;
+  if (pressSlot == TAB_SLOT) {
+    if (!holdFired) Serial.println("TAB");
+    drawHeader();
+    return;
+  }
+  if (mode == 'C') {
+    Tile *t = tileAt(pressSlot);
+    if (!holdFired && t) Serial.printf("T\t%s\tp\n", t->id);
+    if (t) drawTile(pressSlot);
+    return;
+  }
   if (pressSlot == WHISPER_SLOT) {
     if (!holdFired) {
       whisper = !whisper;  // shown at once; the PC's next redraw confirms it

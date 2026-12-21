@@ -1,0 +1,749 @@
+// Custom tile pages: what each tile is, the PC readings they show and the actions they run.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace HoboDeck
+{
+    class TileDef
+    {
+        public string Kind = "";    // one of TileKinds.All; empty = nothing in this square
+        public string Label = "";   // empty = the kind's own name
+        public string Arg = "";     // shortcut, media action or what to open
+        public int Colour = 0;      // 0-5, the deck's palette
+
+        public TileDef Copy() { return new TileDef { Kind = Kind, Label = Label, Arg = Arg, Colour = Colour }; }
+    }
+
+    class TilePage
+    {
+        public string Name = "Tiles";
+        public List<TileDef> Tiles = new List<TileDef>();
+
+        public TilePage Copy()
+        {
+            var p = new TilePage { Name = Name };
+            foreach (TileDef t in Tiles) p.Tiles.Add(t == null ? new TileDef() : t.Copy());
+            return p;
+        }
+
+        // Always six squares, in landscape reading order.
+        public void Normalise()
+        {
+            if (Tiles == null) Tiles = new List<TileDef>();
+            for (int i = 0; i < Tiles.Count; i++) if (Tiles[i] == null) Tiles[i] = new TileDef();
+            while (Tiles.Count < 6) Tiles.Add(new TileDef());
+            if (Tiles.Count > 6) Tiles.RemoveRange(6, Tiles.Count - 6);
+            if (string.IsNullOrWhiteSpace(Name)) Name = "Tiles";
+        }
+    }
+
+    static class TileKinds
+    {
+        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
+        public static readonly string[] Names = {
+            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "Screenshot (save to file)", "Snip (choose an area)",
+            "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website"
+        };
+        public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
+        public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
+        public static readonly string[] ColourNames = { "Blue", "Orange", "Green", "Red", "Purple", "Teal" };
+
+        public static bool IsStat(string kind) { return kind == "cpu" || kind == "ram" || kind == "gpu" || kind == "vram"; }
+
+        public static string DefaultLabel(TileDef t)
+        {
+            switch (t.Kind)
+            {
+                case "cpu": return "CPU";
+                case "ram": return "RAM";
+                case "gpu": return "GPU";
+                case "vram": return "GPU RAM";
+                case "screenshot": return "Screenshot";
+                case "snip": return "Snip";
+                case "keys": return string.IsNullOrEmpty(t.Arg) ? "Shortcut" : t.Arg;
+                case "media":
+                    int i = Array.IndexOf(Media, t.Arg);
+                    return i >= 0 ? MediaNames[i] : "Media";
+                case "mute": return "Sound";
+                case "mic": return "Mic";
+                case "open":
+                    if (string.IsNullOrEmpty(t.Arg)) return "Open";
+                    Uri uri;
+                    if (Uri.TryCreate(t.Arg, UriKind.Absolute, out uri) && !uri.IsFile) return uri.Host.Replace("www.", "");
+                    return Path.GetFileNameWithoutExtension(t.Arg.Trim('"'));
+            }
+            return "";
+        }
+
+        public static int DefaultColour(string kind)
+        {
+            switch (kind)
+            {
+                case "cpu": return 0;
+                case "ram": return 5;
+                case "gpu": return 3;
+                case "vram": return 4;
+                case "mic": case "mute": return 3;
+                case "screenshot": case "snip": return 2;
+                case "media": return 4;
+                default: return 1;
+            }
+        }
+
+        public static string Label(TileDef t) { return string.IsNullOrWhiteSpace(t.Label) ? DefaultLabel(t) : t.Label.Trim(); }
+    }
+
+    // Readings for the stat tiles, the same ones Task Manager shows. Only sampled while such a tile is on show.
+    class Stats
+    {
+        public volatile bool Ready;
+        public double Cpu, Ram, RamUsedGb, RamTotalGb, Gpu, Vram, VramUsedGb, VramTotalGb;
+
+        PerformanceCounter cpu;
+        Dictionary<string, CounterSample> lastGpu = new Dictionary<string, CounterSample>();
+        long vramTotal = -1;
+
+        public void Sample()
+        {
+            try { SampleCpuRam(); } catch (Exception e) { Log.Write("stats cpu/ram: " + e.Message); }
+            try { SampleGpu(); } catch (Exception e) { Log.Write("stats gpu: " + e.Message); }
+            Ready = true;
+        }
+
+        void SampleCpuRam()
+        {
+            if (cpu == null)
+            {
+                // "Utility" matches Task Manager, which counts boost clocks; "Time" reads lower.
+                try { cpu = new PerformanceCounter("Processor Information", "% Processor Utility", "_Total"); cpu.NextValue(); }
+                catch (InvalidOperationException) { cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total"); cpu.NextValue(); }
+            }
+            Cpu = Math.Min(100, cpu.NextValue());
+            var m = new MEMORYSTATUSEX();
+            m.Length = (uint)Marshal.SizeOf(m);
+            if (GlobalMemoryStatusEx(ref m))
+            {
+                RamTotalGb = m.TotalPhys / 1073741824.0;
+                RamUsedGb = (m.TotalPhys - m.AvailPhys) / 1073741824.0;
+                Ram = RamTotalGb > 0 ? 100 * RamUsedGb / RamTotalGb : 0;
+            }
+        }
+
+        void SampleGpu()
+        {
+            // Memory first: the adapter using the most dedicated memory is the graphics card, not the CPU's own graphics.
+            string luid = null;
+            long used = 0;
+            var memory = new PerformanceCounterCategory("GPU Adapter Memory").ReadCategory();
+            if (memory.Contains("Dedicated Usage"))
+                foreach (InstanceData d in memory["Dedicated Usage"].Values)
+                    if (d.RawValue > used) { used = d.RawValue; luid = LuidOf(d.InstanceName); }
+            if (luid == null) return;
+            if (vramTotal < 0) vramTotal = LargestAdapterMemory();
+            VramUsedGb = used / 1073741824.0;
+            VramTotalGb = vramTotal > 0 ? vramTotal / 1073741824.0 : 0;
+            Vram = VramTotalGb > 0 ? Math.Min(100, 100 * VramUsedGb / VramTotalGb) : 0;
+
+            // Use is per engine type (3D, video, copy...): add up each type's processes and take the busiest type.
+            var engines = new PerformanceCounterCategory("GPU Engine").ReadCategory();
+            if (!engines.Contains("Utilization Percentage")) return;
+            var now = new Dictionary<string, CounterSample>();
+            var byType = new Dictionary<string, double>();
+            foreach (InstanceData d in engines["Utilization Percentage"].Values)
+            {
+                string name = d.InstanceName;
+                now[name] = d.Sample;
+                CounterSample before;
+                if (LuidOf(name) != luid || !lastGpu.TryGetValue(name, out before)) continue;
+                double v = CounterSample.Calculate(before, d.Sample);
+                int at = name.IndexOf("engtype_", StringComparison.Ordinal);
+                string type = at >= 0 ? name.Substring(at) : name;
+                double sum;
+                byType.TryGetValue(type, out sum);
+                byType[type] = sum + v;
+            }
+            lastGpu = now;
+            double busiest = 0;
+            foreach (double v in byType.Values) busiest = Math.Max(busiest, v);
+            Gpu = Math.Min(100, busiest);
+        }
+
+        static string LuidOf(string instance)
+        {
+            int at = instance.IndexOf("luid_", StringComparison.Ordinal);
+            if (at < 0) return null;
+            int end = instance.IndexOf("_phys", at, StringComparison.Ordinal);
+            return end < 0 ? instance.Substring(at) : instance.Substring(at, end - at);
+        }
+
+        // Windows reports a card's full memory size in the registry (WMI stops at 4 GB).
+        static long LargestAdapterMemory()
+        {
+            long best = 0;
+            try
+            {
+                using (RegistryKey cls = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"))
+                    foreach (string sub in cls.GetSubKeyNames())
+                    {
+                        if (sub.Length != 4) continue;
+                        try
+                        {
+                            using (RegistryKey k = cls.OpenSubKey(sub))
+                            {
+                                object v = k == null ? null : k.GetValue("HardwareInformation.qwMemorySize");
+                                long size = v is long ? (long)v : v is byte[] && ((byte[])v).Length >= 8 ? BitConverter.ToInt64((byte[])v, 0) : 0;
+                                best = Math.Max(best, size);
+                            }
+                        }
+                        catch (System.Security.SecurityException) { }
+                    }
+            }
+            catch (Exception e) { Log.Write("vram size: " + e.Message); }
+            return best;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MEMORYSTATUSEX
+        {
+            public uint Length, MemoryLoad;
+            public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile, TotalVirtual, AvailVirtual, AvailExtendedVirtual;
+        }
+        [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
+    }
+
+    // Runs what a tile does when tapped.
+    static class TileActions
+    {
+        public static string ScreenshotFolder
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots"); }
+        }
+
+        // Returns a short note for the tile to show for a moment, or null.
+        public static string Run(TileDef t)
+        {
+            switch (t.Kind)
+            {
+                case "screenshot": return Screenshot();
+                case "snip": Process.Start("ms-screenclip:"); return null;
+                case "keys": Keyboard.Send(t.Arg); return null;
+                case "media": Keyboard.Media(t.Arg); return null;
+                case "mute": AudioEndpoint.ToggleMute(false); return null;
+                case "mic": AudioEndpoint.ToggleMute(true); return null;
+                case "open":
+                    if (string.IsNullOrWhiteSpace(t.Arg)) return null;
+                    string target = t.Arg.Trim().Trim('"');
+                    Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+                    return null;
+            }
+            return null;
+        }
+
+        static string Screenshot()
+        {
+            // Capture at full resolution even though the rest of the app is not DPI aware.
+            IntPtr old = IntPtr.Zero;
+            try { old = SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
+            try
+            {
+                int x = GetSystemMetrics(76), y = GetSystemMetrics(77), w = GetSystemMetrics(78), h = GetSystemMetrics(79);
+                Directory.CreateDirectory(ScreenshotFolder);
+                string file = Path.Combine(ScreenshotFolder, "HoboDeck " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss") + ".png");
+                using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppRgb))
+                {
+                    using (Graphics g = Graphics.FromImage(bmp)) g.CopyFromScreen(x, y, 0, 0, new Size(w, h));
+                    bmp.Save(file, ImageFormat.Png);
+                }
+                Log.Write("screenshot " + w + "x" + h);
+                return "Saved";
+            }
+            finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+        }
+
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+        [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    }
+
+    static class Keyboard
+    {
+        // Parses "Ctrl+Shift+M", "Alt+F4", "Win+Shift+S", "F13"... into virtual keys; null if it cannot.
+        public static List<Keys> Parse(string text)
+        {
+            var keys = new List<Keys>();
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            foreach (string raw in text.Split('+'))
+            {
+                string p = raw.Trim();
+                Keys k;
+                switch (p.ToLowerInvariant())
+                {
+                    case "ctrl": case "control": k = Keys.ControlKey; break;
+                    case "shift": k = Keys.ShiftKey; break;
+                    case "alt": k = Keys.Menu; break;
+                    case "win": case "windows": k = Keys.LWin; break;
+                    default:
+                        if (p.Length == 1 && char.IsDigit(p[0])) p = "D" + p;
+                        if (!Enum.TryParse(p, true, out k) || k == Keys.None) return null;
+                        break;
+                }
+                keys.Add(k);
+            }
+            return keys.Count == 0 ? null : keys;
+        }
+
+        // Turns a key press into the text Parse reads back.
+        public static string Describe(Keys key, Keys modifiers, bool win)
+        {
+            var parts = new List<string>();
+            if ((modifiers & Keys.Control) != 0) parts.Add("Ctrl");
+            if ((modifiers & Keys.Shift) != 0) parts.Add("Shift");
+            if ((modifiers & Keys.Alt) != 0) parts.Add("Alt");
+            if (win) parts.Add("Win");
+            string name = key.ToString();
+            if (key >= Keys.D0 && key <= Keys.D9) name = name.Substring(1);
+            parts.Add(name);
+            return string.Join("+", parts);
+        }
+
+        public static void Send(string text)
+        {
+            List<Keys> keys = Parse(text);
+            if (keys == null) { Log.Write("shortcut not understood: " + text); return; }
+            var inputs = new List<INPUT>();
+            foreach (Keys k in keys) inputs.Add(Key(k, false));
+            for (int i = keys.Count - 1; i >= 0; i--) inputs.Add(Key(keys[i], true));
+            SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        public static void Media(string action)
+        {
+            Keys k;
+            switch (action)
+            {
+                case "Next": k = Keys.MediaNextTrack; break;
+                case "Previous": k = Keys.MediaPreviousTrack; break;
+                case "Stop": k = Keys.MediaStop; break;
+                case "VolumeUp": k = Keys.VolumeUp; break;
+                case "VolumeDown": k = Keys.VolumeDown; break;
+                default: k = Keys.MediaPlayPause; break;
+            }
+            SendInput(2, new[] { Key(k, false), Key(k, true) }, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        static readonly HashSet<Keys> Extended = new HashSet<Keys> {
+            Keys.Insert, Keys.Delete, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.Left, Keys.Right, Keys.Up, Keys.Down,
+            Keys.LWin, Keys.RWin, Keys.Apps, Keys.RControlKey, Keys.RMenu, Keys.Divide, Keys.NumLock, Keys.PrintScreen
+        };
+
+        // Games often read scan codes rather than virtual keys, so send both where the key has one.
+        static INPUT Key(Keys k, bool up)
+        {
+            ushort vk = (ushort)k;
+            ushort scan = (ushort)MapVirtualKey(vk, 0);
+            uint flags = up ? 0x0002u : 0u;
+            if (Extended.Contains(k)) flags |= 0x0001;
+            var input = new INPUT { Type = 1 };
+            input.Data.Keyboard = new KEYBDINPUT { Vk = vk, Scan = scan, Flags = flags };
+            return input;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct KEYBDINPUT { public ushort Vk; public ushort Scan; public uint Flags; public uint Time; public IntPtr Extra; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MOUSEINPUT { public int X, Y; public uint Data, Flags, Time; public IntPtr Extra; }
+        [StructLayout(LayoutKind.Explicit)]
+        struct InputUnion { [FieldOffset(0)] public MOUSEINPUT Mouse; [FieldOffset(0)] public KEYBDINPUT Keyboard; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct INPUT { public uint Type; public InputUnion Data; }
+
+        [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
+        [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume
+    {
+        void RegisterControlChangeNotify(IntPtr notify);
+        void UnregisterControlChangeNotify(IntPtr notify);
+        void GetChannelCount(out uint count);
+        void SetMasterVolumeLevel(float db, ref Guid ctx);
+        void SetMasterVolumeLevelScalar(float level, ref Guid ctx);
+        void GetMasterVolumeLevel(out float db);
+        void GetMasterVolumeLevelScalar(out float level);
+        void SetChannelVolumeLevel(uint channel, float db, ref Guid ctx);
+        void SetChannelVolumeLevelScalar(uint channel, float level, ref Guid ctx);
+        void GetChannelVolumeLevel(uint channel, out float db);
+        void GetChannelVolumeLevelScalar(uint channel, out float level);
+        void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+        void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    // Mute for the default speakers or microphone, as the Windows sound settings show it.
+    static class AudioEndpoint
+    {
+        // The microphone is muted for both the default and the communications device, which can differ.
+        static List<IAudioEndpointVolume> Endpoints(bool mic)
+        {
+            var result = new List<IAudioEndpointVolume>();
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            var seen = new HashSet<string>();
+            foreach (int role in mic ? new[] { 0, 2 } : new[] { 0 })
+            {
+                try
+                {
+                    IMMDevice device;
+                    enumerator.GetDefaultAudioEndpoint(mic ? 1 : 0, role, out device);
+                    string id;
+                    device.GetId(out id);
+                    if (!seen.Add(id)) continue;
+                    Guid iid = typeof(IAudioEndpointVolume).GUID;
+                    object o;
+                    device.Activate(ref iid, 23, IntPtr.Zero, out o);
+                    result.Add((IAudioEndpointVolume)o);
+                }
+                catch (COMException) { }   // no such device
+            }
+            return result;
+        }
+
+        // null when there is no such device.
+        public static bool? Muted(bool mic)
+        {
+            List<IAudioEndpointVolume> list = Endpoints(mic);
+            if (list.Count == 0) return null;
+            bool m;
+            list[0].GetMute(out m);
+            return m;
+        }
+
+        public static void ToggleMute(bool mic)
+        {
+            bool? now = Muted(mic);
+            if (now == null) return;
+            Guid ctx = Guid.Empty;
+            foreach (IAudioEndpointVolume v in Endpoints(mic)) v.SetMute(!now.Value, ref ctx);
+        }
+    }
+
+    // The tile editor: pages of six squares, and whether the Discord page is shown.
+    class TilesForm : Form
+    {
+        readonly Config config;
+        readonly Action<int> changed;   // passes the page being edited, so the deck can show it
+        List<TilePage> pages;
+        int pageIndex, slot;
+        bool loading;
+
+        readonly CheckBox discordBox = new CheckBox { Text = "Show the Discord page", AutoSize = true };
+        readonly ListBox pageList = new ListBox { IntegralHeight = false };
+        readonly Button[] squares = new Button[6];
+        readonly ComboBox kindBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly TextBox labelBox = new TextBox();
+        readonly Label argLabel = new Label { AutoSize = true };
+        readonly TextBox argBox = new TextBox();
+        readonly ComboBox mediaBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly Button browse = new Button { Text = "Browse...", AutoSize = true };
+        readonly Label hint = new Label { AutoSize = false, ForeColor = SystemColors.GrayText };
+        readonly ComboBox colourBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        static readonly Color[] Swatches = {
+            Color.FromArgb(88, 101, 242), Color.FromArgb(240, 150, 40), Color.FromArgb(35, 200, 95),
+            Color.FromArgb(225, 60, 65), Color.FromArgb(160, 95, 225), Color.FromArgb(30, 175, 190)
+        };
+
+        public TilesForm(Config config, Action<int> changed)
+        {
+            this.config = config;
+            this.changed = changed;
+            pages = config.PagesCopy();
+            if (pages.Count == 0) pages.Add(StarterPage());
+
+            Text = "HoboDeck tiles";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.Font;
+            ClientSize = new Size(820, 400);
+            Font = SystemFonts.MessageBoxFont;
+
+            discordBox.Location = new Point(14, 12);
+            discordBox.Checked = config.DiscordEnabled;
+            discordBox.CheckedChanged += delegate { config.SetDiscordEnabled(discordBox.Checked); changed(-1); };
+            Controls.Add(discordBox);
+
+            Controls.Add(new Label { Text = "Pages", AutoSize = true, Location = new Point(14, 44) });
+            pageList.SetBounds(14, 64, 150, 250);
+            pageList.SelectedIndexChanged += delegate { if (!loading && pageList.SelectedIndex >= 0) SelectPage(pageList.SelectedIndex); };
+            Controls.Add(pageList);
+            var add = new Button { Text = "Add", Location = new Point(14, 322), Size = new Size(48, 28) };
+            var rename = new Button { Text = "Rename", Location = new Point(65, 322), Size = new Size(60, 28) };
+            var remove = new Button { Text = "Delete", Location = new Point(14, 354), Size = new Size(55, 28) };
+            var up = new Button { Text = "Up", Location = new Point(72, 354), Size = new Size(40, 28) };
+            var down = new Button { Text = "Down", Location = new Point(115, 354), Size = new Size(49, 28) };
+            add.Click += delegate {
+                string name = Ask("Name of the new page:", "Page " + (pages.Count + 1));
+                if (name == null) return;
+                var p = new TilePage { Name = name };
+                p.Normalise();
+                pages.Add(p);
+                Commit();
+                ShowPages(pages.Count - 1);
+            };
+            rename.Click += delegate {
+                string name = Ask("New name for this page:", pages[pageIndex].Name);
+                if (name == null) return;
+                pages[pageIndex].Name = name;
+                Commit();
+                ShowPages(pageIndex);
+            };
+            remove.Click += delegate {
+                if (MessageBox.Show(this, "Delete the page \"" + pages[pageIndex].Name + "\" and its tiles?", "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                pages.RemoveAt(pageIndex);
+                Commit();
+                if (pages.Count == 0) { var p = new TilePage(); p.Normalise(); pages.Add(p); }
+                ShowPages(Math.Min(pageIndex, pages.Count - 1));
+            };
+            up.Click += delegate { MovePage(-1); };
+            down.Click += delegate { MovePage(1); };
+            Controls.AddRange(new Control[] { add, rename, remove, up, down });
+
+            Controls.Add(new Label { Text = "Click a square to change it (shown as in landscape)", AutoSize = true, Location = new Point(184, 44) });
+            for (int i = 0; i < 6; i++)
+            {
+                int s = i;
+                var b = new Button { FlatStyle = FlatStyle.Flat, Size = new Size(124, 96), Location = new Point(184 + (i % 3) * 130, 64 + (i / 3) * 102) };
+                b.FlatAppearance.BorderSize = 2;
+                b.Click += delegate { SelectSquare(s); };
+                squares[i] = b;
+                Controls.Add(b);
+            }
+            Controls.Add(new Label {
+                Text = "Changes go to the deck straight away. In portrait the squares run two to a row.",
+                Location = new Point(184, 272), Size = new Size(386, 40), ForeColor = SystemColors.GrayText
+            });
+
+            int x = 590;
+            Controls.Add(new Label { Text = "Square", AutoSize = true, Location = new Point(x, 44) });
+            foreach (string n in TileKinds.Names) kindBox.Items.Add(n);
+            kindBox.SetBounds(x, 64, 216, 24);
+            kindBox.SelectedIndexChanged += delegate { if (!loading) KindChanged(); };
+            Controls.Add(kindBox);
+            Controls.Add(new Label { Text = "Label (blank for the default)", AutoSize = true, Location = new Point(x, 98) });
+            labelBox.SetBounds(x, 118, 216, 24);
+            labelBox.MaxLength = 24;
+            labelBox.TextChanged += delegate { if (!loading) { Current.Label = labelBox.Text; Commit(); } };
+            Controls.Add(labelBox);
+            argLabel.Location = new Point(x, 152);
+            Controls.Add(argLabel);
+            argBox.SetBounds(x, 172, 216, 24);
+            argBox.TextChanged += delegate { if (!loading && Current.Kind == "open") { Current.Arg = argBox.Text; Commit(); } };
+            argBox.KeyDown += RecordShortcut;
+            Controls.Add(argBox);
+            foreach (string n in TileKinds.MediaNames) mediaBox.Items.Add(n);
+            mediaBox.SetBounds(x, 172, 216, 24);
+            mediaBox.SelectedIndexChanged += delegate {
+                if (loading || mediaBox.SelectedIndex < 0) return;
+                Current.Arg = TileKinds.Media[mediaBox.SelectedIndex];
+                Commit();
+            };
+            Controls.Add(mediaBox);
+            browse.Location = new Point(x, 202);
+            browse.Click += delegate {
+                using (var d = new OpenFileDialog { Title = "Choose what the tile opens", Filter = "Programs|*.exe;*.lnk;*.bat;*.cmd|All files|*.*" })
+                    if (d.ShowDialog(this) == DialogResult.OK) argBox.Text = d.FileName;
+            };
+            Controls.Add(browse);
+            hint.SetBounds(x, 236, 216, 64);
+            Controls.Add(hint);
+            Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 304) });
+            colourBox.DrawMode = DrawMode.OwnerDrawFixed;
+            foreach (string n in TileKinds.ColourNames) colourBox.Items.Add(n);
+            colourBox.DrawItem += (s, e) => {
+                e.DrawBackground();
+                if (e.Index < 0) return;
+                using (var brush = new SolidBrush(Swatches[e.Index])) e.Graphics.FillRectangle(brush, e.Bounds.X + 3, e.Bounds.Y + 3, 18, e.Bounds.Height - 6);
+                TextRenderer.DrawText(e.Graphics, TileKinds.ColourNames[e.Index], e.Font, new Point(e.Bounds.X + 26, e.Bounds.Y + 1), e.ForeColor);
+            };
+            colourBox.SetBounds(x, 324, 216, 24);
+            colourBox.SelectedIndexChanged += delegate { if (!loading && colourBox.SelectedIndex >= 0) { Current.Colour = colourBox.SelectedIndex; Commit(); } };
+            Controls.Add(colourBox);
+
+            var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Location = new Point(731, 362), Size = new Size(75, 28) };
+            close.Click += delegate { Close(); };
+            Controls.Add(close);
+            AcceptButton = close;
+            CancelButton = close;
+
+            Commit();
+            ShowPages(0);
+        }
+
+        TileDef Current { get { return pages[pageIndex].Tiles[slot]; } }
+
+        static TilePage StarterPage()
+        {
+            var p = new TilePage { Name = "PC" };
+            foreach (string k in new[] { "cpu", "gpu", "screenshot", "ram", "vram", "mic" })
+                p.Tiles.Add(new TileDef { Kind = k, Colour = TileKinds.DefaultColour(k) });
+            return p;
+        }
+
+        void ShowPages(int select)
+        {
+            loading = true;
+            pageList.Items.Clear();
+            foreach (TilePage p in pages) pageList.Items.Add(p.Name);
+            loading = false;
+            pageList.SelectedIndex = Math.Max(0, Math.Min(select, pages.Count - 1));
+            SelectPage(pageList.SelectedIndex);
+        }
+
+        void SelectPage(int index)
+        {
+            pageIndex = index;
+            changed(index);
+            DrawSquares();
+            SelectSquare(slot);
+        }
+
+        void MovePage(int by)
+        {
+            int to = pageIndex + by;
+            if (to < 0 || to >= pages.Count) return;
+            TilePage p = pages[pageIndex];
+            pages.RemoveAt(pageIndex);
+            pages.Insert(to, p);
+            Commit();
+            ShowPages(to);
+        }
+
+        void DrawSquares()
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                TileDef t = pages[pageIndex].Tiles[i];
+                bool empty = t.Kind == "";
+                Button b = squares[i];
+                b.Text = empty ? "(empty)" : TileKinds.Label(t) + "\n" + TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)];
+                b.BackColor = empty ? SystemColors.Control : Color.FromArgb(43, 45, 56);
+                b.ForeColor = empty ? SystemColors.GrayText : Color.White;
+                b.FlatAppearance.BorderColor = i == slot ? SystemColors.Highlight : empty ? SystemColors.ControlDark : Swatches[t.Colour % 6];
+                b.FlatAppearance.BorderSize = i == slot ? 4 : 2;
+            }
+        }
+
+        void SelectSquare(int s)
+        {
+            slot = s;
+            loading = true;
+            TileDef t = Current;
+            kindBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.All, t.Kind));
+            labelBox.Text = t.Label;
+            colourBox.SelectedIndex = t.Colour % 6;
+            ShowArg();
+            loading = false;
+            DrawSquares();
+        }
+
+        void KindChanged()
+        {
+            TileDef t = Current;
+            string kind = TileKinds.All[kindBox.SelectedIndex];
+            if (kind == t.Kind) return;
+            t.Kind = kind;
+            t.Arg = kind == "media" ? TileKinds.Media[0] : "";
+            t.Colour = TileKinds.DefaultColour(kind);
+            loading = true;
+            colourBox.SelectedIndex = t.Colour;
+            ShowArg();
+            loading = false;
+            Commit();
+        }
+
+        void ShowArg()
+        {
+            TileDef t = Current;
+            bool keys = t.Kind == "keys", open = t.Kind == "open", media = t.Kind == "media";
+            argLabel.Visible = keys || open || media;
+            argBox.Visible = keys || open;
+            argBox.ReadOnly = keys;
+            argBox.BackColor = SystemColors.Window;
+            browse.Visible = open;
+            mediaBox.Visible = media;
+            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : "Action";
+            argBox.Text = keys || open ? t.Arg : "";
+            if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
+            labelBox.Enabled = colourBox.Enabled = t.Kind != "";
+            switch (t.Kind)
+            {
+                case "keys": hint.Text = "Sent to whichever window is in front, so it reaches your game. Backspace clears it."; break;
+                case "screenshot": hint.Text = "Saves every screen to " + TileActions.ScreenshotFolder; break;
+                case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
+                case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
+                case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
+                case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com"; break;
+                case "gpu": case "vram": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
+                case "": hint.Text = "Nothing is shown in this square."; break;
+                default: hint.Text = "Updated every second while the page is on the deck."; break;
+            }
+        }
+
+        void RecordShortcut(object sender, KeyEventArgs e)
+        {
+            if (Current.Kind != "keys") return;
+            e.SuppressKeyPress = true;
+            e.Handled = true;
+            Keys k = e.KeyCode;
+            if (k == Keys.ControlKey || k == Keys.ShiftKey || k == Keys.Menu || k == Keys.LWin || k == Keys.RWin) return;
+            bool win = (GetKeyState(0x5B) & 0x8000) != 0 || (GetKeyState(0x5C) & 0x8000) != 0;
+            string text = k == Keys.Back && e.Modifiers == Keys.None && !win ? "" : Keyboard.Describe(k, e.Modifiers, win);
+            if (k == Keys.Tab && e.Modifiers == Keys.None) return;
+            argBox.Text = text;
+            Current.Arg = text;
+            Commit();
+        }
+
+        // Tab and the arrow keys would otherwise move focus instead of being recorded.
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (argBox.Focused && argBox.ReadOnly && Current.Kind == "keys" && (keyData & Keys.KeyCode) != Keys.Tab)
+            {
+                RecordShortcut(argBox, new KeyEventArgs(keyData));
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        void Commit()
+        {
+            config.SetPages(pages);
+            DrawSquares();
+            changed(pageIndex);
+        }
+
+        string Ask(string question, string start)
+        {
+            using (var f = new Form { Text = "HoboDeck", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
+                                      StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(300, 110), Font = Font })
+            {
+                var box = new TextBox { Text = start, MaxLength = 20, Location = new Point(12, 36), Width = 276 };
+                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Location = new Point(132, 72), Size = new Size(75, 28) };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(213, 72), Size = new Size(75, 28) };
+                f.Controls.AddRange(new Control[] { new Label { Text = question, AutoSize = true, Location = new Point(12, 12) }, box, ok, cancel });
+                f.AcceptButton = ok;
+                f.CancelButton = cancel;
+                if (f.ShowDialog(this) != DialogResult.OK) return null;
+                string name = HoboDeck.Text.Ascii(box.Text);
+                return name == "" ? null : name;
+            }
+        }
+
+        [DllImport("user32.dll")] static extern short GetKeyState(int key);
+    }
+}

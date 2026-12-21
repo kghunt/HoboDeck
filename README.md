@@ -1,6 +1,7 @@
 # HoboDeck
 
-Touchscreen volume control for everyone in your current Discord call, plus the game you are playing.
+Touchscreen volume control for everyone in your current Discord call, plus the game you are playing,
+and pages of your own tiles: PC readings and buttons.
 Runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows tray app.
 
 ![HoboDeck showing a tile for each person in a Discord call and one for the current game](docs/hobodeck.jpg)
@@ -30,6 +31,20 @@ Everything is in the menu of its tray icon.
 
 Volumes you set on the deck are remembered per person and put back the next time you share a call.
 Discord itself undoes them while the tray app is not running.
+
+## Your own tiles
+
+Choose **Tiles...** in the tray menu to set up pages of six tiles. Each square can be:
+
+- **A reading:** CPU, RAM, GPU or GPU memory use, as Task Manager shows them, updated every second.
+- **Screenshot:** saves every screen to `Pictures\Screenshots`. **Snip** opens the Windows snipping bar instead.
+- **Keyboard shortcut:** sent to whichever window is in front, so it works in games.
+- **Media control:** play/pause, next, previous, stop, or volume up and down.
+- **Mute PC sound** or **Mute microphone:** the tile lights up while muted.
+- **Open:** a program, file or web address.
+
+Tap the page name at the top left of the deck to go to the next page. The window can also turn the
+Discord page off, for a deck without Discord.
 
 ## Screen
 
