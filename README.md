@@ -37,6 +37,7 @@ Discord itself undoes them while the tray app is not running.
 Choose **Tiles...** in the tray menu to set up pages of six tiles. Each square can be:
 
 - **A reading:** CPU, RAM, GPU or GPU memory use, GPU temperature or CPU temperature, updated every second.
+- **Ping:** pings an address you choose every 2 seconds and shows the time, or Timeout.
 - **Screenshot:** saves the screen your game is on (or one chosen screen, or all of them) to `Pictures\Screenshots`. **Snip** opens the Windows snipping bar instead.
 - **Keyboard shortcut:** sent to whichever window is in front, so it works in games.
 - **Media control:** play/pause, next, previous, stop, or volume up and down.
@@ -44,7 +45,7 @@ Choose **Tiles...** in the tray menu to set up pages of six tiles. Each square c
 - **Open:** a program, file or web address.
 
 **CPU temperature** needs two extra steps, because Windows only lets a driver read it:
-install the free [PawnIO](https://pawnio.eu) driver, then choose **Start as administrator (for CPU temp)** in the tray
+install the free [PawnIO](https://pawnio.eu) driver (the tile editor has a **Get PawnIO** button), then choose **Start as administrator (for CPU temp)** in the tray
 menu. HoboDeck then starts with admin rights at sign-in, through a scheduled task instead of the Startup shortcut.
 The reading comes from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), which
 is built into HoboDeck.exe; see `companion/lib/THIRD-PARTY-NOTICES.txt`.
