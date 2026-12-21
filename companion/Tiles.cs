@@ -591,6 +591,7 @@ namespace HoboDeck
         readonly ComboBox screenBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly List<string> screenArgs = new List<string>();
         readonly Button browse = new Button { Text = "Browse...", AutoSize = true };
+        readonly Button getDriver = new Button { Text = "Get PawnIO...", AutoSize = true };
         readonly Label hint = new Label { AutoSize = false, ForeColor = SystemColors.GrayText };
         readonly ComboBox colourBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         static readonly Color[] Swatches = {
@@ -708,6 +709,11 @@ namespace HoboDeck
                     if (d.ShowDialog(this) == DialogResult.OK) argBox.Text = d.FileName;
             };
             Controls.Add(browse);
+            getDriver.Location = new Point(x, 202);
+            getDriver.Click += delegate { CpuTemp.OpenDriverPage(); };
+            Controls.Add(getDriver);
+            // After installing PawnIO in the browser, coming back here updates the hint and hides the button.
+            Activated += delegate { if (Current.Kind == "ctemp") { loading = true; ShowArg(); loading = false; } };
             hint.SetBounds(x, 236, 216, 64);
             Controls.Add(hint);
             Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 304) });
@@ -848,6 +854,7 @@ namespace HoboDeck
             argBox.ReadOnly = keys;
             argBox.BackColor = SystemColors.Window;
             browse.Visible = open;
+            getDriver.Visible = t.Kind == "ctemp" && !CpuTemp.DriverInstalled;
             mediaBox.Visible = media;
             argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : shot ? "Which screen" : "Action";
             argBox.Text = keys || open ? t.Arg : "";
@@ -863,7 +870,7 @@ namespace HoboDeck
                 case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com"; break;
                 case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
                 case "ctemp":
-                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the PawnIO driver installed, and HoboDeck started as administrator (tray menu)."
+                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then start HoboDeck as administrator from the tray menu."
                               : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the tray menu." : "Read from the processor itself, as HWiNFO does.";
                     break;
                 case "": hint.Text = "Nothing is shown in this square."; break;

@@ -433,9 +433,16 @@ namespace HoboDeck
                 SetStartup(true);
                 return;
             }
+            if (!CpuTemp.DriverInstalled)
+            {
+                DialogResult r = MessageBox.Show("The CPU temperature needs the free PawnIO driver, which is not installed yet.\n\n" +
+                    "Open its download page now? You can carry on here while it downloads.", "HoboDeck",
+                    MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
+                if (r == DialogResult.Cancel) return;
+                if (r == DialogResult.Yes) CpuTemp.OpenDriverPage();
+            }
             if (MessageBox.Show("HoboDeck will start as administrator from now on, so it can read the CPU temperature. " +
                                 "Windows will ask for permission once, then HoboDeck restarts.\n\n" +
-                                (CpuTemp.DriverInstalled ? "" : "The CPU temperature also needs the PawnIO driver, which is not installed yet.\n\n") +
                                 "Continue?", "HoboDeck", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
             if (!AdminStart.Set(true, !CpuTemp.IsAdmin)) return;
             adminStart = true;

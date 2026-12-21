@@ -35,6 +35,15 @@ namespace HoboDeck
             get { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); }
         }
 
+        // PawnIO's own site, which links its signed installer.
+        public const string DriverPage = "https://pawnio.eu/";
+
+        public static void OpenDriverPage()
+        {
+            try { Process.Start(new ProcessStartInfo(DriverPage) { UseShellExecute = true }); }
+            catch (Exception e) { Log.Write("open pawnio page: " + e.Message); }
+        }
+
         public static bool DriverInstalled
         {
             get
