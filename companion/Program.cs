@@ -558,6 +558,7 @@ namespace HoboDeck
                 if (page >= 0) activeTab = page + (DiscordOn ? 1 : 0);
                 deck.Refresh();
             });
+            tilesForm.CurrentGame = () => { GameState g = games.Current; return g == null || g.Path == null ? null : Path.GetFileName(g.Path); };
             tilesForm.FormClosed += delegate { tilesForm = null; };
             tilesForm.Show();
             tilesForm.Activate();
@@ -784,9 +785,42 @@ namespace HoboDeck
         {
             while (true)
             {
-                try { if (games.Poll()) deck.Refresh(); }
+                try
+                {
+                    if (games.Poll()) deck.Refresh();
+                    FollowGame();
+                }
                 catch (Exception e) { Log.Write("game: " + e.Message); }
                 Thread.Sleep(1500);
+            }
+        }
+
+        // Game profiles: shows a page while one of its games is played, then goes back to the page before.
+        string lastGame;
+        int tabBeforeGame = -1, gameTab = -1;
+
+        void FollowGame()
+        {
+            GameState g = games.Current;
+            string exe = g == null || g.Path == null ? null : Path.GetFileName(g.Path);
+            if (string.Equals(exe, lastGame, StringComparison.OrdinalIgnoreCase)) return;
+            lastGame = exe;
+            List<TilePage> pages = config.PagesNow;
+            int page = exe == null ? -1 : pages.FindIndex(p => p.Plays(exe));
+            int offset = DiscordOn ? 1 : 0;
+            if (page >= 0)
+            {
+                if (gameTab < 0) tabBeforeGame = activeTab;
+                gameTab = activeTab = page + offset;
+                Log.Write("game profile: page " + (page + 1));
+                deck.Refresh();
+            }
+            else if (gameTab >= 0)
+            {
+                // Back where it was, unless the page was changed by hand meanwhile.
+                if (activeTab == gameTab) activeTab = tabBeforeGame;
+                gameTab = tabBeforeGame = -1;
+                deck.Refresh();
             }
         }
 

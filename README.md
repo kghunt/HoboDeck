@@ -54,12 +54,19 @@ Choose **Tiles...** in the tray menu to set up pages of six tiles. Each square c
 - **Value from a web address or file:** line 1 is an `https://` address or a file path, line 2 the JSON path of
   the value (such as `current.temperature_2m`) and line 3 an optional one for the line under it. Without paths it
   shows the first line of the text. Web addresses are fetched every 10 seconds and files read every 2.
+- **Webhook:** sends a web request when tapped, for Home Assistant, IFTTT, Node-RED and the like. Write it as
+  `POST https://...` (or GET, PUT...), then any headers such as `Authorization: Bearer ...`, a blank line and the
+  body. Headers are saved as typed in `hobodeck.json`.
 
 **CPU temperature** and **fan speed** need two extra steps, because Windows only lets a driver read it:
 install the free [PawnIO](https://pawnio.eu) driver (the tile editor has a **Get PawnIO** button), then choose **Start as administrator (for CPU temp)** in the tray
 menu. HoboDeck then starts with admin rights at sign-in, through a scheduled task instead of the Startup shortcut.
 The reading comes from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), which
 is built into HoboDeck.exe; see `companion/lib/THIRD-PARTY-NOTICES.txt`.
+
+**Game profiles:** under the page list, **Show this page while playing** takes programs such as `SnowRunner.exe`
+(or click **Add the current game** while it runs). The deck jumps to that page when one starts and goes back to the
+page you were on when it closes.
 
 Tap the page name at the top left of the deck to go to the next page. The window can also turn the
 Discord page off, for a deck without Discord.

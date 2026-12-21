@@ -26,10 +26,19 @@ namespace HoboDeck
     {
         public string Name = "Tiles";
         public List<TileDef> Tiles = new List<TileDef>();
+        public string Games = "";   // exe names, comma separated: the deck shows this page while one is played
+
+        public bool Plays(string exe)
+        {
+            if (string.IsNullOrEmpty(exe) || string.IsNullOrWhiteSpace(Games)) return false;
+            foreach (string g in Games.Split(','))
+                if (string.Equals(g.Trim(), exe, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
 
         public TilePage Copy()
         {
-            var p = new TilePage { Name = Name };
+            var p = new TilePage { Name = Name, Games = Games ?? "" };
             foreach (TileDef t in Tiles) p.Tiles.Add(t == null ? new TileDef() : t.Copy());
             return p;
         }
@@ -48,12 +57,12 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook" };
         public static readonly string[] Names = {
             "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website",
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
-            "Toggle (on / off)", "Value from a web address or file"
+            "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)"
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
@@ -108,6 +117,7 @@ namespace HoboDeck
                 case "macro": return "Macro";
                 case "toggle": return "Toggle";
                 case "web": return "Value";
+                case "webhook": return "Webhook";
                 case "media":
                     int i = Array.IndexOf(Media, t.Arg);
                     return i >= 0 ? MediaNames[i] : "Media";
@@ -132,6 +142,7 @@ namespace HoboDeck
                 case "vram": return 4;
                 case "gtemp": case "ctemp": return 1;
                 case "ping": case "fan": case "net": case "web": return 5;
+                case "webhook": return 2;
                 case "clock": case "date": return 0;
                 case "timer": case "countdown": return 2;
                 case "audioout": return 4;
@@ -749,6 +760,24 @@ namespace HoboDeck
                 Commit();
                 ShowPages(pageIndex);
             };
+            Controls.Add(new Label { Text = "Show this page while playing", AutoSize = true, Location = new Point(14, 390) });
+            gamesBox.SetBounds(14, 408, 150, 24);
+            gamesBox.TextChanged += delegate {
+                if (loading) return;
+                pages[pageIndex].Games = gamesBox.Text.Trim();
+                Commit();
+            };
+            Controls.Add(gamesBox);
+            addGame.SetBounds(14, 436, 150, 26);
+            addGame.Click += delegate {
+                string exe = CurrentGame == null ? null : CurrentGame();
+                if (exe == null) { MessageBox.Show(this, "No game is playing. Start the game, then come back and click this.", "HoboDeck"); return; }
+                if (pages[pageIndex].Plays(exe)) return;
+                gamesBox.Text = gamesBox.Text.Trim() == "" ? exe : gamesBox.Text.Trim().TrimEnd(',') + ", " + exe;
+            };
+            Controls.Add(addGame);
+            var tip = new ToolTip();
+            tip.SetToolTip(gamesBox, "Programs such as SnowRunner.exe, separated by commas. The deck shows this page while one is played, then goes back.");
             up.Click += delegate { MovePage(-1); };
             down.Click += delegate { MovePage(1); };
             Controls.AddRange(new Control[] { add, rename, remove, up, down });
@@ -885,6 +914,12 @@ namespace HoboDeck
             ShowPages(0);
         }
 
+        readonly TextBox gamesBox = new TextBox();
+        readonly Button addGame = new Button { Text = "Add the current game" };
+
+        // The program of the game HoboDeck sees now, such as SnowRunner.exe, or null.
+        public Func<string> CurrentGame;
+
         TileDef Current { get { return pages[pageIndex].Tiles[slot]; } }
 
         static TilePage StarterPage()
@@ -908,6 +943,9 @@ namespace HoboDeck
         void SelectPage(int index)
         {
             pageIndex = index;
+            loading = true;
+            gamesBox.Text = pages[index].Games ?? "";
+            loading = false;
             changed(index);
             DrawSquares();
             SelectSquare(slot);
@@ -1071,7 +1109,7 @@ namespace HoboDeck
             showArgLabel |= fan;
             if (fan) ListFans(t.Arg);
             bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net";
-            bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web", outputs = t.Kind == "audioout";
+            bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
             showArgLabel |= countdown || choice || steps || outputs;
             argLabel.Visible = showArgLabel;
             choiceBox.Visible = choice;
@@ -1094,7 +1132,7 @@ namespace HoboDeck
             mediaBox.Visible = media;
             argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
                          : t.Kind == "clock" ? "Format" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
-                         : t.Kind == "toggle" ? "Steps (on, then a line of ---, then off)" : t.Kind == "web" ? "Address or file, then JSON paths"
+                         : t.Kind == "toggle" ? "Steps (on, then a line of ---, then off)" : t.Kind == "web" ? "Address or file, then JSON paths" : t.Kind == "webhook" ? "Request"
                          : outputs ? "Outputs to switch between" : "Action";
             argBox.Text = keys || open || ping || countdown ? t.Arg : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
@@ -1126,6 +1164,9 @@ namespace HoboDeck
                 case "audioout": hint.Text = "Each tap moves Windows' default output to the next ticked device. The tile shows the one in use."; break;
                 case "macro": hint.Text = Macro.Help; break;
                 case "toggle": hint.Text = "Lit while on. Uses macro steps (keys, wait, type, open, media, mute, mic). Without ---, the same steps run both ways."; break;
+                case "webhook":
+                    hint.Text = "Line 1: POST https://... (or GET, PUT...). Then any headers, such as Authorization: Bearer ..., a blank line, and the body. Saved as typed in hobodeck.json.";
+                    break;
                 case "web":
                     hint.Text = "Line 1: https://... or a file path. Line 2: JSON path of the value, such as current.temperature_2m. Line 3: one for the line under it. Blank paths show the text's first line.";
                     break;

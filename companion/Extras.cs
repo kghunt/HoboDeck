@@ -23,7 +23,7 @@ namespace HoboDeck
 
     class Extras
     {
-        public static readonly string[] Kinds = { "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web" };
+        public static readonly string[] Kinds = { "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook" };
 
         // Stopwatches, countdowns and toggles, by tile id. They start afresh when HoboDeck restarts.
         class Timing { public DateTime Started; public TimeSpan Before; public bool Running, Done, Beeped; }
@@ -33,7 +33,7 @@ namespace HoboDeck
         readonly Fetcher fetcher = new Fetcher();
 
         public static bool IsExtra(string kind) { return Array.IndexOf(Kinds, kind) >= 0; }
-        public static bool Tappable(string kind) { return kind == "timer" || kind == "countdown" || kind == "audioout" || kind == "macro" || kind == "toggle"; }
+        public static bool Tappable(string kind) { return kind == "timer" || kind == "countdown" || kind == "audioout" || kind == "macro" || kind == "toggle" || kind == "webhook"; }
 
         Timing Get(string id)
         {
@@ -70,6 +70,7 @@ namespace HoboDeck
                     return null;
                 case "audioout": return AudioOutputs.Next(d.Arg);
                 case "macro": Macro.Run(d.Arg); return null;
+                case "webhook": return Webhook.Send(d.Arg);
                 case "toggle":
                     bool on;
                     lock (toggles) { toggles.TryGetValue(id, out on); on = !on; toggles[id] = on; }
@@ -138,6 +139,9 @@ namespace HoboDeck
                 case "audioout":
                     string name = AudioOutputs.CurrentName();
                     v.Detail = name ?? "No output";
+                    break;
+                case "webhook":
+                    v.Detail = Webhook.Describe(d.Arg);
                     break;
                 case "toggle":
                     bool on;
@@ -375,6 +379,96 @@ namespace HoboDeck
             }
             if (o is IDictionary<string, object> || (o is IList && !(o is string))) return "...";
             return Convert.ToString(o, CultureInfo.InvariantCulture);
+        }
+    }
+
+    // A web request written like an HTTP message: "POST https://...", then headers, a blank line and the body.
+    static class Webhook
+    {
+        class Request { public string Method = "POST", Url, Body = ""; public List<KeyValuePair<string, string>> Headers = new List<KeyValuePair<string, string>>(); }
+
+        static Request Parse(string arg)
+        {
+            string[] lines = (arg ?? "").Replace("\r", "").Split('\n');
+            var r = new Request();
+            int i = 0;
+            while (i < lines.Length && lines[i].Trim() == "") i++;
+            if (i == lines.Length) return null;
+            string first = lines[i++].Trim();
+            int sp = first.IndexOf(' ');
+            if (sp > 0 && !first.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                r.Method = first.Substring(0, sp).ToUpperInvariant();
+                first = first.Substring(sp + 1).Trim();
+            }
+            r.Url = first;
+            for (; i < lines.Length && lines[i].Trim() != ""; i++)
+            {
+                int colon = lines[i].IndexOf(':');
+                if (colon > 0) r.Headers.Add(new KeyValuePair<string, string>(lines[i].Substring(0, colon).Trim(), lines[i].Substring(colon + 1).Trim()));
+            }
+            if (i < lines.Length) r.Body = string.Join("\n", lines, i + 1, lines.Length - i - 1).Trim();
+            Uri uri;
+            if (!Uri.TryCreate(r.Url, UriKind.Absolute, out uri) || (uri.Scheme != "http" && uri.Scheme != "https")) return null;
+            return r;
+        }
+
+        // What the tile shows under its label: the method and the site, such as "POST homeassistant.local".
+        public static string Describe(string arg)
+        {
+            Request r = Parse(arg);
+            return r == null ? "No address" : r.Method + " " + new Uri(r.Url).Host;
+        }
+
+        // Sends it; returns "Sent", or why not, for the tile to show for a moment.
+        public static string Send(string arg)
+        {
+            Request r = Parse(arg);
+            if (r == null) return "No address";
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
+            try
+            {
+                var request = (HttpWebRequest)WebRequest.Create(r.Url);
+                request.Method = r.Method;
+                request.ServicePoint.Expect100Continue = false;   // send the body straight away
+                request.Timeout = request.ReadWriteTimeout = 8000;
+                request.UserAgent = "HoboDeck";
+                string type = null;
+                foreach (KeyValuePair<string, string> h in r.Headers)
+                {
+                    // HttpWebRequest wants these through its own properties.
+                    switch (h.Key.ToLowerInvariant())
+                    {
+                        case "content-type": type = h.Value; break;
+                        case "accept": request.Accept = h.Value; break;
+                        case "user-agent": request.UserAgent = h.Value; break;
+                        default: request.Headers[h.Key] = h.Value; break;
+                    }
+                }
+                if (r.Body != "" && r.Method != "GET")
+                {
+                    if (type == null) type = r.Body.StartsWith("{") || r.Body.StartsWith("[") ? "application/json" : "text/plain; charset=utf-8";
+                    request.ContentType = type;
+                    byte[] body = Encoding.UTF8.GetBytes(r.Body);
+                    request.ContentLength = body.Length;
+                    using (Stream s = request.GetRequestStream()) s.Write(body, 0, body.Length);
+                }
+                else if (r.Method == "POST" || r.Method == "PUT") request.ContentLength = 0;
+                using (var response = (HttpWebResponse)request.GetResponse())
+                {
+                    Log.Write("webhook " + r.Method + " " + new Uri(r.Url).Host + ": " + (int)response.StatusCode);
+                    return "Sent";
+                }
+            }
+            catch (WebException e)
+            {
+                var response = e.Response as HttpWebResponse;
+                string why = response != null ? "Error " + (int)response.StatusCode : e.Status == WebExceptionStatus.Timeout ? "Timeout" : "Offline";
+                Log.Write("webhook " + r.Method + " " + new Uri(r.Url).Host + ": " + why);
+                return why;
+            }
+            catch (ArgumentException) { return "Bad header"; }
+            catch (ProtocolViolationException) { return "Bad request"; }
         }
     }
 
