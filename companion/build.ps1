@@ -12,11 +12,14 @@ $image = New-Object byte[] $used
 [Array]::Copy($merged, $image, $used)
 [IO.File]::WriteAllBytes("$build\firmware.bin", $image)
 
+# LibreHardwareMonitor and the DLLs it needs, packed inside the exe (see lib\THIRD-PARTY-NOTICES.txt).
+$libs = Get-ChildItem "$PSScriptRoot\lib" -Filter *.dll | ForEach-Object { "/resource:$($_.FullName),lib.$($_.Name)" }
+
 & 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /nologo /target:winexe /optimize+ /platform:x64 "/out:$OutDir\HoboDeck.exe" `
     /r:System.Management.dll /r:System.Security.dll /r:System.Web.Extensions.dll `
-    /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$PSScriptRoot\lib\LibreHardwareMonitorLib.dll" $libs `
     "/resource:$build\firmware.bin,firmware.bin" `
-    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs"
+    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 "Built $OutDir\HoboDeck.exe"
 
@@ -26,7 +29,7 @@ if ($Zip) {
     # A virus scan can hold a brand-new exe open for a moment, so try more than once.
     foreach ($try in 1..10) {
         try {
-            Compress-Archive -Force -Path "$OutDir\HoboDeck.exe", "$root\README.md", "$root\LICENSE.txt" -DestinationPath "$root\release\HoboDeck.zip" -ErrorAction Stop
+            Compress-Archive -Force -Path "$OutDir\HoboDeck.exe", "$root\README.md", "$root\LICENSE.txt", "$PSScriptRoot\lib\THIRD-PARTY-NOTICES.txt" -DestinationPath "$root\release\HoboDeck.zip" -ErrorAction Stop
             break
         } catch { if ($try -eq 10) { throw }; Start-Sleep 1 }
     }

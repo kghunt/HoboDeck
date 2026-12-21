@@ -46,16 +46,16 @@ namespace HoboDeck
 
     static class TileKinds
     {
-        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
+        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
         public static readonly string[] Names = {
-            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "Screenshot (save a screen)", "Snip (choose an area)",
+            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website"
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
         public static readonly string[] ColourNames = { "Blue", "Orange", "Green", "Red", "Purple", "Teal" };
 
-        public static bool IsStat(string kind) { return kind == "cpu" || kind == "ram" || kind == "gpu" || kind == "vram" || kind == "gtemp"; }
+        public static bool IsStat(string kind) { return kind == "cpu" || kind == "ram" || kind == "gpu" || kind == "vram" || kind == "gtemp" || kind == "ctemp"; }
 
         public static string DefaultLabel(TileDef t)
         {
@@ -66,6 +66,7 @@ namespace HoboDeck
                 case "gpu": return "GPU";
                 case "vram": return "GPU RAM";
                 case "gtemp": return "GPU temp";
+                case "ctemp": return "CPU temp";
                 case "screenshot": return "Screenshot";
                 case "snip": return "Snip";
                 case "keys": return string.IsNullOrEmpty(t.Arg) ? "Shortcut" : t.Arg;
@@ -91,7 +92,7 @@ namespace HoboDeck
                 case "ram": return 5;
                 case "gpu": return 3;
                 case "vram": return 4;
-                case "gtemp": return 1;
+                case "gtemp": case "ctemp": return 1;
                 case "mic": case "mute": return 3;
                 case "screenshot": case "snip": return 2;
                 case "media": return 4;
@@ -108,6 +109,10 @@ namespace HoboDeck
         public volatile bool Ready;
         public double Cpu, Ram, RamUsedGb, RamTotalGb, Gpu, Vram, VramUsedGb, VramTotalGb;
         public double GpuTemp = -1;   // Celsius, -1 when the driver gives none
+        public double CpuTempC = -1;
+        public string CpuTempWhy;
+        public volatile bool WantCpuTemp;   // only opened while such a tile is on show
+        CpuTemp cpuTemp;
         string tempLuid;
         uint tempAdapter;
 
@@ -119,6 +124,15 @@ namespace HoboDeck
         {
             try { SampleCpuRam(); } catch (Exception e) { Log.Write("stats cpu/ram: " + e.Message); }
             try { SampleGpu(); } catch (Exception e) { Log.Write("stats gpu: " + e.Message); }
+            if (WantCpuTemp)
+                try
+                {
+                    if (cpuTemp == null) cpuTemp = new CpuTemp();
+                    string why;
+                    CpuTempC = cpuTemp.Read(out why);
+                    CpuTempWhy = why;
+                }
+                catch (Exception e) { CpuTempC = -1; CpuTempWhy = "No reading"; Log.Write("cpu temp: " + e.Message); }
             Ready = true;
         }
 
@@ -848,6 +862,10 @@ namespace HoboDeck
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
                 case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com"; break;
                 case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
+                case "ctemp":
+                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the PawnIO driver installed, and HoboDeck started as administrator (tray menu)."
+                              : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the tray menu." : "Read from the processor itself, as HWiNFO does.";
+                    break;
                 case "": hint.Text = "Nothing is shown in this square."; break;
                 default: hint.Text = "Updated every second while the page is on the deck."; break;
             }

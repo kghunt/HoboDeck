@@ -319,9 +319,13 @@ namespace HoboDeck
         [STAThread]
         static void Main(string[] args)
         {
+            Bundled.Hook();
             bool first;
-            using (new Mutex(true, "HoboDeck", out first))
+            using (var only = new Mutex(true, "HoboDeck", out first))
             {
+                // Started as administrator: the copy that asked for it is closing, so wait for it.
+                if (!first && Array.IndexOf(args, "--elevated") >= 0)
+                    try { first = only.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }
                 if (!first) return;
                 System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
                 Application.EnableVisualStyles();
@@ -368,12 +372,19 @@ namespace HoboDeck
             menu.Items.Add(ScreenMenu());
             menu.Items.Add("Install firmware on deck...", null, delegate { ShowFlash(false); });
             var startup = new ToolStripMenuItem("Start with Windows");
-            startup.Click += delegate { SetStartup(!File.Exists(StartupLink)); };
+            startup.Click += delegate {
+                if (adminStart) { if (AdminStart.Set(false, false)) adminStart = false; }
+                else SetStartup(!File.Exists(StartupLink));
+            };
             menu.Items.Add(startup);
+            var admin = new ToolStripMenuItem("Start as administrator (for CPU temp)");
+            admin.Click += delegate { ToggleAdmin(); };
+            menu.Items.Add(admin);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, delegate { icon.Visible = false; ExitThread(); });
             menu.Opening += delegate {
-                startup.Checked = File.Exists(StartupLink);
+                startup.Checked = adminStart || File.Exists(StartupLink);
+                admin.Checked = adminStart;
                 GameState g = games.Current;
                 deckItem.Text = "Deck: " + (deck.Port ?? "not found");
                 discordItem.Text = "Discord: " + (!DiscordOn ? "page turned off" : discord.ChannelName ?? discord.Status);
@@ -391,6 +402,8 @@ namespace HoboDeck
 
             new Thread(PollGame) { IsBackground = true, Name = "game" }.Start();
             new Thread(PollTiles) { IsBackground = true, Name = "tiles" }.Start();
+            ThreadPool.QueueUserWorkItem(delegate { adminStart = AdminStart.Enabled; });
+            Log.Write(CpuTemp.IsAdmin ? "running as administrator" : "running without admin rights");
             deck.Start();
             if (demo == null && config.DiscordEnabled)
             {
@@ -406,6 +419,28 @@ namespace HoboDeck
             if (discordStarted || demo != null) return;
             discordStarted = true;
             discord.Start();
+        }
+
+        volatile bool adminStart;
+
+        void ToggleAdmin()
+        {
+            if (adminStart)
+            {
+                // Back to the Startup shortcut. This copy keeps its rights until it next starts.
+                if (!AdminStart.Set(false, false)) return;
+                adminStart = false;
+                SetStartup(true);
+                return;
+            }
+            if (MessageBox.Show("HoboDeck will start as administrator from now on, so it can read the CPU temperature. " +
+                                "Windows will ask for permission once, then HoboDeck restarts.\n\n" +
+                                (CpuTemp.DriverInstalled ? "" : "The CPU temperature also needs the PawnIO driver, which is not installed yet.\n\n") +
+                                "Continue?", "HoboDeck", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+            if (!AdminStart.Set(true, !CpuTemp.IsAdmin)) return;
+            adminStart = true;
+            if (File.Exists(StartupLink)) SetStartup(false);
+            if (!CpuTemp.IsAdmin) { icon.Visible = false; ExitThread(); }   // the task starts the new copy
         }
 
         TilesForm tilesForm;
@@ -447,6 +482,7 @@ namespace HoboDeck
                     int index;
                     TilePage page = ActivePage(out index);
                     if (page == null || deck.Port == null) continue;
+                    stats.WantCpuTemp = page.Tiles.Exists(t => t.Kind == "ctemp");
                     if (page.Tiles.Exists(t => TileKinds.IsStat(t.Kind))) stats.Sample();
                     deck.Refresh();
                 }
@@ -490,6 +526,11 @@ namespace HoboDeck
                     value = ready ? Math.Round(stats.Ram) + "%" : "--";
                     bar = ready ? (int)Math.Round(stats.Ram) : 0;
                     if (ready) detail = Gb(stats.RamUsedGb) + " / " + Math.Round(stats.RamTotalGb) + " GB";
+                    break;
+                case "ctemp":
+                    value = ready && stats.CpuTempC >= 0 ? Math.Round(stats.CpuTempC) + " C" : "--";
+                    bar = ready && stats.CpuTempC >= 0 ? (int)Math.Min(100, Math.Round(stats.CpuTempC)) : 0;
+                    if (stats.CpuTempC < 0) detail = stats.CpuTempWhy ?? "";
                     break;
                 case "gtemp":
                     value = ready && stats.GpuTemp >= 0 ? Math.Round(stats.GpuTemp) + " C" : "--";

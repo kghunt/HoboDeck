@@ -1,0 +1,150 @@
+// CPU temperature through LibreHardwareMonitor, whose DLLs are packed inside HoboDeck.exe (see lib\).
+// It reads the processor through the PawnIO driver, which needs installing once and needs HoboDeck run as administrator.
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Security.Principal;
+using LibreHardwareMonitor.Hardware;
+using Microsoft.Win32;
+
+namespace HoboDeck
+{
+    static class Bundled
+    {
+        // Loads the packed DLLs when .NET asks for them. Call before anything uses CpuTemp.
+        public static void Hook()
+        {
+            AppDomain.CurrentDomain.AssemblyResolve += (sender, e) => {
+                string name = "lib." + new AssemblyName(e.Name).Name + ".dll";
+                using (Stream s = typeof(Bundled).Assembly.GetManifestResourceStream(name))
+                {
+                    if (s == null) return null;
+                    var bytes = new byte[s.Length];
+                    s.Read(bytes, 0, bytes.Length);
+                    return Assembly.Load(bytes);
+                }
+            };
+        }
+    }
+
+    class CpuTemp
+    {
+        public static bool IsAdmin
+        {
+            get { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); }
+        }
+
+        public static bool DriverInstalled
+        {
+            get
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO")) return k != null;
+            }
+        }
+
+        Computer computer;
+        IHardware cpu;
+        DateTime retryAt = DateTime.MinValue;
+
+        // Celsius, or -1 with the reason in why.
+        public double Read(out string why)
+        {
+            why = null;
+            if (!DriverInstalled) { why = "No driver"; return -1; }
+            if (!IsAdmin) { why = "Needs admin"; return -1; }
+            if (cpu == null)
+            {
+                if (DateTime.UtcNow < retryAt) { why = "No reading"; return -1; }
+                retryAt = DateTime.UtcNow.AddSeconds(30);
+                try
+                {
+                    computer = new Computer { IsCpuEnabled = true };
+                    computer.Open();
+                    foreach (IHardware h in computer.Hardware) if (h.HardwareType == HardwareType.Cpu) { cpu = h; break; }
+                    Log.Write("cpu sensors: " + (cpu == null ? "no processor found" : cpu.Name));
+                }
+                catch (Exception e) { Log.Write("cpu sensors: " + e.Message); }
+                if (cpu == null) { why = "No reading"; return -1; }
+            }
+            cpu.Update();
+            // AMD calls it Tctl/Tdie, Intel calls it Package; otherwise the hottest core.
+            double best = -1;
+            foreach (ISensor s in cpu.Sensors)
+            {
+                if (s.SensorType != SensorType.Temperature || !s.Value.HasValue || s.Value.Value <= 0) continue;
+                if (s.Name.Contains("Tctl") || s.Name.Contains("Package")) return s.Value.Value;
+                if (s.Name.StartsWith("Core")) best = Math.Max(best, s.Value.Value);
+            }
+            if (best < 0) why = "No reading";
+            return best;
+        }
+    }
+
+    // Starting HoboDeck as administrator, through a scheduled task, since a Startup shortcut cannot.
+    static class AdminStart
+    {
+        const string Task = "HoboDeck";
+
+        public static bool Enabled
+        {
+            get
+            {
+                try
+                {
+                    var p = Process.Start(new ProcessStartInfo("schtasks.exe", "/Query /TN " + Task) {
+                        UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+                    });
+                    p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(5000);
+                    return p.ExitCode == 0;
+                }
+                catch { return false; }
+            }
+        }
+
+        // Asks Windows for admin permission once, then sets up (or removes) the task. Returns false if declined.
+        public static bool Set(bool on, bool startNow)
+        {
+            string cmd;
+            if (on)
+            {
+                string xml = Path.Combine(Path.GetTempPath(), "hobodeck-task.xml");
+                File.WriteAllText(xml, TaskXml(), System.Text.Encoding.Unicode);
+                cmd = "/c schtasks /Create /TN " + Task + " /XML \"" + xml + "\" /F" + (startNow ? " && schtasks /Run /TN " + Task : "");
+            }
+            else cmd = "/c schtasks /Delete /TN " + Task + " /F";
+            try
+            {
+                var p = Process.Start(new ProcessStartInfo("cmd.exe", cmd) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
+                p.WaitForExit(15000);
+                Log.Write("admin start " + (on ? "on" : "off") + ", exit " + p.ExitCode);
+                return p.ExitCode == 0;
+            }
+            catch (System.ComponentModel.Win32Exception) { return false; }   // the permission prompt was declined
+        }
+
+        // At sign-in, with full rights, never stopped for running long or on battery.
+        static string TaskXml()
+        {
+            string user = WindowsIdentity.GetCurrent().Name;
+            string exe = System.Windows.Forms.Application.ExecutablePath;
+            Func<string, string> x = System.Security.SecurityElement.Escape;
+            return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" +
+"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n" +
+"  <RegistrationInfo><Description>Starts HoboDeck as administrator, so it can read the CPU temperature.</Description></RegistrationInfo>\n" +
+"  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + x(user) + "</UserId></LogonTrigger></Triggers>\n" +
+"  <Principals><Principal id=\"Author\"><UserId>" + x(user) + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\n" +
+"  <Settings>\n" +
+"    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n" +
+"    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n" +
+"    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n" +
+"    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n" +
+"    <Priority>6</Priority>\n" +
+"  </Settings>\n" +
+"  <Actions Context=\"Author\"><Exec><Command>" + x(exe) + "</Command><Arguments>--elevated</Arguments>" +
+"<WorkingDirectory>" + x(Path.GetDirectoryName(exe)) + "</WorkingDirectory></Exec></Actions>\n" +
+"</Task>\n";
+        }
+    }
+}
