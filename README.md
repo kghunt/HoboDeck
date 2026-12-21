@@ -36,7 +36,7 @@ Discord itself undoes them while the tray app is not running.
 
 Choose **Tiles...** in the tray menu to set up pages of six tiles. Each square can be:
 
-- **A reading:** CPU, RAM, GPU or GPU memory use, as Task Manager shows them, updated every second.
+- **A reading:** CPU, RAM, GPU or GPU memory use, or GPU temperature, as Task Manager shows them, updated every second.
 - **Screenshot:** saves the screen your game is on (or one chosen screen, or all of them) to `Pictures\Screenshots`. **Snip** opens the Windows snipping bar instead.
 - **Keyboard shortcut:** sent to whichever window is in front, so it works in games.
 - **Media control:** play/pause, next, previous, stop, or volume up and down.

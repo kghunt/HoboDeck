@@ -491,6 +491,11 @@ namespace HoboDeck
                     bar = ready ? (int)Math.Round(stats.Ram) : 0;
                     if (ready) detail = Gb(stats.RamUsedGb) + " / " + Math.Round(stats.RamTotalGb) + " GB";
                     break;
+                case "gtemp":
+                    value = ready && stats.GpuTemp >= 0 ? Math.Round(stats.GpuTemp) + " C" : "--";
+                    bar = ready && stats.GpuTemp >= 0 ? (int)Math.Min(100, Math.Round(stats.GpuTemp)) : 0;
+                    if (!ready || stats.GpuTemp < 0) detail = ready ? "No reading" : "";
+                    break;
                 case "vram":
                     value = ready && stats.VramTotalGb > 0 ? Math.Round(stats.Vram) + "%" : "--";
                     bar = ready ? (int)Math.Round(stats.Vram) : 0;

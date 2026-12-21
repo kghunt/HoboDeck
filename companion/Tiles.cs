@@ -46,16 +46,16 @@ namespace HoboDeck
 
     static class TileKinds
     {
-        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
+        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
         public static readonly string[] Names = {
-            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "Screenshot (save a screen)", "Snip (choose an area)",
+            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website"
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
         public static readonly string[] ColourNames = { "Blue", "Orange", "Green", "Red", "Purple", "Teal" };
 
-        public static bool IsStat(string kind) { return kind == "cpu" || kind == "ram" || kind == "gpu" || kind == "vram"; }
+        public static bool IsStat(string kind) { return kind == "cpu" || kind == "ram" || kind == "gpu" || kind == "vram" || kind == "gtemp"; }
 
         public static string DefaultLabel(TileDef t)
         {
@@ -65,6 +65,7 @@ namespace HoboDeck
                 case "ram": return "RAM";
                 case "gpu": return "GPU";
                 case "vram": return "GPU RAM";
+                case "gtemp": return "GPU temp";
                 case "screenshot": return "Screenshot";
                 case "snip": return "Snip";
                 case "keys": return string.IsNullOrEmpty(t.Arg) ? "Shortcut" : t.Arg;
@@ -90,6 +91,7 @@ namespace HoboDeck
                 case "ram": return 5;
                 case "gpu": return 3;
                 case "vram": return 4;
+                case "gtemp": return 1;
                 case "mic": case "mute": return 3;
                 case "screenshot": case "snip": return 2;
                 case "media": return 4;
@@ -105,6 +107,9 @@ namespace HoboDeck
     {
         public volatile bool Ready;
         public double Cpu, Ram, RamUsedGb, RamTotalGb, Gpu, Vram, VramUsedGb, VramTotalGb;
+        public double GpuTemp = -1;   // Celsius, -1 when the driver gives none
+        string tempLuid;
+        uint tempAdapter;
 
         PerformanceCounter cpu;
         Dictionary<string, CounterSample> lastGpu = new Dictionary<string, CounterSample>();
@@ -146,6 +151,7 @@ namespace HoboDeck
                 foreach (InstanceData d in memory["Dedicated Usage"].Values)
                     if (d.RawValue > used) { used = d.RawValue; luid = LuidOf(d.InstanceName); }
             if (luid == null) return;
+            try { GpuTemp = ReadTemperature(luid); } catch (Exception e) { GpuTemp = -1; Log.Write("gpu temp: " + e.Message); }
             if (vramTotal < 0) vramTotal = LargestAdapterMemory();
             VramUsedGb = used / 1073741824.0;
             VramTotalGb = vramTotal > 0 ? vramTotal / 1073741824.0 : 0;
@@ -174,6 +180,50 @@ namespace HoboDeck
             foreach (double v in byType.Values) busiest = Math.Max(busiest, v);
             Gpu = Math.Min(100, busiest);
         }
+
+        // The driver's own reading, the one Task Manager shows. The adapter is opened once and kept.
+        double ReadTemperature(string luid)
+        {
+            if (luid != tempLuid)
+            {
+                if (tempAdapter != 0) { var c = new CLOSEADAPTER { Adapter = tempAdapter }; D3DKMTCloseAdapter(ref c); tempAdapter = 0; }
+                tempLuid = luid;
+                // luid_0xHIGH_0xLOW
+                string[] parts = luid.Split('_');
+                var open = new OPENADAPTER {
+                    LuidHigh = Convert.ToInt32(parts[1], 16), LuidLow = Convert.ToUInt32(parts[2], 16)
+                };
+                if (D3DKMTOpenAdapterFromLuid(ref open) == 0) tempAdapter = open.Adapter;
+            }
+            if (tempAdapter == 0) return -1;
+            var perf = new PERFDATA();
+            int size = Marshal.SizeOf(typeof(PERFDATA));
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(perf, buffer, false);
+                var q = new QUERYADAPTERINFO { Adapter = tempAdapter, Type = 62, Data = buffer, Size = (uint)size };
+                if (D3DKMTQueryAdapterInfo(ref q) != 0) return -1;
+                perf = (PERFDATA)Marshal.PtrToStructure(buffer, typeof(PERFDATA));
+                return perf.Temperature == 0 ? -1 : perf.Temperature / 10.0;   // tenths of a degree
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+
+        [StructLayout(LayoutKind.Sequential)] struct OPENADAPTER { public uint LuidLow; public int LuidHigh; public uint Adapter; }
+        [StructLayout(LayoutKind.Sequential)] struct CLOSEADAPTER { public uint Adapter; }
+        [StructLayout(LayoutKind.Sequential)] struct QUERYADAPTERINFO { public uint Adapter; public int Type; public IntPtr Data; public uint Size; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct PERFDATA
+        {
+            public uint PhysicalAdapterIndex;
+            public ulong MemoryFrequency, MaxMemoryFrequency, MaxMemoryFrequencyOC, MemoryBandwidth, PcieBandwidth;
+            public uint FanRpm, Power, Temperature;
+            public byte PowerStateOverride;
+        }
+        [DllImport("gdi32.dll")] static extern int D3DKMTOpenAdapterFromLuid(ref OPENADAPTER a);
+        [DllImport("gdi32.dll")] static extern int D3DKMTCloseAdapter(ref CLOSEADAPTER a);
+        [DllImport("gdi32.dll")] static extern int D3DKMTQueryAdapterInfo(ref QUERYADAPTERINFO q);
 
         static string LuidOf(string instance)
         {
@@ -796,7 +846,7 @@ namespace HoboDeck
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
                 case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com"; break;
-                case "gpu": case "vram": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
+                case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
                 case "": hint.Text = "Nothing is shown in this square."; break;
                 default: hint.Text = "Updated every second while the page is on the deck."; break;
             }
