@@ -864,8 +864,9 @@ namespace HoboDeck
             Controls.Add(labelBox);
             argLabel.Location = new Point(x, 152);
             Controls.Add(argLabel);
-            examples.SetBounds(x + 136, 152, 80, 16);
-            examples.TextAlign = ContentAlignment.TopRight;
+            // Sits at the right of the caption row, in front of it, so a long caption never covers it.
+            examples.AutoSize = true;
+            examples.Location = new Point(x + 216 - examples.PreferredWidth, 152);
             examples.LinkClicked += delegate { ShowExamples(); };
             Controls.Add(examples);
             argBox.SetBounds(x, 172, 216, 24);
@@ -970,6 +971,9 @@ namespace HoboDeck
 
             Commit();
             ShowPages(0);
+            // Captions behind everything, the link in front of its caption: the box below then keeps its top border.
+            examples.SendToBack();
+            argLabel.SendToBack();
             Theme.Apply(this, "Tiles", "Choose what each square on the deck shows and does");
         }
 
@@ -1234,9 +1238,9 @@ namespace HoboDeck
             browse.Visible = open;
             getDriver.Visible = (t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled;
             mediaBox.Visible = media;
-            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
+            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
                          : t.Kind == "clock" ? "Format" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
-                         : t.Kind == "toggle" ? "Steps (on, then a line of ---, then off)" : t.Kind == "web" ? "Address or file, then JSON paths" : t.Kind == "webhook" ? "Request"
+                         : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
                          : outputs ? "Outputs to switch between" : "Action";
             argBox.Text = keys || open || ping || countdown ? t.Arg : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
