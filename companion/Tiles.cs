@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -46,9 +47,9 @@ namespace HoboDeck
 
     static class TileKinds
     {
-        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
+        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
         public static readonly string[] Names = {
-            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Screenshot (save a screen)", "Snip (choose an area)",
+            "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website"
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
@@ -67,6 +68,7 @@ namespace HoboDeck
                 case "vram": return "GPU RAM";
                 case "gtemp": return "GPU temp";
                 case "ctemp": return "CPU temp";
+                case "ping": return string.IsNullOrWhiteSpace(t.Arg) ? "Ping" : t.Arg.Trim();
                 case "screenshot": return "Screenshot";
                 case "snip": return "Snip";
                 case "keys": return string.IsNullOrEmpty(t.Arg) ? "Shortcut" : t.Arg;
@@ -93,6 +95,7 @@ namespace HoboDeck
                 case "gpu": return 3;
                 case "vram": return 4;
                 case "gtemp": case "ctemp": return 1;
+                case "ping": return 5;
                 case "mic": case "mute": return 3;
                 case "screenshot": case "snip": return 2;
                 case "media": return 4;
@@ -280,6 +283,55 @@ namespace HoboDeck
             public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile, TotalVirtual, AvailVirtual, AvailExtendedVirtual;
         }
         [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
+    }
+
+    // Pings each address on a ping tile in the background, every 2 seconds while it is asked for.
+    class Pinger
+    {
+        class Result { public long Ms = -1; public string Error; public DateTime Started; public bool Busy; public bool Done; }
+        readonly Dictionary<string, Result> results = new Dictionary<string, Result>(StringComparer.OrdinalIgnoreCase);
+
+        // The latest round trip in ms, or -1 with the reason ("Timeout", "Not found"...), or -1 and null before the first reply.
+        public long Latest(string host, out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(host)) { error = "No address"; return -1; }
+            host = host.Trim();
+            Result r;
+            lock (results)
+            {
+                if (!results.TryGetValue(host, out r)) results[host] = r = new Result();
+                if (!r.Busy && DateTime.UtcNow - r.Started >= TimeSpan.FromSeconds(2))
+                {
+                    r.Busy = true;
+                    r.Started = DateTime.UtcNow;
+                    ThreadPool.QueueUserWorkItem(delegate { Send(host, r); });
+                }
+                error = r.Error;
+                return r.Done ? r.Ms : -1;
+            }
+        }
+
+        void Send(string host, Result r)
+        {
+            long ms = -1;
+            string error = null;
+            try
+            {
+                using (var p = new System.Net.NetworkInformation.Ping())
+                {
+                    var reply = p.Send(host, 1500);
+                    if (reply.Status == System.Net.NetworkInformation.IPStatus.Success) ms = reply.RoundtripTime;
+                    else error = reply.Status == System.Net.NetworkInformation.IPStatus.TimedOut ? "Timeout" : "No reply";
+                }
+            }
+            catch (System.Net.NetworkInformation.PingException e)
+            {
+                error = e.InnerException is System.Net.Sockets.SocketException ? "Not found" : "Failed";
+            }
+            catch (Exception) { error = "Failed"; }
+            lock (results) { r.Ms = ms; r.Error = error; r.Done = true; r.Busy = false; }
+        }
     }
 
     // Runs what a tile does when tapped.
@@ -685,7 +737,7 @@ namespace HoboDeck
             argLabel.Location = new Point(x, 152);
             Controls.Add(argLabel);
             argBox.SetBounds(x, 172, 216, 24);
-            argBox.TextChanged += delegate { if (!loading && Current.Kind == "open") { Current.Arg = argBox.Text; Commit(); } };
+            argBox.TextChanged += delegate { if (!loading && (Current.Kind == "open" || Current.Kind == "ping")) { Current.Arg = argBox.Text.Trim(); Commit(); } };
             argBox.KeyDown += RecordShortcut;
             Controls.Add(argBox);
             foreach (string n in TileKinds.MediaNames) mediaBox.Items.Add(n);
@@ -846,18 +898,18 @@ namespace HoboDeck
         void ShowArg()
         {
             TileDef t = Current;
-            bool keys = t.Kind == "keys", open = t.Kind == "open", media = t.Kind == "media", shot = t.Kind == "screenshot";
-            argLabel.Visible = keys || open || media || shot;
+            bool keys = t.Kind == "keys", open = t.Kind == "open", ping = t.Kind == "ping", media = t.Kind == "media", shot = t.Kind == "screenshot";
+            argLabel.Visible = keys || open || ping || media || shot;
             screenBox.Visible = shot;
             if (shot) ListScreens(t.Arg);
-            argBox.Visible = keys || open;
+            argBox.Visible = keys || open || ping;
             argBox.ReadOnly = keys;
             argBox.BackColor = SystemColors.Window;
             browse.Visible = open;
             getDriver.Visible = t.Kind == "ctemp" && !CpuTemp.DriverInstalled;
             mediaBox.Visible = media;
-            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : shot ? "Which screen" : "Action";
-            argBox.Text = keys || open ? t.Arg : "";
+            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : ping ? "Address to ping" : shot ? "Which screen" : "Action";
+            argBox.Text = keys || open || ping ? t.Arg : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
             labelBox.Enabled = colourBox.Enabled = t.Kind != "";
             switch (t.Kind)
@@ -868,6 +920,7 @@ namespace HoboDeck
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
                 case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com"; break;
+                case "ping": hint.Text = "A name or IP address, such as 1.1.1.1, your router or a game server. Pinged every 2 seconds while the page is on the deck."; break;
                 case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
                 case "ctemp":
                     hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then start HoboDeck as administrator from the tray menu."

@@ -344,6 +344,7 @@ namespace HoboDeck
         readonly List<Participant> demo;
         bool demoWhisper;
         readonly Stats stats = new Stats();
+        readonly Pinger pinger = new Pinger();
         volatile int activeTab;            // 0 is the Discord page when that is shown
         bool discordStarted;
         readonly Dictionary<string, KeyValuePair<string, DateTime>> notes = new Dictionary<string, KeyValuePair<string, DateTime>>();
@@ -506,7 +507,7 @@ namespace HoboDeck
             int p = int.Parse(m.Groups[1].Value), s = int.Parse(m.Groups[2].Value);
             if (p >= pages.Count) return;
             TileDef t = pages[p].Tiles[s];
-            if (t.Kind == "" || TileKinds.IsStat(t.Kind)) return;
+            if (t.Kind == "" || t.Kind == "ping" || TileKinds.IsStat(t.Kind)) return;
             Log.Write("tile " + t.Kind);
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
@@ -557,6 +558,13 @@ namespace HoboDeck
                     break;
                 case "keys":
                     if (!string.IsNullOrWhiteSpace(t.Label)) detail = t.Arg;
+                    break;
+                case "ping":
+                    string why;
+                    long ms = pinger.Latest(t.Arg, out why);
+                    value = ms >= 0 ? ms + " ms" : why == null ? "..." : "--";
+                    detail = ms >= 0 ? (string.IsNullOrWhiteSpace(t.Label) ? "" : t.Arg.Trim()) : why ?? "";
+                    lit = ms < 0 && why != null;   // stands out when the address stops answering
                     break;
             }
             KeyValuePair<string, DateTime> note;

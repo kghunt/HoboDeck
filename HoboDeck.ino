@@ -19,7 +19,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 7;
+static const int FIRMWARE_VERSION = 8;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -33,7 +33,7 @@ static const uint32_t HOLD_MS = 600, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, SL
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 static const uint16_t C_BG = RGB(18, 19, 24), C_TILE = RGB(43, 45, 56), C_PRESS = RGB(75, 78, 96);
 static const uint16_t C_USER = RGB(88, 101, 242), C_GAME = RGB(240, 150, 40), C_LIVE = RGB(35, 200, 95);
-static const uint16_t C_MUTE = RGB(225, 60, 65), C_DIM = RGB(150, 153, 165), C_TRACK = RGB(25, 26, 33);
+static const uint16_t C_MUTE = RGB(225, 60, 65), C_DIM = RGB(150, 153, 165), C_SOFT = RGB(210, 213, 222), C_TRACK = RGB(25, 26, 33);
 // Custom tile colours: blue, orange, green, red, purple, teal.
 static const uint16_t PALETTE[6] = { C_USER, C_GAME, C_LIVE, C_MUTE, RGB(160, 95, 225), RGB(30, 175, 190) };
 
@@ -183,12 +183,12 @@ void drawCustom(int slot, Tile *t) {
   spr.setTextDatum(MC_DATUM);
   if (t->value[0] || t->bar >= 0) {
     // A reading: label, big figure, detail, bar.
-    spr.setTextColor(t->lit ? TFT_WHITE : C_DIM, bg);
+    spr.setTextColor(TFT_WHITE, bg);
     spr.drawString(fit(spr, t->name, tileW - 12, 2), cx, tileH * 17 / 106, 2);
     spr.setTextColor(TFT_WHITE, bg);
     spr.drawString(fit(spr, t->value, tileW - 8, 4), cx, tileH * 46 / 106, 4);
     if (t->detail[0]) {
-      spr.setTextColor(t->lit ? TFT_WHITE : C_DIM, bg);
+      spr.setTextColor(t->lit ? TFT_WHITE : C_SOFT, bg);
       spr.drawString(fit(spr, t->detail, tileW - 12, 2), cx, tileH * 70 / 106, 2);
     }
     if (t->bar >= 0) {
@@ -203,7 +203,7 @@ void drawCustom(int slot, Tile *t) {
     if (spr.textWidth(t->name, 4) <= tileW - 12) spr.drawString(t->name, cx, labelY, 4);
     else spr.drawString(fit(spr, t->name, tileW - 12, 2), cx, labelY, 2);
     if (t->detail[0]) {
-      spr.setTextColor(t->lit ? TFT_WHITE : C_DIM, bg);
+      spr.setTextColor(t->lit ? TFT_WHITE : C_SOFT, bg);
       spr.drawString(fit(spr, t->detail, tileW - 12, 2), cx, tileH * 72 / 106, 2);
     }
   }
