@@ -632,9 +632,10 @@ namespace HoboDeck
             remove.Click += delegate {
                 if (MessageBox.Show(this, "Delete the page \"" + pages[pageIndex].Name + "\" and its tiles?", "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                 pages.RemoveAt(pageIndex);
-                Commit();
                 if (pages.Count == 0) { var p = new TilePage(); p.Normalise(); pages.Add(p); }
-                ShowPages(Math.Min(pageIndex, pages.Count - 1));
+                pageIndex = Math.Min(pageIndex, pages.Count - 1);   // the last page may have gone
+                Commit();
+                ShowPages(pageIndex);
             };
             up.Click += delegate { MovePage(-1); };
             down.Click += delegate { MovePage(1); };
