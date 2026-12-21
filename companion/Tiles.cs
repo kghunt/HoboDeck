@@ -47,10 +47,13 @@ namespace HoboDeck
 
     static class TileKinds
     {
-        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open" };
+        public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web" };
         public static readonly string[] Names = {
             "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
-            "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website"
+            "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website",
+            "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
+            "Toggle (on / off)", "Value from a web address or file"
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
@@ -75,6 +78,15 @@ namespace HoboDeck
                 case "screenshot": return "Screenshot";
                 case "snip": return "Snip";
                 case "keys": return string.IsNullOrEmpty(t.Arg) ? "Shortcut" : t.Arg;
+                case "clock": return "Time";
+                case "date": return DateTime.Now.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture);
+                case "timer": return "Stopwatch";
+                case "countdown": return "Countdown";
+                case "net": return "Network";
+                case "audioout": return "Output";
+                case "macro": return "Macro";
+                case "toggle": return "Toggle";
+                case "web": return "Value";
                 case "media":
                     int i = Array.IndexOf(Media, t.Arg);
                     return i >= 0 ? MediaNames[i] : "Media";
@@ -98,7 +110,10 @@ namespace HoboDeck
                 case "gpu": return 3;
                 case "vram": return 4;
                 case "gtemp": case "ctemp": return 1;
-                case "ping": case "fan": return 5;
+                case "ping": case "fan": case "net": case "web": return 5;
+                case "clock": case "date": return 0;
+                case "timer": case "countdown": return 2;
+                case "audioout": return 4;
                 case "mic": case "mute": return 3;
                 case "screenshot": case "snip": return 2;
                 case "media": return 4;
@@ -643,6 +658,11 @@ namespace HoboDeck
         readonly ComboBox mediaBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox screenBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox fanBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly ComboBox choiceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        string[] choiceArgs = new string[0];
+        readonly TextBox stepsBox = new TextBox { Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, WordWrap = false };
+        readonly CheckedListBox outBox = new CheckedListBox { CheckOnClick = true, IntegralHeight = false };
+        readonly List<string> outIds = new List<string>();
         readonly List<string> fanArgs = new List<string>();
         readonly List<string> screenArgs = new List<string>();
         readonly Button browse = new Button { Text = "Browse...", AutoSize = true };
@@ -666,7 +686,7 @@ namespace HoboDeck
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(820, 400);
+            ClientSize = new Size(820, 470);
             Font = SystemFonts.MessageBoxFont;
 
             discordBox.Location = new Point(14, 12);
@@ -740,7 +760,7 @@ namespace HoboDeck
             argLabel.Location = new Point(x, 152);
             Controls.Add(argLabel);
             argBox.SetBounds(x, 172, 216, 24);
-            argBox.TextChanged += delegate { if (!loading && (Current.Kind == "open" || Current.Kind == "ping")) { Current.Arg = argBox.Text.Trim(); Commit(); } };
+            argBox.TextChanged += delegate { if (!loading && (Current.Kind == "open" || Current.Kind == "ping" || Current.Kind == "countdown")) { Current.Arg = argBox.Text.Trim(); Commit(); } };
             argBox.KeyDown += RecordShortcut;
             Controls.Add(argBox);
             foreach (string n in TileKinds.MediaNames) mediaBox.Items.Add(n);
@@ -765,6 +785,32 @@ namespace HoboDeck
                 Commit();
             };
             Controls.Add(fanBox);
+            choiceBox.SetBounds(x, 172, 216, 24);
+            choiceBox.SelectedIndexChanged += delegate {
+                if (loading || choiceBox.SelectedIndex < 0) return;
+                Current.Arg = choiceArgs[choiceBox.SelectedIndex];
+                Commit();
+            };
+            Controls.Add(choiceBox);
+            stepsBox.SetBounds(x, 172, 216, 84);
+            stepsBox.TextChanged += delegate {
+                if (loading) return;
+                Current.Arg = stepsBox.Text.Replace("\r", "");
+                Commit();
+                ShowStepsProblem();
+            };
+            Controls.Add(stepsBox);
+            outBox.SetBounds(x, 172, 216, 84);
+            outBox.ItemCheck += (s, e) => {
+                if (loading) return;
+                // ItemCheck fires before the box changes, so build the list with the new state.
+                var ids = new List<string>();
+                for (int i = 0; i < outIds.Count; i++)
+                    if (i == e.Index ? e.NewValue == CheckState.Checked : outBox.GetItemChecked(i)) ids.Add(outIds[i]);
+                Current.Arg = string.Join("\n", ids);
+                Commit();
+            };
+            Controls.Add(outBox);
             browse.Location = new Point(x, 202);
             browse.Click += delegate {
                 using (var d = new OpenFileDialog { Title = "Choose what the tile opens", Filter = "Programs|*.exe;*.lnk;*.bat;*.cmd|All files|*.*" })
@@ -776,9 +822,9 @@ namespace HoboDeck
             Controls.Add(getDriver);
             // After installing PawnIO in the browser, coming back here updates the hint and hides the button.
             Activated += delegate { if (Current.Kind == "ctemp" || Current.Kind == "fan") { loading = true; ShowArg(); loading = false; } };
-            hint.SetBounds(x, 236, 216, 64);
+            hint.SetBounds(x, 262, 216, 100);
             Controls.Add(hint);
-            Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 304) });
+            Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 368) });
             colourBox.DrawMode = DrawMode.OwnerDrawFixed;
             foreach (string n in TileKinds.ColourNames) colourBox.Items.Add(n);
             colourBox.DrawItem += (s, e) => {
@@ -787,11 +833,11 @@ namespace HoboDeck
                 using (var brush = new SolidBrush(Swatches[e.Index])) e.Graphics.FillRectangle(brush, e.Bounds.X + 3, e.Bounds.Y + 3, 18, e.Bounds.Height - 6);
                 TextRenderer.DrawText(e.Graphics, TileKinds.ColourNames[e.Index], e.Font, new Point(e.Bounds.X + 26, e.Bounds.Y + 1), e.ForeColor);
             };
-            colourBox.SetBounds(x, 324, 216, 24);
+            colourBox.SetBounds(x, 388, 216, 24);
             colourBox.SelectedIndexChanged += delegate { if (!loading && colourBox.SelectedIndex >= 0) { Current.Colour = colourBox.SelectedIndex; Commit(); } };
             Controls.Add(colourBox);
 
-            var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Location = new Point(731, 362), Size = new Size(75, 28) };
+            var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Location = new Point(731, 432), Size = new Size(75, 28) };
             close.Click += delegate { Close(); };
             Controls.Add(close);
             AcceptButton = close;
@@ -897,6 +943,43 @@ namespace HoboDeck
             fanBox.SelectedIndex = Math.Max(0, at);
         }
 
+        void ListChoices(TileDef t)
+        {
+            string[] names;
+            if (t.Kind == "clock") { names = new[] { "24-hour (21:30)", "12-hour (9:30 PM)" }; choiceArgs = new[] { "", "12h" }; }
+            else { names = new[] { "Download and upload", "Download only", "Upload only" }; choiceArgs = new[] { "", "down", "up" }; }
+            choiceBox.Items.Clear();
+            foreach (string n in names) choiceBox.Items.Add(n);
+            choiceBox.SelectedIndex = Math.Max(0, Array.IndexOf(choiceArgs, t.Arg ?? ""));
+        }
+
+        // Every output plugged in now, ticked if chosen; a chosen one that is unplugged stays chosen but unlisted.
+        void ListOutputs(string arg)
+        {
+            outBox.Items.Clear();
+            outIds.Clear();
+            var chosen = new List<string>((arg ?? "").Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
+            try
+            {
+                foreach (AudioOutputs.Device d in AudioOutputs.All())
+                {
+                    outIds.Add(d.Id);
+                    outBox.Items.Add(d.Name, chosen.Contains(d.Id));
+                }
+            }
+            catch (Exception e) { Log.Write("audio outputs: " + e.Message); }
+        }
+
+        // Says which macro line cannot be run, if any.
+        void ShowStepsProblem()
+        {
+            TileDef t = Current;
+            if (t.Kind != "macro" && t.Kind != "toggle") return;
+            string bad = Macro.Problem(t.Arg);
+            hint.Text = bad == null ? (t.Kind == "macro" ? Macro.Help : "Lit while on. Without a line of ---, the same steps run both ways.")
+                                    : "Not understood: \"" + bad + "\". " + Macro.Help;
+        }
+
         // Lists the monitors connected now; one chosen earlier that is unplugged stays listed.
         void ListScreens(string current)
         {
@@ -925,7 +1008,10 @@ namespace HoboDeck
             string kind = TileKinds.All[kindBox.SelectedIndex];
             if (kind == t.Kind) return;
             t.Kind = kind;
-            t.Arg = kind == "media" ? TileKinds.Media[0] : "";
+            t.Arg = kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : "";
+            if (kind == "audioout")
+                try { t.Arg = string.Join("\n", AudioOutputs.All().ConvertAll(d => d.Id)); }   // every output, to start with
+                catch (Exception e) { Log.Write("audio outputs: " + e.Message); }
             t.Colour = TileKinds.DefaultColour(kind);
             loading = true;
             colourBox.SelectedIndex = t.Colour;
@@ -945,14 +1031,26 @@ namespace HoboDeck
             fanBox.Visible = fan;
             argLabel.Visible |= fan;
             if (fan) ListFans(t.Arg);
-            argBox.Visible = keys || open || ping;
+            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net";
+            bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web", outputs = t.Kind == "audioout";
+            argLabel.Visible |= countdown || choice || steps || outputs;
+            choiceBox.Visible = choice;
+            stepsBox.Visible = steps;
+            outBox.Visible = outputs;
+            if (choice) ListChoices(t);
+            if (steps) stepsBox.Text = (t.Arg ?? "").Replace("\n", "\r\n");
+            if (outputs) ListOutputs(t.Arg);
+            argBox.Visible = keys || open || ping || countdown;
             argBox.ReadOnly = keys;
             argBox.BackColor = SystemColors.Window;
             browse.Visible = open;
             getDriver.Visible = (t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled;
             mediaBox.Visible = media;
-            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : "Action";
-            argBox.Text = keys || open || ping ? t.Arg : "";
+            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or web address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
+                         : t.Kind == "clock" ? "Format" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
+                         : t.Kind == "toggle" ? "Steps (on, then a line of ---, then off)" : t.Kind == "web" ? "Address or file, then JSON paths"
+                         : outputs ? "Outputs to switch between" : "Action";
+            argBox.Text = keys || open || ping || countdown ? t.Arg : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
             labelBox.Enabled = colourBox.Enabled = t.Kind != "";
             switch (t.Kind)
@@ -975,6 +1073,16 @@ namespace HoboDeck
                               : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the tray menu." : "Read from the processor itself, as HWiNFO does.";
                     break;
                 case "": hint.Text = "Nothing is shown in this square."; break;
+                case "clock": case "date": hint.Text = "Uses this PC's clock."; break;
+                case "timer": hint.Text = "Tap to start, tap to pause, tap again to reset."; break;
+                case "countdown": hint.Text = "Tap to start and to cancel. It lights up and beeps when it reaches zero."; break;
+                case "net": hint.Text = "All network adapters together, in megabits per second, as Task Manager shows them."; break;
+                case "audioout": hint.Text = "Each tap moves Windows' default output to the next ticked device. The tile shows the one in use."; break;
+                case "macro": hint.Text = Macro.Help; break;
+                case "toggle": hint.Text = "Lit while on. Uses macro steps (keys, wait, type, open, media, mute, mic). Without ---, the same steps run both ways."; break;
+                case "web":
+                    hint.Text = "Line 1: https://... or a file path. Line 2: JSON path of the value, such as current.temperature_2m. Line 3: one for the line under it. Blank paths show the text's first line.";
+                    break;
                 default: hint.Text = "Updated every second while the page is on the deck."; break;
             }
         }

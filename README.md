@@ -43,6 +43,16 @@ Choose **Tiles...** in the tray menu to set up pages of six tiles. Each square c
 - **Media control:** play/pause, next, previous, stop, or volume up and down.
 - **Mute PC sound** or **Mute microphone:** the tile lights up while muted.
 - **Open:** a program, file or web address.
+- **Clock** or **date**.
+- **Stopwatch** (tap to start, pause and reset) or **countdown** (tap to start; it lights up and beeps at zero).
+- **Network speed:** download and upload, in megabits per second.
+- **Switch audio output:** each tap moves Windows to the next of the outputs you tick, such as headset and speakers.
+- **Macro:** several steps in a row, one per line: `keys Ctrl+C`, `wait 500`, `type some text`, `open notepad`,
+  `media Next`, `mute`, `mic`, `screenshot`, `snip`.
+- **Toggle:** lit while on; runs the steps before a line of `---` to turn on and those after it to turn off.
+- **Value from a web address or file:** line 1 is an `https://` address or a file path, line 2 the JSON path of
+  the value (such as `current.temperature_2m`) and line 3 an optional one for the line under it. Without paths it
+  shows the first line of the text. Web addresses are fetched every 10 seconds and files read every 2.
 
 **CPU temperature** and **fan speed** need two extra steps, because Windows only lets a driver read it:
 install the free [PawnIO](https://pawnio.eu) driver (the tile editor has a **Get PawnIO** button), then choose **Start as administrator (for CPU temp)** in the tray

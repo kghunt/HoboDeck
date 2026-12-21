@@ -345,6 +345,7 @@ namespace HoboDeck
         bool demoWhisper;
         readonly Stats stats = new Stats();
         readonly Pinger pinger = new Pinger();
+        readonly Extras extras = new Extras();
         volatile int activeTab;            // 0 is the Discord page when that is shown
         bool discordStarted;
         readonly Dictionary<string, KeyValuePair<string, DateTime>> notes = new Dictionary<string, KeyValuePair<string, DateTime>>();
@@ -492,6 +493,7 @@ namespace HoboDeck
                     if (page == null || deck.Port == null) continue;
                     stats.WantCpuTemp = page.Tiles.Exists(t => t.Kind == "ctemp");
                     if (page.Tiles.Exists(t => TileKinds.IsStat(t.Kind))) stats.Sample();
+                    if (page.Tiles.Exists(t => t.Kind == "net")) extras.Net.Sample();
                     deck.Refresh();
                 }
                 catch (Exception e) { Log.Write("tiles: " + e.Message); }
@@ -508,10 +510,12 @@ namespace HoboDeck
             if (p >= pages.Count) return;
             TileDef t = pages[p].Tiles[s];
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
+            bool extra = Extras.IsExtra(t.Kind);
+            if (extra && !Extras.Tappable(t.Kind)) return;
             Log.Write("tile " + t.Kind);
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileActions.Run(t); }
+                try { note = extra ? extras.Tap(id, t) : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 if (note != null) lock (notes) notes[id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
@@ -576,6 +580,14 @@ namespace HoboDeck
                     detail = ms >= 0 ? (string.IsNullOrWhiteSpace(t.Label) ? "" : t.Arg.Trim()) : why ?? "";
                     lit = ms < 0 && why != null;   // stands out when the address stops answering
                     break;
+            }
+            if (Extras.IsExtra(t.Kind))
+            {
+                TileView v = extras.Describe(id, t);
+                value = v.Value;
+                detail = v.Detail;
+                bar = v.Bar;
+                lit = v.Lit;
             }
             KeyValuePair<string, DateTime> note;
             lock (notes)
