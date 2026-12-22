@@ -96,6 +96,8 @@ Open the **Tiles** tab. Changes go to the deck straight away.
 
 - **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. Tap the page name at
   the top left of the deck to go to the next page; the Discord page, if shown, comes first.
+- **Change page:** a **Change page** square goes to the next page, the previous one, Discord or a page you choose. It
+  works inside a submenu too.
 - **Submenus:** a **Submenu** square opens more buttons over the squares around it, and tapping it again closes them.
   Choose a line of 3, a 2 x 2 block or the whole page, then click **Edit its buttons...** to fill it in, and click the
   lit square to go back. Tick **Close once a button is pressed** to have it close by itself; volume tiles leave it open.

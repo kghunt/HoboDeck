@@ -25,13 +25,13 @@
 #include <esp_rom_crc.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 14;
+static const int FIRMWARE_VERSION = 15;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
 static const int TX_MIN = 200, TX_MAX = 3700, TY_MIN = 240, TY_MAX = 3800;
 
-static const int HEADER_H = 24;
+static const int HEADER_H = 32;
 static const int USERS_PER_PAGE = 5, GAME_SLOT = 5, MAX_USERS = 50;
 static const int PAGER_W = 110, WHISPER_W = 78, WHISPER_SLOT = -2, TAB_SLOT = -3;  // header controls; slot -1 is the pager
 static const uint32_t HOLD_MS = 600, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, SLEEP_MS = 60000;
@@ -112,8 +112,13 @@ bool whisperSquare() {
 
 bool paged() { return linked && mode == 'D' && pageCount() > 1; }
 bool showWhisper() { return linked && mode == 'D' && (userCount > 0 || whisper) && !whisperSquare(); }
-int tabW() { return linked && tabName[0] ? tft.textWidth(tabName, 2) + 24 : 0; }
 int whisperX() { return screenW - WHISPER_W - (paged() ? PAGER_W : 4); }
+// The page switcher: at least a fingertip wide, but never over the controls to its right.
+int tabW() {
+  if (!linked || !tabName[0]) return 0;
+  int room = (showWhisper() ? whisperX() : screenW - (paged() ? PAGER_W : 2)) - 6;
+  return min(max(tft.textWidth(tabName, 2) + 38, 84), room);
+}
 
 int tileX(int slot) { return (slot % cols) * cellW + 1; }
 int tileY(int slot) { return HEADER_H + 2 + (slot / cols) * cellH; }
@@ -184,8 +189,8 @@ void drawHeader() {
     tft.fillRoundRect(2, 2, w, HEADER_H - 4, 6, fill);
     tft.drawRoundRect(2, 2, w, HEADER_H - 4, 6, C_DIM);
     tft.setTextColor(TFT_WHITE, fill);
-    tft.drawString(tabName, 10, HEADER_H / 2, 2);
-    tft.fillTriangle(w - 9, 8, w - 9, HEADER_H - 9, w - 4, HEADER_H / 2, C_DIM);
+    tft.drawString(fit(tft, tabName, w - 28, 2), 12, HEADER_H / 2, 2);
+    tft.fillTriangle(w - 13, 10, w - 13, HEADER_H - 11, w - 6, HEADER_H / 2, C_SOFT);
     tft.setTextColor(TFT_WHITE, C_BG);
     titleX = w + 10;
   }
@@ -690,7 +695,7 @@ void readTouch() {
       lastActive = now;
       if (!awake) setAwake(true);
       bool inHeader = pressY < HEADER_H + 8;
-      bool onTab = inHeader && tabW() && pressX < tabW() + 8;
+      bool onTab = tabW() && pressY < HEADER_H + 12 && pressX < tabW() + (showWhisper() ? 4 : 16);  // forgiving, as it is small
       bool onWhisper = !onTab && showWhisper() && inHeader && pressX >= whisperX() - 6 && pressX < whisperX() + WHISPER_W + 6;
       bool onPager = !onTab && !onWhisper && inHeader && paged();
       pressSlot = onTab ? TAB_SLOT : onWhisper ? WHISPER_SLOT : onPager ? -1

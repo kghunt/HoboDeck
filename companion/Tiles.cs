@@ -108,13 +108,13 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page" };
         public static readonly string[] Names = {
             "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website",
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
-            "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes"
+            "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes", "Change page"
         };
         public static bool IsMenu(string kind) { return kind == "submenu" || kind == "callmenu"; }
         public static bool NeedsDiscord(string kind) { return IsDiscord(kind) || kind == "callmenu"; }
@@ -243,6 +243,7 @@ namespace HoboDeck
                 case "whisper": return "Whisper";
                 case "submenu": return "Menu";
                 case "callmenu": return "Call";
+                case "page": return t.Arg == "prev" ? "Previous" : t.Arg == "discord" ? "Discord" : t.Arg.StartsWith("go|") ? t.Arg.Substring(3) : "Next";
                 case "appvol":
                     int named = t.Arg.IndexOf('|');
                     return named >= 0 ? t.Arg.Substring(named + 1) : "App volume";
@@ -270,6 +271,7 @@ namespace HoboDeck
                 case "soundstop": return 3;
                 case "appvol": return 4;
                 case "submenu": case "callmenu": return 0;
+                case "page": return 5;
                 case "clock": case "date": return 0;
                 case "timer": case "countdown": return 2;
                 case "audioout": return 4;
@@ -947,7 +949,11 @@ namespace HoboDeck
             rename.Click += delegate {
                 string name = Ask("New name for this page:", pages[pageIndex].Name);
                 if (name == null) return;
+                string was = "go|" + pages[pageIndex].Name;
                 pages[pageIndex].Name = name;
+                // Tiles that go to this page follow its new name, unless another page still has the old one.
+                if (!pages.Exists(p => "go|" + p.Name == was))
+                    foreach (TilePage p in pages) p.Has(t => { if (t.Kind == "page" && t.Arg == was) t.Arg = "go|" + name; return false; });
                 Commit();
                 ShowPages(pageIndex);
             };
@@ -1428,6 +1434,16 @@ namespace HoboDeck
                 names = Submenu.ShapeNames;
                 choiceArgs = Array.ConvertAll(Submenu.Shapes, s => s + after);
             }
+            else if (t.Kind == "page")
+            {
+                var to = new List<string> { "Next page", "Previous page" };
+                var args = new List<string> { "", "prev" };
+                if (config.DiscordShown || t.Arg == "discord") { to.Add("Discord"); args.Add("discord"); }
+                foreach (TilePage p in pages) if (!args.Contains("go|" + p.Name)) { to.Add("Page: " + p.Name); args.Add("go|" + p.Name); }
+                if (!args.Contains(t.Arg ?? "")) { to.Add(TileKinds.DefaultLabel(t) + " (page not found)"); args.Add(t.Arg); }
+                names = to.ToArray();
+                choiceArgs = args.ToArray();
+            }
             else if (t.Kind == "appvol")
             {
                 var apps = new List<string> { "Whichever browser or music app plays" };
@@ -1540,7 +1556,7 @@ namespace HoboDeck
             fanBox.Visible = fan;
             showArgLabel |= fan;
             if (fan) ListFans(t.Arg);
-            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || TileKinds.IsMenu(t.Kind);
+            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || t.Kind == "page" || TileKinds.IsMenu(t.Kind);
             closeBox.Visible = editSub.Visible = t.Kind == "submenu";
             if (t.Kind == "submenu") closeBox.Checked = Submenu.Closes(t.Arg);
             bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
@@ -1570,7 +1586,7 @@ namespace HoboDeck
             getDriver.Visible = (t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled;
             mediaBox.Visible = media;
             argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
-                         : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
+                         : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : t.Kind == "page" ? "Go to" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
                          : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
                          : outputs ? "Outputs to switch between" : sound ? "Sound file" : "Action";
             argBox.Text = keys || open || ping || countdown ? t.Arg : sound ? clip.File : "";
@@ -1584,6 +1600,7 @@ namespace HoboDeck
                 case "soundstop": hint.Text = "Stops every sound tile that is playing."; break;
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
+                case "page": hint.Text = "Changes the page on the deck, like the button at its top left. Pages go round in the order of the list, with Discord first if it is shown."; break;
                 case "callmenu": hint.Text = "Tap to open the volumes of everyone in your Discord call, with Mic and Whisper in any spare squares. Tap it again to close. Needs Discord set up on the Settings tab."; break;
                 case "submenu": hint.Text = "Tap to open its buttons over the squares around it, and tap it again to close them. Squares outside the menu keep working."; break;
                 case "appvol": hint.Text = "Tap the top half of the tile for louder, the bottom for quieter, and hold it to mute. A browser has one volume for all its tabs, YouTube included. Apps are listed once they have played a sound."; break;

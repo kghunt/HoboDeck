@@ -749,6 +749,23 @@ namespace HoboDeck
             }
         }
 
+        // next (empty), prev, discord, or go|<page name>.
+        void GoToPage(string to)
+        {
+            List<TilePage> pages = config.PagesNow;
+            int offset = DiscordOn ? 1 : 0, count = pages.Count + offset, at = activeTab;
+            if (count == 0) return;
+            if (to == "discord") at = offset == 1 ? 0 : at;
+            else if (to.StartsWith("go|"))
+            {
+                int page = pages.FindIndex(p => p.Name == to.Substring(3));
+                if (page >= 0) at = page + offset;
+            }
+            else at = at % count + (to == "prev" ? count - 1 : 1);
+            activeTab = at % count;
+            openSub = null;
+        }
+
         void RunTile(string id, char action)
         {
             // Ids name the page and square, so a tap meant for a page that has just changed does nothing.
@@ -766,7 +783,8 @@ namespace HoboDeck
                 if (Submenu.Closes(t.Arg)) menu = m.Groups[1].Value;
                 t = t.Sub[k];
             }
-            else if (TileKinds.IsMenu(t.Kind)) { callPage = 0; openSub = openSub == id ? null : id; return; }
+            if (t.Kind == "page") { GoToPage(t.Arg); return; }
+            if (TileKinds.IsMenu(t.Kind)) { callPage = 0; openSub = openSub == id ? null : id; return; }
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
@@ -1034,9 +1052,7 @@ namespace HoboDeck
             {
                 if (id == "tab")
                 {
-                    int count = config.PagesNow.Count + (DiscordOn ? 1 : 0);
-                    if (count > 0) activeTab = (activeTab + 1) % count;
-                    openSub = null;
+                    GoToPage("");
                 }
                 else if (id.StartsWith("p") && id.Contains("s")) RunTile(id, action);
                 else if (id == "app") apps.Apply("", action);
