@@ -19,7 +19,50 @@ namespace HoboDeck
         public string Arg = "";     // shortcut, media action or what to open
         public int Colour = 0;      // 0-5, the deck's palette
 
-        public TileDef Copy() { return new TileDef { Kind = Kind, Label = Label, Arg = Arg, Colour = Colour }; }
+        public List<TileDef> Sub;   // a submenu's buttons, always five; how many are used depends on its size
+
+        public TileDef Copy()
+        {
+            return new TileDef { Kind = Kind, Label = Label, Arg = Arg, Colour = Colour,
+                                 Sub = Sub == null ? null : Sub.ConvertAll(t => t == null ? new TileDef() : t.Copy()) };
+        }
+
+        public void Normalise()
+        {
+            if (Kind != "submenu") return;
+            if (Sub == null) Sub = new List<TileDef>();
+            for (int i = 0; i < Sub.Count; i++) if (Sub[i] == null || TileKinds.IsMenu(Sub[i].Kind)) Sub[i] = new TileDef();
+            while (Sub.Count < 5) Sub.Add(new TileDef());
+        }
+    }
+
+    // A submenu's setting is its shape, then "|close" if it closes once a button is pressed.
+    static class Submenu
+    {
+        public static readonly string[] Shapes = { "line", "2x2", "page" };
+        public static readonly string[] ShapeNames = { "Line of 3 (2 buttons)", "2 x 2 block (3 buttons)", "Whole page (5 buttons)" };
+
+        public static string Shape(string arg) { return (arg ?? "").Split('|')[0]; }
+        public static bool Closes(string arg) { return (arg ?? "").EndsWith("|close"); }
+
+        // The squares its buttons take while open, in reading order. The one that opened it keeps its place.
+        public static List<int> Slots(int opener, string arg, bool portrait)
+        {
+            int cols = portrait ? 2 : 3, row = opener / cols, col = opener % cols;
+            string shape = Shape(arg);
+            var slots = new List<int>();
+            for (int s = 0; s < 6; s++)
+            {
+                if (s == opener) continue;
+                int r = s / cols, c = s % cols;
+                // The long way across the screen, three squares, is a row in landscape and a column in portrait.
+                int along = portrait ? r : c, mine = portrait ? row : col;
+                bool sameLine = portrait ? c == col : r == row;
+                int first = Math.Min(mine, 1);
+                if (shape == "line" ? sameLine : shape != "2x2" || along == first || along == first + 1) slots.Add(s);
+            }
+            return slots;
+        }
     }
 
     class TilePage
@@ -44,6 +87,12 @@ namespace HoboDeck
             return p;
         }
 
+        // Looks inside submenus too.
+        public bool Has(Predicate<TileDef> test)
+        {
+            return Tiles.Exists(t => test(t) || (t.Kind == "submenu" && t.Sub != null && t.Sub.Exists(test)));
+        }
+
         // Always six squares, in landscape reading order.
         public void Normalise()
         {
@@ -51,6 +100,7 @@ namespace HoboDeck
             for (int i = 0; i < Tiles.Count; i++) if (Tiles[i] == null) Tiles[i] = new TileDef();
             while (Tiles.Count < 6) Tiles.Add(new TileDef());
             if (Tiles.Count > 6) Tiles.RemoveRange(6, Tiles.Count - 6);
+            foreach (TileDef t in Tiles) t.Normalise();
             if (string.IsNullOrWhiteSpace(Name)) Name = "Tiles";
         }
     }
@@ -58,14 +108,16 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu" };
         public static readonly string[] Names = {
             "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website",
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
-            "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)"
+            "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes"
         };
+        public static bool IsMenu(string kind) { return kind == "submenu" || kind == "callmenu"; }
+        public static bool NeedsDiscord(string kind) { return IsDiscord(kind) || kind == "callmenu"; }
         public static bool IsDiscord(string kind) { return kind == "whisper" || kind == "dmic"; }
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
@@ -189,6 +241,8 @@ namespace HoboDeck
                 case "mute": return "Sound";
                 case "mic": case "dmic": return "Mic";
                 case "whisper": return "Whisper";
+                case "submenu": return "Menu";
+                case "callmenu": return "Call";
                 case "appvol":
                     int named = t.Arg.IndexOf('|');
                     return named >= 0 ? t.Arg.Substring(named + 1) : "App volume";
@@ -215,6 +269,7 @@ namespace HoboDeck
                 case "sound": return 4;
                 case "soundstop": return 3;
                 case "appvol": return 4;
+                case "submenu": case "callmenu": return 0;
                 case "clock": case "date": return 0;
                 case "timer": case "countdown": return 2;
                 case "audioout": return 4;
@@ -747,10 +802,15 @@ namespace HoboDeck
     class TilesForm : Form
     {
         readonly Config config;
-        readonly Action<int, int, int> swapped;
+        readonly Action<string, string> swapped;
+        readonly Action<int, int> submenuShown;
+        readonly Label gridLabel = new Label { AutoSize = true, Location = new Point(184, 44) };
+        readonly CheckBox closeBox = new CheckBox { Text = "Close once a button is pressed", AutoSize = true };
+        readonly Button editSub = new Button { Text = "Edit its buttons..." };
         readonly Action<int> changed;   // passes the page being edited, so the deck can show it
         List<TilePage> pages;
         int pageIndex, slot;
+        int subOf = -1;                   // the square whose submenu is being edited, or -1 for the page itself
         int dragFrom = -1, dropOn = -1;   // the square being dragged, once it has moved, and the one under it
         Point dragStart;
         bool loading;
@@ -820,6 +880,8 @@ namespace HoboDeck
             this.config = config;
             this.changed = changed;
             swapped = actions.TilesSwapped;
+            submenuShown = actions.SubmenuShown;
+            FormClosed += delegate { if (subOf >= 0) submenuShown(pageIndex, -1); };
             pages = config.PagesCopy();
             if (pages.Count == 0) pages.Add(StarterPage());
 
@@ -919,13 +981,13 @@ namespace HoboDeck
             down.Click += delegate { MovePage(1); };
             tiles.Controls.AddRange(new Control[] { add, rename, remove, up, down });
 
-            tiles.Controls.Add(new Label { Text = "Click a square to change it, or drag it to swap places", AutoSize = true, Location = new Point(184, 44) });
+            tiles.Controls.Add(gridLabel);
             for (int i = 0; i < 6; i++)
             {
                 int s = i;
                 var b = new Button { FlatStyle = FlatStyle.Flat, Size = new Size(124, 96), Location = new Point(184 + (i % 3) * 130, 64 + (i / 3) * 102) };
                 b.FlatAppearance.BorderSize = 2;
-                b.Click += delegate { SelectSquare(s); };
+                b.Click += delegate { ClickSquare(s); };
                 b.MouseDown += (o, e) => { dragStart = e.Location; dragFrom = dropOn = -1; };
                 b.MouseMove += (o, e) => DragSquare(s, e);
                 b.MouseUp += (o, e) => DropSquare(e);
@@ -988,6 +1050,17 @@ namespace HoboDeck
                 Commit();
             };
             tiles.Controls.Add(choiceBox);
+            closeBox.Location = new Point(x, 203);
+            closeBox.CheckedChanged += delegate {
+                if (loading) return;
+                Current.Arg = Submenu.Shape(Current.Arg) + (closeBox.Checked ? "|close" : "");
+                ListChoices(Current);
+                Commit();
+            };
+            tiles.Controls.Add(closeBox);
+            editSub.SetBounds(x, 229, 216, 27);
+            editSub.Click += delegate { OpenSub(); };
+            tiles.Controls.Add(editSub);
             presetBox.Items.Add("Or pick a common shortcut...");
             foreach (string[] p in TileKinds.KeyPresets) presetBox.Items.Add(p[0] + "  (" + p[1] + ")");
             presetBox.SetBounds(x, 202, 216, 24);
@@ -1130,7 +1203,39 @@ namespace HoboDeck
             ShowStepsProblem();
         }
 
-        TileDef Current { get { return pages[pageIndex].Tiles[slot]; } }
+        TileDef Current { get { return At(slot); } }
+
+        List<int> SubSlots { get { return Submenu.Slots(subOf, pages[pageIndex].Tiles[subOf].Arg, false); } }
+
+        // Can be edited now: any square of a page, or the ones a submenu covers.
+        bool Inside(int s) { return subOf < 0 || SubSlots.Contains(s); }
+
+        TileDef At(int s)
+        {
+            TilePage p = pages[pageIndex];
+            return subOf >= 0 && Inside(s) ? p.Tiles[subOf].Sub[SubSlots.IndexOf(s)] : p.Tiles[s];
+        }
+
+        // As the deck names it.
+        string IdOf(int s) { return subOf < 0 ? "p" + pageIndex + "s" + s : "p" + pageIndex + "s" + subOf + "k" + SubSlots.IndexOf(s); }
+
+        void ClickSquare(int s)
+        {
+            if (Inside(s)) { SelectSquare(s); return; }
+            // The button that opened the submenu closes it, as on the deck; so does any square outside it.
+            subOf = -1;
+            submenuShown(pageIndex, -1);
+            SelectSquare(s);
+        }
+
+        void OpenSub()
+        {
+            if (subOf >= 0 || Current.Kind != "submenu") return;
+            Current.Normalise();
+            subOf = slot;
+            submenuShown(pageIndex, subOf);
+            SelectSquare(SubSlots[0]);
+        }
 
         // Follows Discord being set up, or its page turned on or off.
         public void ShowDiscord()
@@ -1173,6 +1278,8 @@ namespace HoboDeck
         void SelectPage(int index)
         {
             pageIndex = index;
+            subOf = -1;
+            submenuShown(index, -1);
             loading = true;
             gamesBox.Text = pages[index].Games ?? "";
             loading = false;
@@ -1194,12 +1301,13 @@ namespace HoboDeck
 
         void DragSquare(int from, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left || pages[pageIndex].Tiles[from].Kind == "") return;
+            if (e.Button != MouseButtons.Left || !Inside(from) || At(from).Kind == "") return;
             Size slack = SystemInformation.DragSize;
             if (dragFrom < 0 && Math.Abs(e.X - dragStart.X) < slack.Width && Math.Abs(e.Y - dragStart.Y) < slack.Height) return;
             dragFrom = from;
             Point at = new Point(squares[from].Left + e.X, squares[from].Top + e.Y);
             int over = Array.FindIndex(squares, b => b.Bounds.Contains(at));
+            if (over >= 0 && !Inside(over)) over = -1;
             squares[from].Cursor = over < 0 ? Cursors.No : Cursors.SizeAll;
             if (over == dropOn) return;
             dropOn = over;
@@ -1218,20 +1326,24 @@ namespace HoboDeck
 
         void SwapSquares(int from, int to)
         {
-            List<TileDef> t = pages[pageIndex].Tiles;
-            TileDef moved = t[from];
-            t[from] = t[to];
-            t[to] = moved;
-            swapped(pageIndex, from, to);
+            List<TileDef> t = subOf < 0 ? pages[pageIndex].Tiles : pages[pageIndex].Tiles[subOf].Sub;
+            int a = subOf < 0 ? from : SubSlots.IndexOf(from), b = subOf < 0 ? to : SubSlots.IndexOf(to);
+            TileDef moved = t[a];
+            t[a] = t[b];
+            t[b] = moved;
+            swapped(IdOf(from), IdOf(to));
             Commit();
             SelectSquare(to);
         }
 
         void DrawSquares()
         {
+            string menu = subOf < 0 ? "" : TileKinds.Label(pages[pageIndex].Tiles[subOf]);
+            if (menu.Length > 14) menu = menu.Substring(0, 13) + "...";
+            gridLabel.Text = subOf < 0 ? "Click a square to change it, or drag it to swap places" : "Buttons in \"" + menu + "\". Click it again to go back to the page";
             for (int i = 0; i < 6; i++)
             {
-                TileDef t = pages[pageIndex].Tiles[i];
+                TileDef t = At(i);
                 bool empty = t.Kind == "";
                 Button b = squares[i];
                 b.Text = empty ? "(empty)" : TileKinds.Label(t) + "\n" + TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)];
@@ -1239,6 +1351,17 @@ namespace HoboDeck
                 b.ForeColor = empty ? SystemColors.GrayText : Color.White;
                 b.FlatAppearance.BorderColor = empty ? Theme.Border : Swatches[t.Colour % 6];
                 b.FlatAppearance.BorderSize = 2;
+                if (i == subOf)
+                {
+                    b.Text = TileKinds.Label(t) + "\n(click to go back)";
+                    b.BackColor = Swatches[t.Colour % 6];   // lit, as on the deck
+                }
+                else if (!Inside(i))
+                {
+                    b.BackColor = Color.FromArgb(226, 228, 236);
+                    b.ForeColor = SystemColors.GrayText;
+                    b.FlatAppearance.BorderColor = Theme.Border;
+                }
             }
             tiles.Invalidate();
         }
@@ -1299,7 +1422,13 @@ namespace HoboDeck
         void ListChoices(TileDef t)
         {
             string[] names;
-            if (t.Kind == "appvol")
+            if (TileKinds.IsMenu(t.Kind))
+            {
+                string after = Submenu.Closes(t.Arg) ? "|close" : "";
+                names = Submenu.ShapeNames;
+                choiceArgs = Array.ConvertAll(Submenu.Shapes, s => s + after);
+            }
+            else if (t.Kind == "appvol")
             {
                 var apps = new List<string> { "Whichever browser or music app plays" };
                 var args = new List<string> { "" };
@@ -1377,8 +1506,17 @@ namespace HoboDeck
             TileDef t = Current;
             string kind = TileKinds.All[kindBox.SelectedIndex];
             if (kind == t.Kind) return;
+            if (TileKinds.IsMenu(kind) && subOf >= 0)
+            {
+                loading = true;
+                kindBox.SelectedIndex = Array.IndexOf(TileKinds.All, t.Kind);
+                loading = false;
+                MessageBox.Show(this, "A submenu cannot go inside another one.", "HoboDeck");
+                return;
+            }
             t.Kind = kind;
-            t.Arg = kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : "";
+            t.Normalise();
+            t.Arg = kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : kind == "submenu" ? "2x2" : kind == "callmenu" ? "page" : "";
             if (kind == "audioout")
                 try { t.Arg = string.Join("\n", AudioOutputs.All().ConvertAll(d => d.Id)); }   // every output, to start with
                 catch (Exception e) { Log.Write("audio outputs: " + e.Message); }
@@ -1402,7 +1540,9 @@ namespace HoboDeck
             fanBox.Visible = fan;
             showArgLabel |= fan;
             if (fan) ListFans(t.Arg);
-            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol";
+            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || TileKinds.IsMenu(t.Kind);
+            closeBox.Visible = editSub.Visible = t.Kind == "submenu";
+            if (t.Kind == "submenu") closeBox.Checked = Submenu.Closes(t.Arg);
             bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
             bool sound = t.Kind == "sound";
             SoundTile clip = sound ? SoundTile.Parse(t.Arg) : null;
@@ -1430,7 +1570,7 @@ namespace HoboDeck
             getDriver.Visible = (t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled;
             mediaBox.Visible = media;
             argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
-                         : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
+                         : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
                          : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
                          : outputs ? "Outputs to switch between" : sound ? "Sound file" : "Action";
             argBox.Text = keys || open || ping || countdown ? t.Arg : sound ? clip.File : "";
@@ -1444,6 +1584,8 @@ namespace HoboDeck
                 case "soundstop": hint.Text = "Stops every sound tile that is playing."; break;
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
+                case "callmenu": hint.Text = "Tap to open the volumes of everyone in your Discord call, with Mic and Whisper in any spare squares. Tap it again to close. Needs Discord set up on the Settings tab."; break;
+                case "submenu": hint.Text = "Tap to open its buttons over the squares around it, and tap it again to close them. Squares outside the menu keep working."; break;
                 case "appvol": hint.Text = "Tap the top half of the tile for louder, the bottom for quieter, and hold it to mute. A browser has one volume for all its tabs, YouTube included. Apps are listed once they have played a sound."; break;
                 case "whisper": hint.Text = "Turns everyone in your Discord call down so you can concentrate; tap again to put them back. Needs Discord set up on the Settings tab."; break;
                 case "dmic": hint.Text = "Mutes you in Discord, so your call sees it. It follows Discord's own mute button too. Needs Discord set up on the Settings tab."; break;

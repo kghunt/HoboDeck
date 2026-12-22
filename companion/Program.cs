@@ -417,6 +417,8 @@ namespace HoboDeck
         readonly Stats stats = new Stats();
         readonly Pinger pinger = new Pinger();
         readonly Extras extras = new Extras();
+        volatile string openSub;          // the id of the tile whose submenu is open, or null
+        volatile int callPage;            // which people an open call menu shows, when they do not all fit
         volatile int activeTab;            // 0 is the Discord page when that is shown
         bool discordStarted;
         readonly Dictionary<string, KeyValuePair<string, DateTime>> notes = new Dictionary<string, KeyValuePair<string, DateTime>>();
@@ -517,7 +519,7 @@ namespace HoboDeck
         // Whisper and Discord mic tiles work with the Discord page turned off too.
         bool DiscordNeeded
         {
-            get { return DiscordOn || (config.DiscordReady && config.PagesNow.Exists(p => p.Tiles.Exists(t => TileKinds.IsDiscord(t.Kind)))); }
+            get { return DiscordOn || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind)))); }
         }
 
         void StartDiscord()
@@ -646,11 +648,8 @@ namespace HoboDeck
                 ToggleStartup = ToggleStartup, ToggleAdmin = ToggleAdmin,
                 DiscordSetup = ShowSetup, InstallFirmware = () => ShowFlash(false), CheckForUpdate = () => CheckForUpdate(true),
                 ScreenChanged = () => deck.Send(config.ScreenLine()),
-                TilesSwapped = (page, a, b) => {
-                    string from = "p" + page + "s" + a, to = "p" + page + "s" + b;
-                    extras.Swap(from, to);
-                    lock (notes) Extras.Swap(notes, from, to);
-                }
+                TilesSwapped = SwapState,
+                SubmenuShown = (page, square) => { openSub = square < 0 ? null : "p" + page + "s" + square; deck.Refresh(); }
             };
             tilesForm = new TilesForm(config, page => {
                 if (DiscordNeeded) StartDiscord();
@@ -663,6 +662,58 @@ namespace HoboDeck
             tilesForm.FormClosed += delegate { tilesForm = null; };
             tilesForm.Show();
             tilesForm.Activate();
+        }
+
+        // Two tiles changed places: what they were showing goes with them, as does anything in their submenus.
+        void SwapState(string a, string b)
+        {
+            bool page = !a.Contains("k");
+            if (page && (openSub == a || openSub == b)) openSub = null;
+            for (int i = -1; i < (page ? 5 : 0); i++)
+            {
+                string more = i < 0 ? "" : "k" + i;
+                extras.Swap(a + more, b + more);
+                lock (notes) Extras.Swap(notes, a + more, b + more);
+            }
+        }
+
+        // What each of a page's six squares holds now, by tile id: p<page>s<square>, then k<button> inside a submenu.
+        KeyValuePair<string, TileDef>[] Squares(int index, TilePage page)
+        {
+            var all = new KeyValuePair<string, TileDef>[6];
+            for (int s = 0; s < 6; s++) all[s] = new KeyValuePair<string, TileDef>("p" + index + "s" + s, page.Tiles[s]);
+            int opener = Array.FindIndex(all, x => x.Key == openSub);
+            if (opener < 0 || !TileKinds.IsMenu(all[opener].Value.Kind)) return all;
+            KeyValuePair<string, TileDef> menu = all[opener];
+            List<int> slots = Submenu.Slots(opener, menu.Value.Arg, config.Rotation % 2 == 0);
+            // People in a call are not tiles of the page's, so their squares are left for CallMenu.
+            if (menu.Value.Kind == "callmenu") slots.ForEach(s => all[s] = new KeyValuePair<string, TileDef>("", new TileDef()));
+            else for (int k = 0; k < slots.Count; k++) all[slots[k]] = new KeyValuePair<string, TileDef>(menu.Key + "k" + k, menu.Value.Sub[k]);
+            return all;
+        }
+
+        // The squares of an open call menu: everyone's volume, then the mic and whisper if there is room. A person's
+        // tile has their Discord id, so taps and the green speaking border work as on the Discord page.
+        List<string> CallMenu(int index, TilePage page)
+        {
+            var lines = new List<string>();
+            int opener = page.Tiles.FindIndex(t => t.Kind == "callmenu" && openSub == "p" + index + "s" + page.Tiles.IndexOf(t));
+            string channel = demo != null ? "Demo channel" : discord.ChannelName;
+            if (opener < 0 || channel == null) return lines;
+            List<int> slots = Submenu.Slots(opener, page.Tiles[opener].Arg, config.Rotation % 2 == 0);
+            List<Participant> people = demo ?? discord.People();
+            int each = people.Count <= slots.Count ? slots.Count : slots.Count - 1;   // the last square is for More
+            int pages = Math.Max(1, (people.Count + each - 1) / each), at = callPage % pages;
+            for (int i = 0; i < each && at * each + i < people.Count; i++)
+            {
+                Participant p = people[at * each + i];
+                lines.Add(string.Join("\t", "K", slots[i], p.Id, Text.Field(p.Name, 30), "", "", p.Volume, 0, 0, 5 + (p.Muted ? 2 : 0) + (p.Speaking ? 8 : 0)));
+            }
+            int last = slots.Count - 1, free = slots.Count - people.Count;
+            if (pages > 1) lines.Add(string.Join("\t", "K", slots[last], "callmore", "More", "", (at + 1) + " of " + pages, -1, 5, 0));
+            if (free >= 1) lines.Add(CallButton(slots[last], "dmic"));
+            if (free >= 2 && (people.Count > 0 || discord.Whispering)) lines.Add(CallButton(slots[last - 1], "whisper"));
+            return lines;
         }
 
         // The custom page on show, or null when that is the Discord page.
@@ -688,9 +739,10 @@ namespace HoboDeck
                     int index;
                     TilePage page = ActivePage(out index);
                     if (page == null || deck.Port == null) continue;
-                    stats.WantCpuTemp = page.Tiles.Exists(t => t.Kind == "ctemp");
-                    if (page.Tiles.Exists(t => TileKinds.IsStat(t.Kind))) stats.Sample();
-                    if (page.Tiles.Exists(t => t.Kind == "net")) extras.Net.Sample();
+                    KeyValuePair<string, TileDef>[] shown = Squares(index, page);
+                    stats.WantCpuTemp = Array.Exists(shown, x => x.Value.Kind == "ctemp");
+                    if (Array.Exists(shown, x => TileKinds.IsStat(x.Value.Kind))) stats.Sample();
+                    if (Array.Exists(shown, x => x.Value.Kind == "net")) extras.Net.Sample();
                     deck.Refresh();
                 }
                 catch (Exception e) { Log.Write("tiles: " + e.Message); }
@@ -699,23 +751,33 @@ namespace HoboDeck
 
         void RunTile(string id, char action)
         {
-            // Ids are p<page>s<square>, so a tap meant for a page that has just changed does nothing.
-            Match m = Regex.Match(id, @"^p(\d+)s(\d)$");
+            // Ids name the page and square, so a tap meant for a page that has just changed does nothing.
+            Match m = Regex.Match(id, @"^(p(\d+)s(\d))(?:k(\d))?$");
             if (!m.Success) return;
             List<TilePage> pages = config.PagesNow;
-            int p = int.Parse(m.Groups[1].Value), s = int.Parse(m.Groups[2].Value);
-            if (p >= pages.Count) return;
+            int p = int.Parse(m.Groups[2].Value), s = int.Parse(m.Groups[3].Value);
+            if (p >= pages.Count || s > 5) return;
             TileDef t = pages[p].Tiles[s];
+            string menu = null;   // the submenu to close afterwards, if it is set to
+            if (m.Groups[4].Success)
+            {
+                int k = int.Parse(m.Groups[4].Value);
+                if (t.Kind != "submenu" || k >= t.Sub.Count) return;
+                if (Submenu.Closes(t.Arg)) menu = m.Groups[1].Value;
+                t = t.Sub[k];
+            }
+            else if (TileKinds.IsMenu(t.Kind)) { callPage = 0; openSub = openSub == id ? null : id; return; }
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
             Log.Write("tile " + t.Kind);
+            if (menu != null && openSub == menu) openSub = null;
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
                 try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
-                if (note != null) lock (notes) notes[id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
+                if (note != null) lock (notes) notes[menu ?? id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
                 deck.Refresh();
             });
@@ -772,7 +834,7 @@ namespace HoboDeck
         static string VolumeLine(int slot, string id, string label, AppVolume app, int colour)
         {
             if (app == null) return string.Join("\t", "K", slot, id, Text.Field(label, 30), "", "Not playing", -1, colour, 0);
-            return string.Join("\t", "K", slot, id, Text.Field(label, 30), app.Muted ? "MUTE" : app.Volume + "%", "", app.Volume, colour, 0, app.Muted ? 2 : 1);
+            return string.Join("\t", "K", slot, id, Text.Field(label, 30), app.Muted ? "MUTE" : app.Volume + "%", "", app.Volume, colour, 0, app.Muted ? 3 : 1);
         }
 
         string CallButton(int slot, string kind)
@@ -783,9 +845,8 @@ namespace HoboDeck
             return string.Join("\t", "K", slot, kind, TileKinds.DefaultLabel(new TileDef { Kind = kind }), "", detail, -1, TileKinds.DefaultColour(kind), lit ? 1 : 0);
         }
 
-        string TileLine(int pageIndex, int slot, TileDef t)
+        string TileLine(string id, int slot, TileDef t)
         {
-            string id = "p" + pageIndex + "s" + slot;
             string value = "", detail = "";
             int bar = -1;
             bool lit = false;
@@ -824,6 +885,13 @@ namespace HoboDeck
                     bool? muted = AudioEndpoint.Muted(t.Kind == "mic");
                     lit = muted == true;
                     detail = muted == null ? (t.Kind == "mic" ? "No mic" : "No output") : muted.Value ? "Muted" : "On";
+                    break;
+                case "submenu":
+                case "callmenu":
+                    lit = openSub == id;
+                    if (t.Kind == "callmenu" && demo == null && discord.ChannelName == null) detail = "Not in a call";
+                    else if (lit) detail = "Tap to close";
+                    else if (t.Kind == "callmenu") detail = (demo ?? discord.People()).Count + " in call";
                     break;
                 case "whisper":
                 case "dmic":
@@ -946,6 +1014,7 @@ namespace HoboDeck
             {
                 if (gameTab < 0) tabBeforeGame = activeTab;
                 gameTab = activeTab = page + offset;
+                openSub = null;
                 Log.Write("game profile: page " + (page + 1));
                 deck.Refresh();
             }
@@ -967,9 +1036,11 @@ namespace HoboDeck
                 {
                     int count = config.PagesNow.Count + (DiscordOn ? 1 : 0);
                     if (count > 0) activeTab = (activeTab + 1) % count;
+                    openSub = null;
                 }
                 else if (id.StartsWith("p") && id.Contains("s")) RunTile(id, action);
                 else if (id == "app") apps.Apply("", action);
+                else if (id == "callmore") callPage++;
                 else if (TileKinds.IsDiscord(id)) TapDiscord(id);
                 else if (id == "game") games.Apply(action);
                 else if (demo != null)
@@ -997,8 +1068,10 @@ namespace HoboDeck
             if (page != null)
             {
                 var custom = new List<string> { config.ScreenLine(), "BEGIN\t\t\t0\t" + tab + "\tC" };
+                KeyValuePair<string, TileDef>[] shown = Squares(index, page);
                 for (int s = 0; s < 6; s++)
-                    if (page.Tiles[s].Kind != "") custom.Add(TileLine(index, s, page.Tiles[s]));
+                    if (shown[s].Value.Kind != "") custom.Add(TileLine(shown[s].Key, s, shown[s].Value));
+                custom.AddRange(CallMenu(index, page));
                 custom.Add("END");
                 return custom;
             }

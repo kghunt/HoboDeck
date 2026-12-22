@@ -5,7 +5,8 @@
 //   PC -> deck   BEGIN <title> <message> <whisper 0/1> <tab name, empty for none> <D = Discord page, C = custom page>
 //                U <id> <name> <vol> <mute> <speaking> | G <name> <vol> <mute>   (Discord page)
 //                K <slot 0-5> <id> <label> <value> <detail> <bar %, -1 for none> <colour 0-5> <lit 0/1>   (custom page)
-//                A tenth field of 1, or 2 when muted, makes it a volume tile set to <bar %>; it then sends +, - and m.
+//                A tenth field makes it a volume tile set to <bar %>, which sends +, - and m. It adds up:
+//                1 always, 2 muted, 4 goes up to 200%, 8 speaking (SPK then works on it by id).
 //                On the Discord page K puts a tile in a square with nobody in it.
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
@@ -48,6 +49,7 @@ struct Tile {
   int vol;        // percent; -1 = nothing to control
   bool muted;
   bool speaking;
+  bool loud;      // the volume goes up to 200%, as Discord's do
   // Custom tiles only:
   char value[16];   // big figure, e.g. "42%"; empty on a button
   char detail[24];  // small line underneath
@@ -266,7 +268,7 @@ void drawTile(int slot) {
   bool down = pressed && pressSlot == slot;
   uint16_t bg = down ? C_PRESS : C_TILE;
   uint16_t accent = t->muted ? C_MUTE : (isCustom(t) ? PALETTE[t->colour % 6] : slot == GAME_SLOT ? C_GAME : C_USER);
-  bool person = !isCustom(t) && slot != GAME_SLOT;  // Discord volumes go up to 200%
+  bool person = isCustom(t) ? t->loud : slot != GAME_SLOT;  // Discord volumes go up to 200%
   const int cx = tileW / 2;
   const int plusY = tileH * 14 / 106, nameY = tileH * 34 / 106, volY = tileH * 57 / 106;
   const int barY = tileH * 75 / 106, minusY = tileH * 93 / 106;
@@ -580,9 +582,11 @@ void handleLine(char *s) {
     t.bar = atoi(f[6]);
     t.colour = atoi(f[7]) % 6;
     t.lit = f[8][0] == '1';
-    bool volume = n >= 10 && f[9][0] != '0';
+    int volume = n >= 10 ? atoi(f[9]) : 0;
     t.vol = volume ? t.bar : -1;
-    t.muted = volume && f[9][0] == '2';
+    t.muted = volume & 2;
+    t.loud = volume & 4;
+    t.speaking = volume & 8;
   } else if (!strcmp(cmd, "END")) {
     // A custom page that only changed its readings redraws just the tiles that changed.
     bool sameView = linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab);
@@ -612,6 +616,11 @@ void handleLine(char *s) {
       if (strcmp(users[i].id, f[1])) continue;
       users[i].speaking = f[2][0] == '1';
       if (linked && mode == 'D' && i / USERS_PER_PAGE == page) drawTile(i % USERS_PER_PAGE);
+    }
+    for (int s = 0; s < 6; s++) {
+      if (mode != 'C' || custom[s].vol < 0 || strcmp(custom[s].id, f[1])) continue;
+      custom[s].speaking = f[2][0] == '1';
+      if (linked) drawTile(s);
     }
   } else if (!strcmp(cmd, "UPDATE") && n >= 3) {
     receiveUpdate(strtoul(f[1], nullptr, 10), f[2]);

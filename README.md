@@ -94,12 +94,16 @@ Volumes you set on the deck are remembered per person and put back the next time
 
 Open the **Tiles** tab. Changes go to the deck straight away.
 
-- **Squares:** click one to change it, or drag it onto another to swap them.
 - **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. Tap the page name at
   the top left of the deck to go to the next page; the Discord page, if shown, comes first.
+- **Submenus:** a **Submenu** square opens more buttons over the squares around it, and tapping it again closes them.
+  Choose a line of 3, a 2 x 2 block or the whole page, then click **Edit its buttons...** to fill it in, and click the
+  lit square to go back. Tick **Close once a button is pressed** to have it close by itself; volume tiles leave it open.
+- **Discord in a submenu:** **Submenu: Discord call volumes** opens everyone in your call the same way, with **Mic** and
+  **Whisper** in spare squares and **More** when they do not all fit. It works with the Discord page turned off.
 - **Page to start on:** the page the deck shows when HoboDeck starts or the deck is plugged in. A
   [game profile](#game-profiles) still takes over while its game is running.
-- **Squares:** click one of the six squares, then choose what it is under **Square**. Each square also has a
+- **Squares:** click one of the six squares, then choose what it is under **Square**. Drag one onto another to swap them. Each square also has a
   **Label** (blank uses the default) and a **Colour**. In portrait, the squares run two to a row.
 - **Examples...:** webhook, macro, toggle, value, open and ping squares have a link above their box with
   ready-made settings (Home Assistant, Discord channel webhooks, IFTTT, ntfy, weather, game chat macros and
