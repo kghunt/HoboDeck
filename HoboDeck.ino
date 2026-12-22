@@ -19,7 +19,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 9;
+static const int FIRMWARE_VERSION = 10;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -62,6 +62,7 @@ uint32_t brightnessChanged = 0;  // when it last moved; 0 = already saved
 Preferences prefs;
 TFT_eSPI tft;
 TFT_eSprite spr(&tft);
+TFT_eSprite logo(&tft);  // the start-up logo's icon
 SPIClass touchSpi(VSPI);
 XPT2046_Touchscreen ts(T_CS, T_IRQ);
 
@@ -135,10 +136,12 @@ void applyGamma() {
   for (uint8_t v : negative) tft.writedata(v);
 }
 
+// Squared, because eyes notice changes far more at the dim end.
+int backlight() { return max(3, 255 * brightness * brightness / 10000); }
+
 void setAwake(bool on) {
   awake = on;
-  // Squared, because eyes notice changes far more at the dim end.
-  ledcWrite(TFT_BL, on ? max(3, 255 * brightness * brightness / 10000) : 0);
+  ledcWrite(TFT_BL, on ? backlight() : 0);
 }
 
 // Shorten text with ".." until it fits; works on whichever surface will draw it.
@@ -278,15 +281,119 @@ void drawTile(int slot) {
   spr.pushSprite(x, y);
 }
 
+// ---- The logo, shown at power-on and until a PC answers ----
+
+static const int LOGO = 96;                               // icon size
+static const float LOGO_LEVELS[3] = { 0.45f, 0.8f, 0.6f };  // where its three sliders rest
+uint32_t splashAt = 0, logoFrame = 0;
+bool waitShown = false;
+
+int splashTop() { return (screenH - 240) / 2; }
+
+// The app's icon: a rounded blue square with three volume sliders, each 0 (bottom) to 1 (top).
+void drawLogo(const float levels[3]) {
+  static const int R = 21, TOP = 23, BOTTOM = 73;
+  if (!logo.created() && !logo.createSprite(LOGO, LOGO)) return;
+  for (int y = 0; y < LOGO; y++) {
+    uint16_t c = RGB(108 - 44 * y / LOGO, 121 - 49 * y / LOGO, 255 - 59 * y / LOGO);
+    int edge = min(y, LOGO - 1 - y);
+    float inset = 0;
+    if (edge < R) {
+      float d = R - edge - 0.5f;
+      inset = R - sqrtf(R * R - d * d);
+    }
+    int x = (int)inset;
+    logo.drawFastHLine(0, y, LOGO, C_BG);
+    logo.drawFastHLine(x, y, LOGO - 2 * x, c);
+    uint16_t soft = logo.alphaBlend(255 * (1 - (inset - x)), c, C_BG);
+    logo.drawPixel(x, y, soft);
+    logo.drawPixel(LOGO - 1 - x, y, soft);
+  }
+  for (int i = 0; i < 3; i++) {
+    int x = 27 + 21 * i;
+    int y = BOTTOM - (int)roundf((BOTTOM - TOP) * levels[i]);
+    logo.fillSmoothRoundRect(x - 3, TOP, 7, BOTTOM - TOP + 4, 3, RGB(145, 153, 240));
+    logo.fillSmoothRoundRect(x - 3, y, 7, BOTTOM + 4 - y, 3, TFT_WHITE);
+    logo.fillSmoothCircle(x, y, 8, TFT_WHITE);
+    logo.fillSmoothCircle(x, y, 3, RGB(76, 86, 214));
+  }
+  logo.pushSprite((screenW - LOGO) / 2, splashTop() + 40);
+}
+
+// The name and the line under it; shown runs from 0 to 1 as they appear.
+void drawName(float shown) {
+  uint8_t a = 255 * shown;
+  tft.setFreeFont(&FreeSansBold18pt7b);
+  tft.setTextDatum(ML_DATUM);
+  int left = tft.textWidth("Hobo"), x = (screenW - left - tft.textWidth("Deck")) / 2, y = splashTop() + 164;
+  tft.setTextColor(tft.alphaBlend(a, TFT_WHITE, C_BG));
+  tft.drawString("Hobo", x, y);
+  tft.setTextColor(tft.alphaBlend(a, RGB(125, 137, 255), C_BG));
+  tft.drawString("Deck", x + left, y);
+  tft.setFreeFont(nullptr);
+  int half = 60 * shown;
+  tft.fillRect(screenW / 2 - half, splashTop() + 188, half * 2, 3, C_USER);
+}
+
+// The finished logo, for when a PC stops answering or the screen is turned round.
+void drawSplash() {
+  tft.fillScreen(C_BG);
+  drawLogo(LOGO_LEVELS);
+  drawName(1);
+  splashAt = millis();
+  waitShown = false;
+}
+
+// At power-on: the backlight comes up as the sliders spring into place, then the name fades in.
+void bootAnimation() {
+  tft.fillScreen(C_BG);
+  uint32_t start = millis();
+  float levels[3];
+  while (true) {
+    int t = millis() - start;
+    for (int i = 0; i < 3; i++) {
+      // Goes a little past its place, then settles back.
+      float p = constrain((t - 150 - 130 * i) / 550.0f, 0.0f, 1.0f) - 1;
+      levels[i] = LOGO_LEVELS[i] * (1 + 2.70158f * p * p * p + 1.70158f * p * p);
+    }
+    drawLogo(levels);
+    float light = min(1.0f, t / 400.0f);
+    ledcWrite(TFT_BL, max(1, (int)(backlight() * light * light)));
+    if (t >= 650) drawName(min(1.0f, (t - 650) / 450.0f));
+    if (t >= 1100) break;
+    delay(8);
+  }
+  splashAt = millis();
+}
+
+// While waiting, the sliders move gently, like a mixer with something playing.
+void idleSplash(uint32_t now) {
+  if (now - logoFrame < 40) return;
+  logoFrame = now;
+  float t = (now - splashAt) / 1000.0f, swing = 0.14f * constrain(t - 0.5f, 0.0f, 1.0f);
+  float levels[3];
+  for (int i = 0; i < 3; i++) levels[i] = LOGO_LEVELS[i] + swing * sinf(t * (1.7f + 0.45f * i) + 2 * i);
+  drawLogo(levels);
+  if (!waitShown && t > 2.5f) {
+    waitShown = true;
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(C_DIM, C_BG);
+    tft.drawString("Waiting for the PC app", screenW / 2, splashTop() + 214, 2);
+  }
+}
+
 void drawAll() {
+  if (!linked) {
+    drawSplash();
+    return;
+  }
   drawHeader();
-  if (!linked || (mode == 'D' && userCount == 0)) {
+  if (mode == 'D' && userCount == 0) {
     tft.fillRect(0, HEADER_H, screenW, screenH - HEADER_H, C_BG);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_DIM, C_BG);
-    tft.drawString(fit(tft, linked ? message : "Waiting for the PC app", screenW - 8, 2), screenW / 2, HEADER_H + cellH / 2, 2);
-    if (linked) drawTile(GAME_SLOT);
-    else tft.fillRect(0, HEADER_H + cellH, screenW, screenH - HEADER_H - cellH, C_BG);
+    tft.drawString(fit(tft, message, screenW - 8, 2), screenW / 2, HEADER_H + cellH / 2, 2);
+    drawTile(GAME_SLOT);
     return;
   }
   for (int s = 0; s < 6; s++) drawTile(s);
@@ -504,6 +611,8 @@ void setup() {
   Serial.setRxBufferSize(4096);
   Serial.begin(115200);
   tft.init();
+  ledcAttach(TFT_BL, 5000, 8);  // after tft.init(), which sets the pin up as a plain output
+  ledcWrite(TFT_BL, 0);         // dark until there is something to see
   prefs.begin("cyddeck");
   rotation = prefs.getInt("rotation", 1) & 3;
   invertColours = prefs.getBool("invert", true);  // some CYD panels need this, some do not
@@ -511,12 +620,11 @@ void setup() {
   gammaMode = constrain(prefs.getInt("gamma", 0), 0, 4);
   if (gammaMode) applyGamma();
   applyScreen();
-  ledcAttach(TFT_BL, 5000, 8);  // after tft.init(), which sets the pin up as a plain output
-  setAwake(true);
   touchSpi.begin(T_CLK, T_MISO, T_MOSI, T_CS);
   ts.begin(touchSpi);
   ts.setRotation(1);
-  drawAll();
+  bootAnimation();
+  setAwake(true);
 }
 
 void loop() {
@@ -541,6 +649,7 @@ void loop() {
       Serial.printf("CYDDECK\t%d\t%012llx\t%d\t%d\t%d\t%d\n", FIRMWARE_VERSION, ESP.getEfuseMac(), rotation, invertColours ? 1 : 0, brightness, gammaMode);
     }
     if (awake && now - lastActive > SLEEP_MS) setAwake(false);
+    if (awake) idleSplash(now);
   }
   delay(2);
 }

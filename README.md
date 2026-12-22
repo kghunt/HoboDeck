@@ -172,6 +172,9 @@ offers that next. If anything goes wrong, the version you had stays, and it offe
 **Settings > Screen** switches between landscape and portrait, either way up, and sets the brightness. Each deck
 keeps its own screen settings, on the deck and on the PC, so you can swap between two.
 
+The HoboDeck logo shows when the deck switches on, and stays until the PC app connects. With no PC, the screen
+turns off after a minute; tap it to wake it.
+
 CYD boards are sold with two different display chips:
 
 - If dark colours look white, toggle **Invert colours**.
