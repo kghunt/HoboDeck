@@ -1,8 +1,20 @@
-**Fixed:** in the tile editor, a long caption above a box (such as "Program, file or web address") could cover the start of the **Examples...** link, and hid the top border of the box below it. The link now sits clear at the right, captions are shorter, and every box has its full border.
+**This version has new firmware (11).** After updating, click the notification, or use **Settings > Install firmware on deck...**.
 
-Also in recent releases: an app icon and a fresh look for every window (v1.10), ready-made examples for webhook, macro, toggle and value tiles (v1.9), game profiles and webhook tiles (v1.8), and automatic update checks (v1.7).
+**New: soundboard.** **Sound** tiles play your own files (WAV, MP3, M4A and others Windows can decode), each with its own volume. A second tap can stop, restart or end a loop, and a **Stop all sounds** tile silences everything. Choose the output in Settings, and a second one if you want friends in a call to hear them through a virtual audio cable.
 
-**To update:** HoboDeck v1.7 and later offer this update themselves (or choose **Check for updates** in the tray menu). From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it. No firmware update is needed if you have v1.5 or later.
+**New: Settings tab.** The app window now has **Tiles** and **Settings** tabs. The screen, sounds, firmware, Discord, start-up options and updates have moved there from the right-click menu. Double-click the tray icon to open it.
+
+**New: page to start on.** Choose which page the deck shows when it is plugged in or HoboDeck starts.
+
+**New: start-up logo.** The deck shows an animated HoboDeck logo at power-on, and while it waits for the PC.
+
+**Screens**
+- **Colours** in Settings has options for boards whose colours look pale or muted, often the ones that need inverted colours. Try **Washed-out fix** first, then the others.
+- Each deck keeps its own screen settings, so you can swap between two.
+
+**Discord is optional from the start.** Its setup window no longer opens by itself on a new PC, and its page stays off until you set it up.
+
+**To update:** HoboDeck v1.7 and later offer this update themselves. From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it.
 
 **New to HoboDeck?** Unzip it into a folder of its own, run `HoboDeck.exe`, and follow the README.
 
