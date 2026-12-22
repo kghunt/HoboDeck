@@ -29,6 +29,14 @@ tray app, and needs no account or subscription.
 - Updates itself from this repository, including the deck's firmware.
 - A snap-fit printed case and stand.
 
+## What you need
+
+- An **ESP32-2432S028R**, often sold as the "Cheap Yellow Display" or CYD: a 2.8-inch 320x240 touchscreen with
+  an ESP32 on the back. For example, [this one on Amazon UK](https://www.amazon.co.uk/dp/B0F24X83FC).
+  The printed [case](#case) is made for the version with a **USB-C** port.
+- A USB cable that carries data, not just power.
+- A Windows 10 or 11 PC (64-bit).
+
 ## Setting up
 
 1. Download `HoboDeck.zip` from the [latest release](../../releases/latest) and unzip it into a folder of its own.
