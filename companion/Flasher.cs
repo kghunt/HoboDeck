@@ -15,7 +15,7 @@ namespace HoboDeck
 {
     static class Firmware
     {
-        public const int Version = 10;   // raise together with FIRMWARE_VERSION in the sketch
+        public const int Version = 11;   // raise together with FIRMWARE_VERSION in the sketch
 
         // The whole flash image from address 0.
         public static byte[] Image()

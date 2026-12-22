@@ -19,7 +19,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 10;
+static const int FIRMWARE_VERSION = 11;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -285,6 +285,7 @@ void drawTile(int slot) {
 
 static const int LOGO = 96;                               // icon size
 static const float LOGO_LEVELS[3] = { 0.45f, 0.8f, 0.6f };  // where its three sliders rest
+static const uint32_t LOGO_HOLD_MS = 1200;                // how long the finished logo stays before connecting
 uint32_t splashAt = 0, logoFrame = 0;
 bool waitShown = false;
 
@@ -625,6 +626,12 @@ void setup() {
   ts.setRotation(1);
   bootAnimation();
   setAwake(true);
+  while (millis() - splashAt < LOGO_HOLD_MS) {
+    // A PC that was already linked keeps sending; it repeats everything after the deck says hello.
+    while (Serial.available()) Serial.read();
+    idleSplash(millis());
+    delay(2);
+  }
 }
 
 void loop() {
