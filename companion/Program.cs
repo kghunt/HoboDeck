@@ -54,6 +54,13 @@ namespace HoboDeck
         }
     }
 
+    // One deck's screen settings.
+    class ScreenSettings
+    {
+        public int Rotation = 1, Brightness = 100, Gamma;
+        public bool Invert = true;
+    }
+
     // Saved next to the exe. Secrets are encrypted for this Windows user (DPAPI).
     class Config
     {
@@ -66,6 +73,9 @@ namespace HoboDeck
         public int Rotation = 1;       // 0 portrait, 1 landscape, 2 and 3 the same upside down
         public bool Invert = true;
         public int Brightness = 100;   // percent
+        public int Gamma;              // which of the firmware's gamma modes, 0 is the standard one
+        public Dictionary<string, ScreenSettings> Screens = new Dictionary<string, ScreenSettings>();   // by deck id; the four above are for the deck in use
+        public string SoundOutput = "", SoundAlso = "";   // output device ids for sound tiles: "" is the default one, and none
         public int WhisperVolume = 10; // percent the Whisper button turns everyone down to
         public bool DiscordEnabled = true;
         public string SkipVersion = "";   // a release the user chose to skip, such as v1.8
@@ -77,6 +87,7 @@ namespace HoboDeck
         public static Config Load()
         {
             Config c = File.Exists(path) ? new JavaScriptSerializer().Deserialize<Config>(File.ReadAllText(path)) ?? new Config() : new Config();
+            if (c.Screens == null) c.Screens = new Dictionary<string, ScreenSettings>();
             if (c.Pages == null) c.Pages = new List<TilePage>();
             c.Pages.RemoveAll(p => p == null);
             foreach (TilePage p in c.Pages) p.Normalise();
@@ -129,20 +140,58 @@ namespace HoboDeck
             lock (gate) { AccessEnc = Encrypt(access); RefreshEnc = Encrypt(refresh); Save(); }
         }
 
-        public void SetScreen(int rotation, bool invert)
+        string deckId;   // the deck in use, or null if its firmware is too old to say
+
+        public void SetScreen(int rotation, bool invert, int brightness, int gamma)
         {
-            lock (gate) { Rotation = rotation; Invert = invert; Save(); }
+            lock (gate)
+            {
+                Rotation = rotation; Invert = invert; Brightness = brightness; Gamma = gamma;
+                RememberScreen();
+                Save();
+            }
         }
 
-        public void SetBrightness(int percent)
+        void RememberScreen()
         {
-            lock (gate) { Brightness = percent; Save(); }
+            if (deckId != null) Screens[deckId] = new ScreenSettings { Rotation = Rotation, Invert = Invert, Brightness = Brightness, Gamma = Gamma };
+        }
+
+        // A deck has said hello: CYDDECK, firmware version, id, rotation, invert, brightness, gamma.
+        public void UseDeck(string[] hello)
+        {
+            lock (gate)
+            {
+                deckId = hello.Length >= 7 && hello[2] != "" ? hello[2] : null;
+                if (deckId == null) return;
+                ScreenSettings s;
+                if (!Screens.TryGetValue(deckId, out s) || s == null)
+                {
+                    // A deck not seen before keeps what it remembers itself. The very first one takes the
+                    // settings saved here before decks had ids.
+                    int r, b, g;
+                    if (Screens.Count > 0 && int.TryParse(hello[3], out r) && int.TryParse(hello[5], out b) && int.TryParse(hello[6], out g))
+                    {
+                        Rotation = r & 3; Invert = hello[4] == "1"; Brightness = b; Gamma = g;
+                    }
+                    RememberScreen();
+                }
+                else { Rotation = s.Rotation; Invert = s.Invert; Brightness = s.Brightness; Gamma = s.Gamma; }
+                Save();
+            }
+        }
+
+        public void SetSounds(string output, string also)
+        {
+            lock (gate) { SoundOutput = output ?? ""; SoundAlso = also ?? ""; Save(); }
+            SoundBoard.Main = SoundOutput;
+            SoundBoard.Also = SoundAlso;
         }
 
         // The deck's CFG command.
         public string ScreenLine()
         {
-            return "CFG\t" + Rotation + "\t" + (Invert ? 1 : 0) + "\t" + Brightness;
+            return "CFG\t" + Rotation + "\t" + (Invert ? 1 : 0) + "\t" + Brightness + "\t" + Gamma;
         }
 
         public int SavedVolume(string id)
@@ -177,6 +226,7 @@ namespace HoboDeck
         public Func<List<string>> Render;
         public Action<string, char> Touched = delegate { };
         public volatile string Port;
+        public Action<string[]> Hello = delegate { };   // the deck's introduction, before anything is sent to it
         public Action<int> Linked = delegate { };   // passes the deck's firmware version
 
         readonly object portGate = new object();
@@ -274,6 +324,7 @@ namespace HoboDeck
                             if (isNew)
                             {
                                 Log.Write("deck found on " + name + ", firmware " + version);
+                                Hello(hello);
                                 Linked(version);
                             }
                             dirty = true;
@@ -380,35 +431,24 @@ namespace HoboDeck
             menu.Items.Add(discordItem);
             menu.Items.Add(gameItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Tiles...", null, delegate { ShowTiles(); });
-            menu.Items.Add("Discord setup...", null, delegate { ShowSetup(); });
-            menu.Items.Add(ScreenMenu());
-            menu.Items.Add("Install firmware on deck...", null, delegate { ShowFlash(false); });
-            menu.Items.Add("Check for updates (v" + Updater.Version + ")...", null, delegate { CheckForUpdate(true); });
-            var startup = new ToolStripMenuItem("Start with Windows");
-            startup.Click += delegate {
-                if (adminStart) { if (AdminStart.Set(false, false)) adminStart = false; }
-                else SetStartup(!File.Exists(StartupLink));
-            };
-            menu.Items.Add(startup);
-            var admin = new ToolStripMenuItem("Start as administrator (for CPU temp)");
-            admin.Click += delegate { ToggleAdmin(); };
-            menu.Items.Add(admin);
+            menu.Items.Add("Tiles...", null, delegate { ShowApp(0); });
+            menu.Items.Add("Settings...", null, delegate { ShowApp(1); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, delegate { icon.Visible = false; ExitThread(); });
             menu.Opening += delegate {
-                startup.Checked = adminStart || File.Exists(StartupLink);
-                admin.Checked = adminStart;
-                GameState g = games.Current;
-                deckItem.Text = "Deck: " + (deck.Port ?? "not found");
-                discordItem.Text = "Discord: " + (!DiscordOn ? "page turned off" : discord.ChannelName ?? discord.Status);
-                gameItem.Text = "Game: " + (g == null ? "none" : g.Name);
+                deckItem.Text = "Deck: " + DeckStatus();
+                discordItem.Text = "Discord: " + DiscordStatus();
+                gameItem.Text = "Game: " + GameStatus();
             };
 
             Theme.Menu(menu);
             icon = new NotifyIcon { Icon = Theme.TrayIcon, Text = "HoboDeck", ContextMenuStrip = menu, Visible = true };
-            icon.DoubleClick += delegate { if (DiscordOn) ShowSetup(); else ShowTiles(); };
+            icon.DoubleClick += delegate { ShowApp(0); };
             icon.BalloonTipClicked += delegate { balloonClick(); };
+            SoundBoard.Main = config.SoundOutput ?? "";
+            SoundBoard.Also = config.SoundAlso ?? "";
+            SoundBoard.Changed = deck.Refresh;
+            deck.Hello = config.UseDeck;
             deck.Linked = version => {
                 if (version < Firmware.Version)
                 {
@@ -436,6 +476,16 @@ namespace HoboDeck
                 StartDiscord();
                 if (string.IsNullOrEmpty(config.ClientId)) OnceRunning(ShowSetup);
             }
+        }
+
+        string DeckStatus() { return deck.Port == null ? "not found" : "connected on " + deck.Port; }
+        string DiscordStatus() { return !DiscordOn ? "page turned off" : discord.ChannelName ?? discord.Status; }
+        string GameStatus() { GameState g = games.Current; return g == null ? "none" : g.Name; }
+
+        void ToggleStartup()
+        {
+            if (adminStart) { if (AdminStart.Set(false, false)) adminStart = false; }
+            else SetStartup(!File.Exists(StartupLink));
         }
 
         bool DiscordOn { get { return demo != null || config.DiscordEnabled; } }
@@ -550,15 +600,30 @@ namespace HoboDeck
 
         TilesForm tilesForm;
 
-        void ShowTiles()
+        // Opens the app window on its Tiles (0) or Settings (1) tab.
+        void ShowApp(int tab)
         {
-            if (tilesForm != null) { tilesForm.Activate(); return; }
+            if (tilesForm != null)
+            {
+                tilesForm.ShowTab(tab);
+                if (tilesForm.WindowState == FormWindowState.Minimized) tilesForm.WindowState = FormWindowState.Normal;
+                tilesForm.Activate();
+                return;
+            }
+            var actions = new AppActions {
+                DeckStatus = DeckStatus, DiscordStatus = DiscordStatus, GameStatus = GameStatus,
+                StartsWithWindows = () => adminStart || File.Exists(StartupLink), StartsAsAdmin = () => adminStart,
+                ToggleStartup = ToggleStartup, ToggleAdmin = ToggleAdmin,
+                DiscordSetup = ShowSetup, InstallFirmware = () => ShowFlash(false), CheckForUpdate = () => CheckForUpdate(true),
+                ScreenChanged = () => deck.Send(config.ScreenLine())
+            };
             tilesForm = new TilesForm(config, page => {
                 if (DiscordOn) StartDiscord();
                 // Show the page being edited, so changes can be seen on the deck.
                 if (page >= 0) activeTab = page + (DiscordOn ? 1 : 0);
                 deck.Refresh();
-            });
+            }, actions);
+            tilesForm.ShowTab(tab);
             tilesForm.CurrentGame = () => { GameState g = games.Current; return g == null || g.Path == null ? null : Path.GetFileName(g.Path); };
             tilesForm.FormClosed += delegate { tilesForm = null; };
             tilesForm.Show();
@@ -704,46 +769,6 @@ namespace HoboDeck
         {
             var once = new System.Windows.Forms.Timer { Interval = 300, Enabled = true };
             once.Tick += delegate { once.Dispose(); action(); };
-        }
-
-        ToolStripMenuItem ScreenMenu()
-        {
-            var screen = new ToolStripMenuItem("Screen");
-            string[] names = { "Portrait", "Landscape", "Portrait, upside down", "Landscape, upside down" };
-            foreach (int r in new[] { 1, 3, 0, 2 })
-            {
-                int rotation = r;
-                var item = new ToolStripMenuItem(names[r]) { Tag = r };
-                item.Click += delegate { config.SetScreen(rotation, config.Invert); deck.Refresh(); };
-                screen.DropDownItems.Add(item);
-            }
-            screen.DropDownItems.Add(new ToolStripSeparator());
-            var invert = new ToolStripMenuItem("Invert colours");
-            invert.Click += delegate { config.SetScreen(config.Rotation, !config.Invert); deck.Refresh(); };
-            screen.DropDownItems.Add(invert);
-            screen.DropDownItems.Add(new ToolStripSeparator());
-            var level = new ToolStripMenuItem { Enabled = false };
-            var slider = new TrackBar {
-                Minimum = 1, Maximum = 20, TickFrequency = 5, AutoSize = false, Size = new Size(200, 34),
-                BackColor = SystemColors.Menu, AccessibleName = "Brightness"
-            };
-            slider.ValueChanged += delegate {
-                int percent = slider.Value * 5;
-                level.Text = "Brightness: " + percent + "%";
-                if (percent == config.Brightness) return;
-                config.SetBrightness(percent);
-                deck.Send(config.ScreenLine());
-            };
-            level.Text = "Brightness: " + config.Brightness + "%";
-            slider.Value = Math.Max(1, Math.Min(20, config.Brightness / 5));
-            screen.DropDownItems.Add(level);
-            screen.DropDownItems.Add(new ToolStripControlHost(slider) { AutoSize = false, Size = slider.Size });
-            screen.DropDownOpening += delegate {
-                invert.Checked = config.Invert;
-                foreach (ToolStripItem i in screen.DropDownItems)
-                    if (i.Tag != null) ((ToolStripMenuItem)i).Checked = (int)i.Tag == config.Rotation;
-            };
-            return screen;
         }
 
         static string StartupLink

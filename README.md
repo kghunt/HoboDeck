@@ -22,6 +22,7 @@ tray app, and needs no account or subscription.
   date, and values from any web address or file.
 - **Buttons:** keyboard shortcuts (including Game Bar and AMD clip saving), media keys, PC and microphone mute,
   screenshots, opening apps and links, stopwatch and countdown, and switching audio output.
+- **Soundboard:** your own sound files, on any output, with a volume for each.
 - **Automation:** multi-step macros, on/off toggles and webhooks for Home Assistant, IFTTT, Discord and more.
 - **Game profiles** that jump to a page when a game starts.
 - **Discord:** call volumes, mute and a one-tap **Whisper**, plus the current game's volume, with your volumes
@@ -42,33 +43,33 @@ tray app, and needs no account or subscription.
 1. Download `HoboDeck.zip` from the [latest release](../../releases/latest) and unzip it into a folder of its own.
    HoboDeck keeps its settings beside the exe. Run `HoboDeck.exe`; it lives in the tray, by the clock.
    Windows may warn about an unknown publisher, because the exe is not signed.
-2. **Install the firmware.** Plug in the deck, choose **Install firmware on deck...** in the tray menu and click
+2. **Install the firmware.** Plug in the deck, open **Settings** and choose **Install firmware on deck...**, then click
    **Install**. If it asks, hold BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on
    the board.
 3. **Connect Discord** (optional). The setup window opens on first run. Register a free app in the Discord
    Developer Portal, add the redirect `http://localhost` on its OAuth2 page, then paste in its Client ID and
    Client Secret and click **Connect**. Discord only allows this for an app of your own, so each person does it
    once. Not using Discord? Untick **Show the Discord page** in **Tiles...**.
-4. Tick **Start with Windows** in the tray menu if you want it to start at sign-in.
+4. Tick **Start with Windows** in **Settings** if you want it to start at sign-in.
 
-## The tray menu
+## The app window
 
-Right-click the HoboDeck icon. The top lines show the deck's port, Discord's state and the current game.
+Double-click the HoboDeck icon in the tray, or right-click it and choose **Tiles...** or **Settings...**. The
+right-click menu also shows the deck's port, Discord's state and the current game, **Update to v...** when a new
+release is out, and **Exit** (Discord puts its own volumes back while HoboDeck is not running).
 
-| Item | What it does |
+The **Tiles** tab sets up [your tiles](#your-own-tiles). The **Settings** tab has:
+
+| Section | What it does |
 | --- | --- |
-| **Update to v...** | Shown when a new release is out (see [Updates](#updates)). |
-| **Tiles...** | The tile editor: pages, squares and game profiles. |
-| **Discord setup...** | Your Discord app's Client ID and Secret. |
-| **Screen** | Landscape or portrait, either way up, **Invert colours** and **Brightness**. |
-| **Install firmware on deck...** | Puts the firmware that came with this version on the deck. |
-| **Check for updates** | Asks GitHub straight away. |
-| **Start with Windows** | Starts HoboDeck at sign-in. |
-| **Start as administrator (for CPU temp)** | Needed for CPU temperature and fan tiles (see [below](#cpu-temperature-and-fans)). |
-| **Exit** | Closes HoboDeck. Discord puts its own volumes back while it is not running. |
+| **Screen** | Landscape or portrait, either way up, brightness, **Invert colours** and a fix for pale colours (see [Screen](#screen)). |
+| **Sounds** | Which output [sound tiles](#sounds) play through, and a second one if you want it. |
+| **Deck** | **Install firmware on deck...** puts the firmware that came with this version on the deck. |
+| **Discord** | **Discord setup...** holds your Discord app's Client ID and Secret. |
+| **Starting up** | **Start with Windows**, and **Start as administrator**, needed for CPU temperature and fan tiles (see [below](#cpu-temperature-and-fans)). |
+| **Updates** | The version you have, and **Check for updates...** to ask GitHub straight away. |
 
-Double-click the icon to open Discord setup, or the tile editor when the Discord page is off. When the deck
-needs newer firmware, a notification says so; click it to install.
+When the deck needs newer firmware, a notification says so; click it to install.
 
 ## The Discord page
 
@@ -85,7 +86,7 @@ Volumes you set on the deck are remembered per person and put back the next time
 
 ## Your own tiles
 
-Choose **Tiles...** in the tray menu. Changes go to the deck straight away.
+Open the **Tiles** tab. Changes go to the deck straight away.
 
 - **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. Tap the page name at
   the top left of the deck to go to the next page; the Discord page, if shown, comes first.
@@ -128,6 +129,17 @@ zero).
 | **Toggle** | Lit while on. The steps before a line of `---` turn it on, those after it turn it off; without `---`, the same steps run both ways. |
 | **Webhook** | Sends a web request: line 1 is `POST https://...` (or GET, PUT...), then any headers such as `Authorization: Bearer ...`, a blank line, and the body (JSON is sent as JSON). The tile shows **Sent**, or **Error 401**, **Timeout** or **Offline**, for a moment. |
 
+### Sounds
+
+| Square | Does |
+| --- | --- |
+| **Sound** | Plays a file: WAV, MP3, M4A, WMA, FLAC and whatever else Windows can decode. Each has its own volume, and a second tap can stop it, restart it or, for a loop, end it. Lit while playing; several can play at once. |
+| **Stop all sounds** | Stops every sound tile. |
+
+**Settings > Sounds** chooses the output. To let friends in a call hear them, install a virtual audio cable and
+pick it under **Also play through**, then make the cable your microphone in Discord. So that they still hear you
+too, open your real microphone's properties in Windows, go to **Listen**, and play it through the cable.
+
 ### Game profiles
 
 Under the page list, **Show this page while playing** takes programs such as `SnowRunner.exe`, separated by
@@ -139,7 +151,7 @@ goes back to the page you were on when it closes (unless you changed page in the
 Windows only lets a driver read these, so they need two extra steps:
 
 1. Install the free [PawnIO](https://pawnio.eu) driver (the tile editor has a **Get PawnIO** button).
-2. Choose **Start as administrator (for CPU temp)** in the tray menu. HoboDeck then starts with admin rights at
+2. Choose **Start as administrator** in **Settings**. HoboDeck then starts with admin rights at
    sign-in, through a scheduled task instead of the Startup shortcut.
 
 The readings come from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), which
@@ -155,9 +167,14 @@ offers that next. If anything goes wrong, the version you had stays, and it offe
 
 ## Screen
 
-**Screen** in the tray menu switches between landscape and portrait, either way up. If dark colours look
-white, toggle **Invert colours**: CYD panels differ. **Brightness** is a slider in the same menu. The deck
-remembers all of these.
+**Settings > Screen** switches between landscape and portrait, either way up, and sets the brightness. Each deck
+keeps its own screen settings, on the deck and on the PC, so you can swap between two.
+
+CYD boards are sold with two different display chips:
+
+- If dark colours look white, toggle **Invert colours**.
+- If colours look pale or muted, set **Colours** to **Washed-out fix**, then try the others in the list. Boards
+  that need inverted colours often need this too.
 
 ## Case
 
@@ -197,7 +214,7 @@ Never share `hobodeck.json` or `hobodeck.log` (it lists Discord user IDs).
 - **No deck found:** try another USB cable (some only charge) and port. The board's USB chip is a CH340; Windows
   usually installs its driver by itself.
 - **"The deck did not enter install mode":** click **Install** again, and when it says so, hold BOOT on the board, tap RST, then let go of BOOT.
-- **Colours look wrong or washed out:** toggle **Screen > Invert colours**.
+- **Colours look wrong or washed out:** see [Screen](#screen).
 - **CPU temperature or fans show nothing:** check PawnIO is installed and HoboDeck was started as administrator.
 - **A shortcut does nothing in a game:** some games ignore keys sent by other programs while they run as
   administrator; start HoboDeck as administrator too.
@@ -205,7 +222,7 @@ Never share `hobodeck.json` or `hobodeck.log` (it lists Discord user IDs).
 
 ## Uninstalling
 
-Untick **Start with Windows** in the tray menu, which removes the startup shortcut or the administrator task,
+Untick **Start with Windows** in **Settings**, which removes the startup shortcut or the administrator task,
 whichever is in use. Then choose **Exit** and delete the folder. To use the board for something else, flash
 other firmware over it.
 

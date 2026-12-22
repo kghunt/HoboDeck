@@ -57,12 +57,13 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop" };
         public static readonly string[] Names = {
             "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website",
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
-            "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)"
+            "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
+            "Sound (play a file)", "Stop all sounds"
         };
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
@@ -112,6 +113,10 @@ namespace HoboDeck
                     new[] { "Task Manager", "taskmgr", "Tasks" },
                     new[] { "Screenshots folder", TileActions.ScreenshotFolder, "Shots" },
                     new[] { "A web page", "https://www.youtube.com/", "YouTube" } };
+                case "sound": return new[] {
+                    new[] { "Tada", "C:\\Windows\\Media\\tada.wav\n100\n", "Tada" },
+                    new[] { "Chimes, quieter", "C:\\Windows\\Media\\chimes.wav\n60\nrestart", "Chimes" },
+                    new[] { "Alarm, looping until tapped", "C:\\Windows\\Media\\Alarm01.wav\n80\nloop", "Alarm" } };
                 case "ping": return new[] {
                     new[] { "Cloudflare DNS", "1.1.1.1", "Net" },
                     new[] { "Google DNS", "8.8.8.8", "Google" },
@@ -172,6 +177,10 @@ namespace HoboDeck
                 case "toggle": return "Toggle";
                 case "web": return "Value";
                 case "webhook": return "Webhook";
+                case "sound":
+                    try { string file = Path.GetFileNameWithoutExtension(SoundTile.Parse(t.Arg).File); return file == "" ? "Sound" : file; }
+                    catch (ArgumentException) { return "Sound"; }
+                case "soundstop": return "Stop sounds";
                 case "media":
                     int i = Array.IndexOf(Media, t.Arg);
                     return i >= 0 ? MediaNames[i] : "Media";
@@ -197,6 +206,8 @@ namespace HoboDeck
                 case "gtemp": case "ctemp": return 1;
                 case "ping": case "fan": case "net": case "web": return 5;
                 case "webhook": return 2;
+                case "sound": return 4;
+                case "soundstop": return 3;
                 case "clock": case "date": return 0;
                 case "timer": case "countdown": return 2;
                 case "audioout": return 4;
@@ -761,30 +772,76 @@ namespace HoboDeck
             Color.FromArgb(225, 60, 65), Color.FromArgb(160, 95, 225), Color.FromArgb(30, 175, 190)
         };
 
-        public TilesForm(Config config, Action<int> changed)
+        // Sound tiles: the file is in argBox.
+        readonly ComboBox againBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly TrackBar soundLevel = new TrackBar { Minimum = 0, Maximum = 20, TickFrequency = 5, AutoSize = false, AccessibleName = "Sound volume" };
+        readonly Button testSound = new Button { Text = "Test" };
+
+        // The window's two tabs.
+        readonly TabPanel tiles = new TabPanel();
+        readonly SettingsPage settings;
+        readonly Button[] tabs = new Button[2];
+        const int TabHeight = 38;
+
+        class TabPanel : Panel { public TabPanel() { DoubleBuffered = true; } }
+
+        public void ShowTab(int tab)
+        {
+            tiles.Visible = tab == 0;
+            settings.Visible = tab == 1;
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                tabs[i].ForeColor = i == tab ? Theme.Accent : Theme.Muted;
+                tabs[i].Tag = i == tab;
+                tabs[i].Invalidate();
+            }
+        }
+
+        void SaveSound()
+        {
+            if (loading || Current.Kind != "sound") return;
+            Current.Arg = new SoundTile { File = argBox.Text.Trim().Trim('"'), Volume = soundLevel.Value * 5, Again = SoundTile.AgainArgs[Math.Max(0, againBox.SelectedIndex)] }.ToString();
+            Commit();
+        }
+
+        public TilesForm(Config config, Action<int> changed, AppActions actions)
         {
             this.config = config;
             this.changed = changed;
             pages = config.PagesCopy();
             if (pages.Count == 0) pages.Add(StarterPage());
 
-            Text = "HoboDeck tiles";
+            Text = "HoboDeck";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(820, 470);
-            Font = SystemFonts.MessageBoxFont;
+            AutoScaleMode = AutoScaleMode.None;
+            Font = new Font("Segoe UI", 9f);
+            ClientSize = new Size(820, TabHeight + 474);
+            settings = new SettingsPage(config, actions);
+            foreach (Panel p in new Panel[] { tiles, settings }) p.SetBounds(0, TabHeight, 820, 474);
+            string[] tabNames = { "Tiles", "Settings" };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                int tab = i;
+                var b = new Button { Text = tabNames[i], FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(8 + i * 92, 2, 88, TabHeight - 4), Font = new Font("Segoe UI Semibold", 10f), Cursor = Cursors.Hand };
+                b.FlatAppearance.BorderSize = 0;
+                b.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 238, 255);
+                b.Click += delegate { ShowTab(tab); };
+                b.Paint += (s, e) => { if (true.Equals(b.Tag)) using (var line = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(line, 10, b.Height - 3, b.Width - 20, 3); };
+                tabs[i] = b;
+            }
+            tiles.Paint += DrawRing;
 
             discordBox.Location = new Point(14, 12);
             discordBox.Checked = config.DiscordEnabled;
             discordBox.CheckedChanged += delegate { config.SetDiscordEnabled(discordBox.Checked); changed(-1); };
-            Controls.Add(discordBox);
+            tiles.Controls.Add(discordBox);
 
-            Controls.Add(new Label { Text = "Pages", AutoSize = true, Location = new Point(14, 44) });
+            tiles.Controls.Add(new Label { Text = "Pages", AutoSize = true, Location = new Point(14, 44) });
             pageList.SetBounds(14, 64, 150, 250);
             pageList.SelectedIndexChanged += delegate { if (!loading && pageList.SelectedIndex >= 0) SelectPage(pageList.SelectedIndex); };
-            Controls.Add(pageList);
+            tiles.Controls.Add(pageList);
             var add = new Button { Text = "Add", Location = new Point(14, 322), Size = new Size(48, 28) };
             var rename = new Button { Text = "Rename", Location = new Point(65, 322), Size = new Size(60, 28) };
             var remove = new Button { Text = "Delete", Location = new Point(14, 354), Size = new Size(55, 28) };
@@ -814,14 +871,14 @@ namespace HoboDeck
                 Commit();
                 ShowPages(pageIndex);
             };
-            Controls.Add(new Label { Text = "Show this page while playing", AutoSize = true, Location = new Point(14, 390) });
+            tiles.Controls.Add(new Label { Text = "Show this page while playing", AutoSize = true, Location = new Point(14, 390) });
             gamesBox.SetBounds(14, 408, 150, 24);
             gamesBox.TextChanged += delegate {
                 if (loading) return;
                 pages[pageIndex].Games = gamesBox.Text.Trim();
                 Commit();
             };
-            Controls.Add(gamesBox);
+            tiles.Controls.Add(gamesBox);
             addGame.SetBounds(14, 436, 150, 26);
             addGame.Click += delegate {
                 string exe = CurrentGame == null ? null : CurrentGame();
@@ -829,14 +886,14 @@ namespace HoboDeck
                 if (pages[pageIndex].Plays(exe)) return;
                 gamesBox.Text = gamesBox.Text.Trim() == "" ? exe : gamesBox.Text.Trim().TrimEnd(',') + ", " + exe;
             };
-            Controls.Add(addGame);
+            tiles.Controls.Add(addGame);
             var tip = new ToolTip();
             tip.SetToolTip(gamesBox, "Programs such as SnowRunner.exe, separated by commas. The deck shows this page while one is played, then goes back.");
             up.Click += delegate { MovePage(-1); };
             down.Click += delegate { MovePage(1); };
-            Controls.AddRange(new Control[] { add, rename, remove, up, down });
+            tiles.Controls.AddRange(new Control[] { add, rename, remove, up, down });
 
-            Controls.Add(new Label { Text = "Click a square to change it (shown as in landscape)", AutoSize = true, Location = new Point(184, 44) });
+            tiles.Controls.Add(new Label { Text = "Click a square to change it (shown as in landscape)", AutoSize = true, Location = new Point(184, 44) });
             for (int i = 0; i < 6; i++)
             {
                 int s = i;
@@ -844,35 +901,35 @@ namespace HoboDeck
                 b.FlatAppearance.BorderSize = 2;
                 b.Click += delegate { SelectSquare(s); };
                 squares[i] = b;
-                Controls.Add(b);
+                tiles.Controls.Add(b);
             }
-            Controls.Add(new Label {
+            tiles.Controls.Add(new Label {
                 Text = "Changes go to the deck straight away. In portrait the squares run two to a row.",
                 Location = new Point(184, 272), Size = new Size(386, 40), ForeColor = SystemColors.GrayText
             });
 
             int x = 590;
-            Controls.Add(new Label { Text = "Square", AutoSize = true, Location = new Point(x, 44) });
+            tiles.Controls.Add(new Label { Text = "Square", AutoSize = true, Location = new Point(x, 44) });
             foreach (string n in TileKinds.Names) kindBox.Items.Add(n);
             kindBox.SetBounds(x, 64, 216, 24);
             kindBox.SelectedIndexChanged += delegate { if (!loading) KindChanged(); };
-            Controls.Add(kindBox);
-            Controls.Add(new Label { Text = "Label (blank for the default)", AutoSize = true, Location = new Point(x, 98) });
+            tiles.Controls.Add(kindBox);
+            tiles.Controls.Add(new Label { Text = "Label (blank for the default)", AutoSize = true, Location = new Point(x, 98) });
             labelBox.SetBounds(x, 118, 216, 24);
             labelBox.MaxLength = 24;
             labelBox.TextChanged += delegate { if (!loading) { Current.Label = labelBox.Text; Commit(); } };
-            Controls.Add(labelBox);
-            argLabel.Location = new Point(x, 152);
-            Controls.Add(argLabel);
+            tiles.Controls.Add(labelBox);
+            argLabel.Location = new Point(x, 150);
+            tiles.Controls.Add(argLabel);
             // Sits at the right of the caption row, in front of it, so a long caption never covers it.
             examples.AutoSize = true;
-            examples.Location = new Point(x + 216 - examples.PreferredWidth, 152);
+            examples.Location = new Point(x + 216 - examples.PreferredWidth, 150);
             examples.LinkClicked += delegate { ShowExamples(); };
-            Controls.Add(examples);
+            tiles.Controls.Add(examples);
             argBox.SetBounds(x, 172, 216, 24);
-            argBox.TextChanged += delegate { if (!loading && (Current.Kind == "open" || Current.Kind == "ping" || Current.Kind == "countdown")) { Current.Arg = argBox.Text.Trim(); Commit(); } };
+            argBox.TextChanged += delegate { if (!loading && (Current.Kind == "open" || Current.Kind == "ping" || Current.Kind == "countdown")) { Current.Arg = argBox.Text.Trim(); Commit(); } SaveSound(); };
             argBox.KeyDown += RecordShortcut;
-            Controls.Add(argBox);
+            tiles.Controls.Add(argBox);
             foreach (string n in TileKinds.MediaNames) mediaBox.Items.Add(n);
             mediaBox.SetBounds(x, 172, 216, 24);
             mediaBox.SelectedIndexChanged += delegate {
@@ -880,28 +937,28 @@ namespace HoboDeck
                 Current.Arg = TileKinds.Media[mediaBox.SelectedIndex];
                 Commit();
             };
-            Controls.Add(mediaBox);
+            tiles.Controls.Add(mediaBox);
             screenBox.SetBounds(x, 172, 216, 24);
             screenBox.SelectedIndexChanged += delegate {
                 if (loading || screenBox.SelectedIndex < 0) return;
                 Current.Arg = screenArgs[screenBox.SelectedIndex];
                 Commit();
             };
-            Controls.Add(screenBox);
+            tiles.Controls.Add(screenBox);
             fanBox.SetBounds(x, 172, 216, 24);
             fanBox.SelectedIndexChanged += delegate {
                 if (loading || fanBox.SelectedIndex < 0 || fanArgs[fanBox.SelectedIndex] == "") return;
                 Current.Arg = fanArgs[fanBox.SelectedIndex];
                 Commit();
             };
-            Controls.Add(fanBox);
+            tiles.Controls.Add(fanBox);
             choiceBox.SetBounds(x, 172, 216, 24);
             choiceBox.SelectedIndexChanged += delegate {
                 if (loading || choiceBox.SelectedIndex < 0) return;
                 Current.Arg = choiceArgs[choiceBox.SelectedIndex];
                 Commit();
             };
-            Controls.Add(choiceBox);
+            tiles.Controls.Add(choiceBox);
             presetBox.Items.Add("Or pick a common shortcut...");
             foreach (string[] p in TileKinds.KeyPresets) presetBox.Items.Add(p[0] + "  (" + p[1] + ")");
             presetBox.SetBounds(x, 202, 216, 24);
@@ -917,7 +974,7 @@ namespace HoboDeck
                 loading = false;
                 Commit();
             };
-            Controls.Add(presetBox);
+            tiles.Controls.Add(presetBox);
             stepsBox.SetBounds(x, 172, 216, 84);
             stepsBox.TextChanged += delegate {
                 if (loading) return;
@@ -925,7 +982,7 @@ namespace HoboDeck
                 Commit();
                 ShowStepsProblem();
             };
-            Controls.Add(stepsBox);
+            tiles.Controls.Add(stepsBox);
             outBox.SetBounds(x, 172, 216, 84);
             outBox.ItemCheck += (s, e) => {
                 if (loading) return;
@@ -936,21 +993,45 @@ namespace HoboDeck
                 Current.Arg = string.Join("\n", ids);
                 Commit();
             };
-            Controls.Add(outBox);
+            tiles.Controls.Add(outBox);
             browse.Location = new Point(x, 202);
+            soundLevel.SetBounds(x + 82, 201, 138, 30);
+            soundLevel.ValueChanged += delegate { SaveSound(); };
+            tiles.Controls.Add(soundLevel);
+            foreach (string n in SoundTile.AgainNames) againBox.Items.Add(n);
+            againBox.SetBounds(x, 234, 150, 24);
+            againBox.SelectedIndexChanged += delegate { SaveSound(); };
+            tiles.Controls.Add(againBox);
+            testSound.SetBounds(x + 156, 233, 60, 25);
+            testSound.Click += delegate {
+                string arg = Current.Arg;
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+                    string problem;
+                    try { problem = SoundBoard.Tap("test", arg); }
+                    catch (Exception e) { problem = e.Message; }
+                    if (problem != null) try { BeginInvoke((Action)delegate { hint.Text = problem + ". Check the file and try again."; }); } catch (InvalidOperationException) { }
+                });
+            };
+            tiles.Controls.Add(testSound);
             browse.Click += delegate {
+                if (Current.Kind == "sound")
+                {
+                    using (var d = new OpenFileDialog { Title = "Choose a sound", Filter = SoundBoard.Filter })
+                        if (d.ShowDialog(this) == DialogResult.OK) argBox.Text = d.FileName;
+                    return;
+                }
                 using (var d = new OpenFileDialog { Title = "Choose what the tile opens", Filter = "Programs|*.exe;*.lnk;*.bat;*.cmd|All files|*.*" })
                     if (d.ShowDialog(this) == DialogResult.OK) argBox.Text = d.FileName;
             };
-            Controls.Add(browse);
+            tiles.Controls.Add(browse);
             getDriver.Location = new Point(x, 202);
             getDriver.Click += delegate { CpuTemp.OpenDriverPage(); };
-            Controls.Add(getDriver);
+            tiles.Controls.Add(getDriver);
             // After installing PawnIO in the browser, coming back here updates the hint and hides the button.
             Activated += delegate { if (Current.Kind == "ctemp" || Current.Kind == "fan") { loading = true; ShowArg(); loading = false; } };
             hint.SetBounds(x, 262, 216, 100);
-            Controls.Add(hint);
-            Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 368) });
+            tiles.Controls.Add(hint);
+            tiles.Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 368) });
             colourBox.DrawMode = DrawMode.OwnerDrawFixed;
             foreach (string n in TileKinds.ColourNames) colourBox.Items.Add(n);
             colourBox.DrawItem += (s, e) => {
@@ -961,11 +1042,12 @@ namespace HoboDeck
             };
             colourBox.SetBounds(x, 388, 216, 24);
             colourBox.SelectedIndexChanged += delegate { if (!loading && colourBox.SelectedIndex >= 0) { Current.Colour = colourBox.SelectedIndex; Commit(); } };
-            Controls.Add(colourBox);
+            tiles.Controls.Add(colourBox);
 
             var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Location = new Point(731, 432), Size = new Size(75, 28) };
             close.Click += delegate { Close(); };
-            Controls.Add(close);
+            var form = this.Controls;
+            tiles.Controls.Add(close);
             AcceptButton = close;
             CancelButton = close;
 
@@ -974,7 +1056,11 @@ namespace HoboDeck
             // Captions behind everything, the link in front of its caption: the box below then keeps its top border.
             examples.SendToBack();
             argLabel.SendToBack();
-            Theme.Apply(this, "Tiles", "Choose what each square on the deck shows and does");
+            form.AddRange(tabs);
+            form.Add(tiles);
+            form.Add(settings);
+            Theme.Apply(this, "HoboDeck", "Set up your deck's tiles and settings");
+            ShowTab(0);
         }
 
         readonly TextBox gamesBox = new TextBox();
@@ -1070,13 +1156,12 @@ namespace HoboDeck
                 b.FlatAppearance.BorderColor = empty ? Theme.Border : Swatches[t.Colour % 6];
                 b.FlatAppearance.BorderSize = 2;
             }
-            Invalidate();
+            tiles.Invalidate();
         }
 
         // A ring around the chosen square, drawn on the window behind it, so it shows whatever the tile's colour.
-        protected override void OnPaint(PaintEventArgs e)
+        void DrawRing(object sender, PaintEventArgs e)
         {
-            base.OnPaint(e);
             if (slot < 0 || slot >= squares.Length || squares[slot] == null) return;
             Rectangle r = squares[slot].Bounds;
             r.Inflate(4, 4);
@@ -1217,7 +1302,11 @@ namespace HoboDeck
             if (fan) ListFans(t.Arg);
             bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net";
             bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
-            showArgLabel |= countdown || choice || steps || outputs;
+            bool sound = t.Kind == "sound";
+            SoundTile clip = sound ? SoundTile.Parse(t.Arg) : null;
+            soundLevel.Visible = againBox.Visible = testSound.Visible = sound;
+            if (sound) { soundLevel.Value = clip.Volume / 5; againBox.SelectedIndex = Array.IndexOf(SoundTile.AgainArgs, clip.Again); }
+            showArgLabel |= countdown || choice || steps || outputs || sound;
             argLabel.Visible = showArgLabel;
             examples.Visible = TileKinds.Examples(t.Kind) != null;
             choiceBox.Visible = choice;
@@ -1226,7 +1315,7 @@ namespace HoboDeck
             if (choice) ListChoices(t);
             if (steps) stepsBox.Text = (t.Arg ?? "").Replace("\n", "\r\n");
             if (outputs) ListOutputs(t.Arg);
-            argBox.Visible = keys || open || ping || countdown;
+            argBox.Visible = keys || open || ping || countdown || sound;
             argBox.ReadOnly = keys;
             presetBox.Visible = keys;
             if (keys)
@@ -1235,20 +1324,22 @@ namespace HoboDeck
                 presetBox.SelectedIndex = preset + 1;
             }
             argBox.BackColor = SystemColors.Window;
-            browse.Visible = open;
+            browse.Visible = open || sound;
             getDriver.Visible = (t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled;
             mediaBox.Visible = media;
             argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
                          : t.Kind == "clock" ? "Format" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
                          : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
-                         : outputs ? "Outputs to switch between" : "Action";
-            argBox.Text = keys || open || ping || countdown ? t.Arg : "";
+                         : outputs ? "Outputs to switch between" : sound ? "Sound file" : "Action";
+            argBox.Text = keys || open || ping || countdown ? t.Arg : sound ? clip.File : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
             labelBox.Enabled = colourBox.Enabled = t.Kind != "";
             switch (t.Kind)
             {
                 case "keys": hint.Text = "Sent to whichever window is in front, so it reaches your game. Backspace clears it. Shortcuts Windows keeps for itself, such as Win+Alt+G, are in the list."; break;
                 case "screenshot": hint.Text = "Saved to " + TileActions.ScreenshotFolder + ". The screen in front is the one your game is on."; break;
+                case "sound": hint.Text = "WAV, MP3, M4A, WMA, FLAC and more. The slider sets this tile's volume. Lit while playing. Choose the output, and how friends can hear it, on the Settings tab."; break;
+                case "soundstop": hint.Text = "Stops every sound tile that is playing."; break;
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;

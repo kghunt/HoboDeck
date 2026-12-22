@@ -23,7 +23,7 @@ namespace HoboDeck
 
     class Extras
     {
-        public static readonly string[] Kinds = { "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook" };
+        public static readonly string[] Kinds = { "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop" };
 
         // Stopwatches, countdowns and toggles, by tile id. They start afresh when HoboDeck restarts.
         class Timing { public DateTime Started; public TimeSpan Before; public bool Running, Done, Beeped; }
@@ -33,7 +33,7 @@ namespace HoboDeck
         readonly Fetcher fetcher = new Fetcher();
 
         public static bool IsExtra(string kind) { return Array.IndexOf(Kinds, kind) >= 0; }
-        public static bool Tappable(string kind) { return kind == "timer" || kind == "countdown" || kind == "audioout" || kind == "macro" || kind == "toggle" || kind == "webhook"; }
+        public static bool Tappable(string kind) { return kind == "timer" || kind == "countdown" || kind == "audioout" || kind == "macro" || kind == "toggle" || kind == "webhook" || kind == "sound" || kind == "soundstop"; }
 
         Timing Get(string id)
         {
@@ -71,6 +71,8 @@ namespace HoboDeck
                 case "audioout": return AudioOutputs.Next(d.Arg);
                 case "macro": Macro.Run(d.Arg); return null;
                 case "webhook": return Webhook.Send(d.Arg);
+                case "sound": return SoundBoard.Tap(id, d.Arg);
+                case "soundstop": SoundBoard.StopAll(); return null;
                 case "toggle":
                     bool on;
                     lock (toggles) { toggles.TryGetValue(id, out on); on = !on; toggles[id] = on; }
@@ -139,6 +141,10 @@ namespace HoboDeck
                 case "audioout":
                     string name = AudioOutputs.CurrentName();
                     v.Detail = name ?? "No output";
+                    break;
+                case "sound":
+                    v.Lit = SoundBoard.IsPlaying(id);
+                    v.Detail = v.Lit ? "Playing" : "";
                     break;
                 case "webhook":
                     v.Detail = Webhook.Describe(d.Arg);

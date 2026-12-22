@@ -6,7 +6,7 @@
 //                U <id> <name> <vol> <mute> <speaking> | G <name> <vol> <mute>   (Discord page)
 //                K <slot 0-5> <id> <label> <value> <detail> <bar %, -1 for none> <colour 0-5> <lit 0/1>   (custom page)
 //                END | SPK <id> <0/1> | PING | SHOT
-//                CFG <rotation 0-3> <invert 0/1> <brightness %>   (remembered by the deck)
+//                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page)
 //                T <id> p (a custom tile was tapped)
@@ -19,7 +19,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 8;
+static const int FIRMWARE_VERSION = 9;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -56,6 +56,7 @@ int screenW, screenH, cols, rows, cellW, cellH, tileW, tileH;
 int rotation = 1;
 bool invertColours = true;
 int brightness = 100;           // percent
+int gammaMode = 0;              // 0 = the display library's own table, 1-4 = see applyGamma
 uint32_t brightnessChanged = 0;  // when it last moved; 0 = already saved
 
 Preferences prefs;
@@ -111,6 +112,27 @@ void applyScreen() {
   spr.deleteSprite();
   spr.createSprite(tileW, tileH);
   tft.fillScreen(C_BG);
+}
+
+// CYDs are sold with two display chips. The library's gamma table suits the ILI9341; on boards with an
+// ST7789 (usually the ones that need inverted colours) it looks washed out. Changing the curve makes
+// the chip drop that table for one of its own.
+void applyGamma() {
+  static const uint8_t positive[] = {0x0F, 0x2A, 0x28, 0x08, 0x0E, 0x08, 0x54, 0xA9, 0x43, 0x0A, 0x0F, 0x00, 0x00, 0x00, 0x00};
+  static const uint8_t negative[] = {0x00, 0x15, 0x17, 0x07, 0x11, 0x06, 0x2B, 0x56, 0x3C, 0x05, 0x10, 0x0F, 0x3F, 0x3F, 0x0F};
+  static const uint8_t curves[] = {1, 1, 4, 2, 8};
+  uint8_t curve = curves[gammaMode];
+  tft.writecommand(0x26);
+  tft.writedata(curve == 2 ? 1 : 2);  // a different one first, or the chip ignores the change
+  delay(120);
+  tft.writecommand(0x26);
+  tft.writedata(curve);
+  if (gammaMode) return;
+  // Back to what tft.init() set.
+  tft.writecommand(0xE0);
+  for (uint8_t v : positive) tft.writedata(v);
+  tft.writecommand(0xE1);
+  for (uint8_t v : negative) tft.writedata(v);
 }
 
 void setAwake(bool on) {
@@ -375,6 +397,12 @@ void handleLine(char *s) {
       brightnessChanged = millis() | 1;
       setAwake(true);
     }
+    int g = n >= 5 ? constrain(atoi(f[4]), 0, 4) : gammaMode;
+    if (g != gammaMode) {
+      gammaMode = g;
+      prefs.putInt("gamma", g);
+      applyGamma();
+    }
     if (r == rotation && inv == invertColours) return;
     rotation = r;
     invertColours = inv;
@@ -480,6 +508,8 @@ void setup() {
   rotation = prefs.getInt("rotation", 1) & 3;
   invertColours = prefs.getBool("invert", true);  // some CYD panels need this, some do not
   brightness = constrain(prefs.getInt("brightness", 100), 5, 100);
+  gammaMode = constrain(prefs.getInt("gamma", 0), 0, 4);
+  if (gammaMode) applyGamma();
   applyScreen();
   ledcAttach(TFT_BL, 5000, 8);  // after tft.init(), which sets the pin up as a plain output
   setAwake(true);
@@ -507,7 +537,8 @@ void loop() {
   if (!linked) {
     if (now - lastHello > 1000) {
       lastHello = now;
-      Serial.printf("CYDDECK\t%d\n", FIRMWARE_VERSION);
+      // The chip's own id lets the PC keep separate screen settings for each deck.
+      Serial.printf("CYDDECK\t%d\t%012llx\t%d\t%d\t%d\t%d\n", FIRMWARE_VERSION, ESP.getEfuseMac(), rotation, invertColours ? 1 : 0, brightness, gammaMode);
     }
     if (awake && now - lastActive > SLEEP_MS) setAwake(false);
   }
