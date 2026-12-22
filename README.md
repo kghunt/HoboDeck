@@ -32,8 +32,8 @@ tray app, and needs no account or subscription.
 ## What you need
 
 - An **ESP32-2432S028R**, often sold as the "Cheap Yellow Display" or CYD: a 2.8-inch 320x240 touchscreen with
-  an ESP32 on the back. For example, [this one on Amazon UK](https://www.amazon.co.uk/dp/B0F24X83FC).
-  The printed [case](#case) is made for the version with a **USB-C** port.
+  an ESP32 on the back. For example, [this USB-C one on Amazon UK](https://www.amazon.co.uk/dp/B0F24X83FC), the board HoboDeck was
+  built and tested on, which fits the printed [case](#case). The case is made for the **USB-C** version.
 - A USB cable that carries data, not just power.
 - A Windows 10 or 11 PC (64-bit).
 
