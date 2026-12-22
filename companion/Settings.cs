@@ -14,6 +14,7 @@ namespace HoboDeck
         public Action ToggleStartup = delegate { }, ToggleAdmin = delegate { };
         public Action DiscordSetup = delegate { }, InstallFirmware = delegate { }, CheckForUpdate = delegate { };
         public Action ScreenChanged = delegate { };
+        public Action<int, int, int> TilesSwapped = delegate { };   // page, and the two squares
     }
 
     class SettingsPage : Panel

@@ -58,14 +58,15 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic" };
         public static readonly string[] Names = {
             "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website",
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
-            "Sound (play a file)", "Stop all sounds"
+            "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic"
         };
+        public static bool IsDiscord(string kind) { return kind == "whisper" || kind == "dmic"; }
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
         // Examples for the tiles that take more than a click to set up: what the menu says, the setting, and the tile's label.
@@ -186,7 +187,8 @@ namespace HoboDeck
                     int i = Array.IndexOf(Media, t.Arg);
                     return i >= 0 ? MediaNames[i] : "Media";
                 case "mute": return "Sound";
-                case "mic": return "Mic";
+                case "mic": case "dmic": return "Mic";
+                case "whisper": return "Whisper";
                 case "open":
                     if (string.IsNullOrEmpty(t.Arg)) return "Open";
                     Uri uri;
@@ -212,7 +214,7 @@ namespace HoboDeck
                 case "clock": case "date": return 0;
                 case "timer": case "countdown": return 2;
                 case "audioout": return 4;
-                case "mic": case "mute": return 3;
+                case "mic": case "mute": case "dmic": return 3;
                 case "screenshot": case "snip": return 2;
                 case "media": return 4;
                 default: return 1;
@@ -741,9 +743,12 @@ namespace HoboDeck
     class TilesForm : Form
     {
         readonly Config config;
+        readonly Action<int, int, int> swapped;
         readonly Action<int> changed;   // passes the page being edited, so the deck can show it
         List<TilePage> pages;
         int pageIndex, slot;
+        int dragFrom = -1, dropOn = -1;   // the square being dragged, once it has moved, and the one under it
+        Point dragStart;
         bool loading;
 
         readonly CheckBox discordBox = new CheckBox { Text = "Show the Discord page", AutoSize = true, AutoCheck = false };
@@ -810,6 +815,7 @@ namespace HoboDeck
         {
             this.config = config;
             this.changed = changed;
+            swapped = actions.TilesSwapped;
             pages = config.PagesCopy();
             if (pages.Count == 0) pages.Add(StarterPage());
 
@@ -909,18 +915,21 @@ namespace HoboDeck
             down.Click += delegate { MovePage(1); };
             tiles.Controls.AddRange(new Control[] { add, rename, remove, up, down });
 
-            tiles.Controls.Add(new Label { Text = "Click a square to change it (shown as in landscape)", AutoSize = true, Location = new Point(184, 44) });
+            tiles.Controls.Add(new Label { Text = "Click a square to change it, or drag it to swap places", AutoSize = true, Location = new Point(184, 44) });
             for (int i = 0; i < 6; i++)
             {
                 int s = i;
                 var b = new Button { FlatStyle = FlatStyle.Flat, Size = new Size(124, 96), Location = new Point(184 + (i % 3) * 130, 64 + (i / 3) * 102) };
                 b.FlatAppearance.BorderSize = 2;
                 b.Click += delegate { SelectSquare(s); };
+                b.MouseDown += (o, e) => { dragStart = e.Location; dragFrom = dropOn = -1; };
+                b.MouseMove += (o, e) => DragSquare(s, e);
+                b.MouseUp += (o, e) => DropSquare(e);
                 squares[i] = b;
                 tiles.Controls.Add(b);
             }
             tiles.Controls.Add(new Label {
-                Text = "Changes go to the deck straight away. In portrait the squares run two to a row.",
+                Text = "Changes go to the deck straight away. The squares are shown as in landscape; in portrait they run two to a row.",
                 Location = new Point(184, 272), Size = new Size(386, 40), ForeColor = SystemColors.GrayText
             });
 
@@ -1179,6 +1188,41 @@ namespace HoboDeck
             ShowPages(to);
         }
 
+        void DragSquare(int from, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || pages[pageIndex].Tiles[from].Kind == "") return;
+            Size slack = SystemInformation.DragSize;
+            if (dragFrom < 0 && Math.Abs(e.X - dragStart.X) < slack.Width && Math.Abs(e.Y - dragStart.Y) < slack.Height) return;
+            dragFrom = from;
+            Point at = new Point(squares[from].Left + e.X, squares[from].Top + e.Y);
+            int over = Array.FindIndex(squares, b => b.Bounds.Contains(at));
+            squares[from].Cursor = over < 0 ? Cursors.No : Cursors.SizeAll;
+            if (over == dropOn) return;
+            dropOn = over;
+            DrawSquares();
+        }
+
+        void DropSquare(MouseEventArgs e)
+        {
+            int from = dragFrom, to = dropOn;
+            dragFrom = dropOn = -1;
+            if (from < 0) return;
+            squares[from].Cursor = Cursors.Default;
+            if (e.Button == MouseButtons.Left && to >= 0 && to != from) SwapSquares(from, to);
+            else DrawSquares();
+        }
+
+        void SwapSquares(int from, int to)
+        {
+            List<TileDef> t = pages[pageIndex].Tiles;
+            TileDef moved = t[from];
+            t[from] = t[to];
+            t[to] = moved;
+            swapped(pageIndex, from, to);
+            Commit();
+            SelectSquare(to);
+        }
+
         void DrawSquares()
         {
             for (int i = 0; i < 6; i++)
@@ -1198,8 +1242,9 @@ namespace HoboDeck
         // A ring around the chosen square, drawn on the window behind it, so it shows whatever the tile's colour.
         void DrawRing(object sender, PaintEventArgs e)
         {
-            if (slot < 0 || slot >= squares.Length || squares[slot] == null) return;
-            Rectangle r = squares[slot].Bounds;
+            int on = dropOn >= 0 ? dropOn : slot;   // while dragging, where the tile would land
+            if (on < 0 || on >= squares.Length || squares[on] == null) return;
+            Rectangle r = squares[on].Bounds;
             r.Inflate(4, 4);
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using (var pen = new Pen(Theme.Accent, 3)) e.Graphics.DrawRectangle(pen, r);
@@ -1378,6 +1423,8 @@ namespace HoboDeck
                 case "soundstop": hint.Text = "Stops every sound tile that is playing."; break;
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
+                case "whisper": hint.Text = "Turns everyone in your Discord call down so you can concentrate; tap again to put them back. Needs Discord set up on the Settings tab."; break;
+                case "dmic": hint.Text = "Mutes you in Discord, so your call sees it. It follows Discord's own mute button too. Needs Discord set up on the Settings tab."; break;
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
                 case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com"; break;
                 case "ping": hint.Text = "A name or IP address, such as 1.1.1.1, your router or a game server. Pinged every 2 seconds while the page is on the deck."; break;

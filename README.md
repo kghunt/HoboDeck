@@ -77,7 +77,9 @@ When the deck needs newer firmware, a notification says so; click it to install.
 - **Hold** a tile to mute or unmute it. Changing the volume also unmutes.
 - A green border means that person is speaking.
 - The orange tile at the bottom right is the current game.
-- Tap **Whisper** in the top bar to turn everyone in the call down to 10% while you concentrate, and tap
+- In a call, free squares show **Whisper** and **Mic**, which mutes you in Discord itself. As people join they give
+  up their squares: first **Whisper**, which moves to the top bar, then **Mic**. With no game running, **Mic** always has room.
+- Tap **Whisper** to turn everyone in the call down to 10% while you concentrate, and tap
   it again to put them all back. Anyone you adjust while whispering keeps the volume you give them. The
   level is `WhisperVolume` in `hobodeck.json`.
 - With more than five people, tap `<` or `>` in the top bar to change page.
@@ -88,6 +90,7 @@ Volumes you set on the deck are remembered per person and put back the next time
 
 Open the **Tiles** tab. Changes go to the deck straight away.
 
+- **Squares:** click one to change it, or drag it onto another to swap them.
 - **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. Tap the page name at
   the top left of the deck to go to the next page; the Discord page, if shown, comes first.
 - **Page to start on:** the page the deck shows when HoboDeck starts or the deck is plugged in. A
@@ -121,6 +124,7 @@ zero).
 | **Keyboard shortcut** | Click the box, then press the shortcut (Backspace clears it). It goes to the window in front, so it works in games. The list under it has common ones Windows will not let you record by pressing them: Xbox Game Bar's **Record that** (Win+Alt+G, the last 30 s), recording and screenshots, AMD **Save Instant Replay** (Ctrl+Shift+S), the Steam overlay, Alt+Tab, Task Manager, clipboard history and more. |
 | **Media control** | Play/pause, next, previous, stop, volume up or down. |
 | **Mute PC sound**, **Mute microphone** | Lit while muted. |
+| **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
 | **Open** | A program, file, folder, web address or link such as `steam://rungameid/...` or `ms-settings:sound`. |

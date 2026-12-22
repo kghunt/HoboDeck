@@ -101,7 +101,7 @@ namespace HoboDeck
             return null;
         }
 
-        static void Stop(string id)
+        public static void Stop(string id)
         {
             lock (gate)
             {

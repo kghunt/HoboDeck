@@ -410,7 +410,7 @@ namespace HoboDeck
         readonly Deck deck = new Deck();
         readonly NotifyIcon icon;
         readonly List<Participant> demo;
-        bool demoWhisper;
+        bool demoWhisper, demoMuted;
         readonly Stats stats = new Stats();
         readonly Pinger pinger = new Pinger();
         readonly Extras extras = new Extras();
@@ -484,7 +484,7 @@ namespace HoboDeck
             }
             Log.Write(CpuTemp.IsAdmin ? "running as administrator" : "running without admin rights");
             deck.Start();
-            if (DiscordOn) StartDiscord();
+            if (DiscordNeeded) StartDiscord();
             if (demo == null && config.IsNew)
                 OnceRunning(() => {
                     balloonClick = () => ShowApp(0);
@@ -509,6 +509,12 @@ namespace HoboDeck
         {
             int page = config.PagesNow.FindIndex(p => p.First);
             return page < 0 ? 0 : page + (DiscordOn ? 1 : 0);
+        }
+
+        // Whisper and Discord mic tiles work with the Discord page turned off too.
+        bool DiscordNeeded
+        {
+            get { return DiscordOn || (config.DiscordReady && config.PagesNow.Exists(p => p.Tiles.Exists(t => TileKinds.IsDiscord(t.Kind)))); }
         }
 
         void StartDiscord()
@@ -636,10 +642,15 @@ namespace HoboDeck
                 StartsWithWindows = () => adminStart || File.Exists(StartupLink), StartsAsAdmin = () => adminStart,
                 ToggleStartup = ToggleStartup, ToggleAdmin = ToggleAdmin,
                 DiscordSetup = ShowSetup, InstallFirmware = () => ShowFlash(false), CheckForUpdate = () => CheckForUpdate(true),
-                ScreenChanged = () => deck.Send(config.ScreenLine())
+                ScreenChanged = () => deck.Send(config.ScreenLine()),
+                TilesSwapped = (page, a, b) => {
+                    string from = "p" + page + "s" + a, to = "p" + page + "s" + b;
+                    extras.Swap(from, to);
+                    lock (notes) Extras.Swap(notes, from, to);
+                }
             };
             tilesForm = new TilesForm(config, page => {
-                if (DiscordOn) StartDiscord();
+                if (DiscordNeeded) StartDiscord();
                 // Show the page being edited, so changes can be seen on the deck.
                 if (page >= 0) activeTab = page + (DiscordOn ? 1 : 0);
                 deck.Refresh();
@@ -698,12 +709,59 @@ namespace HoboDeck
             Log.Write("tile " + t.Kind);
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = extra ? extras.Tap(id, t) : TileActions.Run(t); }
+                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 if (note != null) lock (notes) notes[id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
                 deck.Refresh();
             });
+        }
+
+        // Whisper or the Discord mic, from a tile or the Discord page. Returns a short note, or null.
+        string TapDiscord(string kind)
+        {
+            if (kind == "dmic")
+            {
+                if (demo != null) demoMuted = !demoMuted;
+                else if (!discord.ToggleSelfMute()) return "No Discord";
+            }
+            else if (demo != null) demoWhisper = !demoWhisper;
+            else
+            {
+                if (!discord.Whispering && discord.People().Count == 0) return "Nobody to turn down";
+                discord.ToggleWhisper();
+            }
+            return null;
+        }
+
+        void DescribeDiscord(string kind, out string detail, out bool lit)
+        {
+            if (kind == "dmic")
+            {
+                bool? muted = demo != null ? demoMuted : discord.SelfMuted;
+                lit = muted == true;
+                detail = muted == null ? "No Discord" : lit ? "Muted" : "On";
+                return;
+            }
+            lit = demo != null ? demoWhisper : discord.Whispering;
+            detail = lit ? "On" : demo == null && discord.ChannelName == null ? "Not in a call" : "Off";
+        }
+
+        // Where the call buttons go on the Discord page: { mic, whisper }, -1 for no room. They take the last
+        // free squares, so they stay put as people join, and whisper is the first to give way.
+        public static int[] CallButtons(int people, bool game)
+        {
+            int last = game ? 4 : 5;
+            if (people > 5) return new[] { game ? -1 : 5, -1 };   // the sixth square is never a person's
+            return new[] { last >= people ? last : -1, last - 1 >= people ? last - 1 : -1 };
+        }
+
+        string CallButton(int slot, string kind)
+        {
+            string detail;
+            bool lit;
+            DescribeDiscord(kind, out detail, out lit);
+            return string.Join("\t", "K", slot, kind, TileKinds.DefaultLabel(new TileDef { Kind = kind }), "", detail, -1, TileKinds.DefaultColour(kind), lit ? 1 : 0);
         }
 
         string TileLine(int pageIndex, int slot, TileDef t)
@@ -742,6 +800,10 @@ namespace HoboDeck
                     bool? muted = AudioEndpoint.Muted(t.Kind == "mic");
                     lit = muted == true;
                     detail = muted == null ? (t.Kind == "mic" ? "No mic" : "No output") : muted.Value ? "Muted" : "On";
+                    break;
+                case "whisper":
+                case "dmic":
+                    DescribeDiscord(t.Kind, out detail, out lit);
                     break;
                 case "keys":
                     if (!string.IsNullOrWhiteSpace(t.Label)) detail = t.Arg;
@@ -882,11 +944,7 @@ namespace HoboDeck
                     if (count > 0) activeTab = (activeTab + 1) % count;
                 }
                 else if (id.StartsWith("p") && id.Contains("s")) RunTile(id);
-                else if (id == "whisper")
-                {
-                    if (demo == null) discord.ToggleWhisper();
-                    else demoWhisper = !demoWhisper;
-                }
+                else if (TileKinds.IsDiscord(id)) TapDiscord(id);
                 else if (id == "game") games.Apply(action);
                 else if (demo != null)
                 {
@@ -923,10 +981,17 @@ namespace HoboDeck
             bool whisper = demo != null ? demoWhisper : discord.Whispering;
             var lines = new List<string> { config.ScreenLine(),
                 "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) + "\t" + (whisper ? 1 : 0) + "\t" + tab + "\tD" };
-            foreach (Participant p in demo ?? discord.People())
+            List<Participant> people = demo ?? discord.People();
+            foreach (Participant p in people)
                 lines.Add(string.Join("\t", "U", p.Id, Text.Field(p.Name, 30), p.Volume, p.Muted ? 1 : 0, p.Speaking ? 1 : 0));
             GameState g = games.Current;
             if (g != null) lines.Add(string.Join("\t", "G", Text.Field(g.Name, 30), g.Volume, g.Muted ? 1 : 0));
+            if (channel != null)
+            {
+                int[] at = CallButtons(people.Count, g != null);
+                if (at[0] >= 0) lines.Add(CallButton(at[0], "dmic"));
+                if (at[1] >= 0 && (people.Count > 0 || whisper)) lines.Add(CallButton(at[1], "whisper"));
+            }
             lines.Add("END");
             return lines;
         }

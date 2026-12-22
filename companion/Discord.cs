@@ -48,12 +48,48 @@ namespace HoboDeck
         string status = "Starting";
         bool askUser;            // show Discord's permission prompt on the next connection
         bool triedRefresh;
+        bool? selfMute;          // null until Discord has said
+        bool selfDeaf;
 
         public Discord(Config config) { this.config = config; }
 
         public string Status { get { lock (gate) return status; } }
         public string ChannelName { get { lock (gate) return channelName; } }
         public bool Whispering { get { lock (gate) return whispering; } }
+
+        // Your own microphone in Discord: true while muted (or deafened), null while not connected.
+        public bool? SelfMuted { get { lock (gate) return selfMute == null ? (bool?)null : selfMute.Value || selfDeaf; } }
+
+        // Like the microphone button in Discord: unmuting also undeafens.
+        public bool ToggleSelfMute()
+        {
+            var args = new Dictionary<string, object>();
+            lock (gate)
+            {
+                if (selfMute == null) return false;
+                bool on = !(selfMute.Value || selfDeaf);
+                args["mute"] = on;
+                if (selfDeaf) args["deaf"] = false;
+                selfMute = on;
+                selfDeaf = false;
+            }
+            try { Send("SET_VOICE_SETTINGS", args); }
+            catch (Exception e) { Log.Write("discord mute failed: " + e.Message); return false; }
+            Changed();
+            return true;
+        }
+
+        void VoiceSettings(Dictionary<string, object> data)
+        {
+            bool changed = false;
+            lock (gate)
+            {
+                object v;
+                if (data != null && data.TryGetValue("mute", out v) && v is bool) { changed |= selfMute != (bool)v; selfMute = (bool)v; }
+                if (data != null && data.TryGetValue("deaf", out v) && v is bool) { changed |= selfDeaf != (bool)v; selfDeaf = (bool)v; }
+            }
+            if (changed) Changed();
+        }
 
         // Turns everyone in the call down to the whisper volume, or puts them back.
         public void ToggleWhisper()
@@ -164,7 +200,7 @@ namespace HoboDeck
                     if (pipe != null) pipe.Dispose();
                     pipe = null;
                     // Discord itself puts every volume back when the app disconnects.
-                    lock (gate) { people.Clear(); channelId = channelName = null; whisper.Clear(); whispering = false; }
+                    lock (gate) { people.Clear(); channelId = channelName = null; whisper.Clear(); whispering = false; selfMute = null; selfDeaf = false; }
                     Changed();
                 }
                 wake.WaitOne(3000);
@@ -226,6 +262,12 @@ namespace HoboDeck
                     SetStatus("Not in a voice channel");
                     Subscribe("VOICE_CHANNEL_SELECT", null, true);
                     Send("GET_SELECTED_VOICE_CHANNEL", new Dictionary<string, object>());
+                    Subscribe("VOICE_SETTINGS_UPDATE", null, true);
+                    Send("GET_VOICE_SETTINGS", new Dictionary<string, object>());
+                    break;
+                case "GET_VOICE_SETTINGS":
+                case "SET_VOICE_SETTINGS":
+                    VoiceSettings(data);
                     break;
                 case "GET_SELECTED_VOICE_CHANNEL":
                     EnterChannel(data);
@@ -252,6 +294,7 @@ namespace HoboDeck
                 config.SetTokens(null, null);
                 throw new SetupException("Reconnect Discord in the tray app");
             }
+            if (cmd == "SET_VOICE_SETTINGS") Send("GET_VOICE_SETTINGS", new Dictionary<string, object>());   // show what it really is
             if (cmd == "AUTHORIZE") throw new SetupException("Discord permission was not given");
         }
 
@@ -265,6 +308,9 @@ namespace HoboDeck
                     break;
                 case "VOICE_CHANNEL_SELECT":
                     Send("GET_SELECTED_VOICE_CHANNEL", new Dictionary<string, object>());
+                    break;
+                case "VOICE_SETTINGS_UPDATE":
+                    VoiceSettings(data);
                     break;
                 case "VOICE_STATE_CREATE":
                 case "VOICE_STATE_UPDATE":

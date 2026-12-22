@@ -35,6 +35,25 @@ namespace HoboDeck
         public static bool IsExtra(string kind) { return Array.IndexOf(Kinds, kind) >= 0; }
         public static bool Tappable(string kind) { return kind == "timer" || kind == "countdown" || kind == "audioout" || kind == "macro" || kind == "toggle" || kind == "webhook" || kind == "sound" || kind == "soundstop"; }
 
+        // Two tiles have changed places: a running stopwatch or a lit toggle goes with its tile.
+        public void Swap(string a, string b)
+        {
+            lock (timing) Swap(timing, a, b);
+            lock (toggles) Swap(toggles, a, b);
+            SoundBoard.Stop(a);
+            SoundBoard.Stop(b);
+        }
+
+        public static void Swap<T>(Dictionary<string, T> d, string a, string b)
+        {
+            T x, y;
+            bool hadA = d.TryGetValue(a, out x), hadB = d.TryGetValue(b, out y);
+            d.Remove(a);
+            d.Remove(b);
+            if (hadA) d[b] = x;
+            if (hadB) d[a] = y;
+        }
+
         Timing Get(string id)
         {
             Timing t;

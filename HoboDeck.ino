@@ -5,6 +5,7 @@
 //   PC -> deck   BEGIN <title> <message> <whisper 0/1> <tab name, empty for none> <D = Discord page, C = custom page>
 //                U <id> <name> <vol> <mute> <speaking> | G <name> <vol> <mute>   (Discord page)
 //                K <slot 0-5> <id> <label> <value> <detail> <bar %, -1 for none> <colour 0-5> <lit 0/1>   (custom page)
+//                On the Discord page K puts a button in a square with nobody in it; its tap is T <id> p.
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
@@ -19,7 +20,7 @@
 #include <XPT2046_Touchscreen.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 11;
+static const int FIRMWARE_VERSION = 12;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -85,14 +86,25 @@ uint32_t pressAt = 0, lastTouch = 0;
 int pageCount() { return userCount == 0 ? 1 : (userCount + USERS_PER_PAGE - 1) / USERS_PER_PAGE; }
 
 Tile *tileAt(int slot) {
-  if (mode == 'C') return (slot >= 0 && slot < 6 && custom[slot].id[0]) ? &custom[slot] : nullptr;
-  if (slot == GAME_SLOT) return game.id[0] ? &game : nullptr;
+  if (slot < 0 || slot > 5) return nullptr;
+  Tile *button = custom[slot].id[0] ? &custom[slot] : nullptr;
+  if (mode == 'C') return button;
+  if (slot == GAME_SLOT) return game.id[0] ? &game : button;
   int i = page * USERS_PER_PAGE + slot;
-  return (slot >= 0 && i < userCount) ? &users[i] : nullptr;
+  return i < userCount ? &users[i] : button;
+}
+
+// A custom tile, or a button on the Discord page, rather than someone's volume.
+bool isButton(Tile *t) { return t >= custom && t < custom + 6; }
+
+// The Discord page has room for a Whisper square, so the top bar does not need one.
+bool whisperSquare() {
+  for (int s = 0; s < 6; s++) if (!strcmp(custom[s].id, "whisper") && tileAt(s) == &custom[s]) return true;
+  return false;
 }
 
 bool paged() { return linked && mode == 'D' && pageCount() > 1; }
-bool showWhisper() { return linked && mode == 'D' && (userCount > 0 || whisper); }
+bool showWhisper() { return linked && mode == 'D' && (userCount > 0 || whisper) && !whisperSquare(); }
 int tabW() { return linked && tabName[0] ? tft.textWidth(tabName, 2) + 24 : 0; }
 int whisperX() { return screenW - WHISPER_W - (paged() ? PAGER_W : 4); }
 
@@ -242,7 +254,7 @@ void drawTile(int slot) {
     tft.fillRect(x, y, tileW, tileH, C_BG);
     return;
   }
-  if (mode == 'C') {
+  if (isButton(t)) {
     drawCustom(slot, t);
     return;
   }
@@ -394,7 +406,7 @@ void drawAll() {
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_DIM, C_BG);
     tft.drawString(fit(tft, message, screenW - 8, 2), screenW / 2, HEADER_H + cellH / 2, 2);
-    drawTile(GAME_SLOT);
+    for (int s = 3; s < 6; s++) drawTile(s);  // the game and call buttons
     return;
   }
   for (int s = 0; s < 6; s++) drawTile(s);
@@ -567,7 +579,7 @@ void readTouch() {
                 : constrain((pressY - HEADER_H) / cellH, 0, rows - 1) * cols + min(pressX / cellW, cols - 1);
       if (linked && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
       if (pressSlot == WHISPER_SLOT || pressSlot == TAB_SLOT) drawHeader();
-    } else if (linked && mode == 'D' && !holdFired && pressSlot >= 0 && now - pressAt > HOLD_MS) {
+    } else if (linked && mode == 'D' && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
     }
@@ -581,7 +593,7 @@ void readTouch() {
     drawHeader();
     return;
   }
-  if (mode == 'C') {
+  if (mode == 'C' || isButton(tileAt(pressSlot))) {
     Tile *t = tileAt(pressSlot);
     if (!holdFired && t) Serial.printf("T\t%s\tp\n", t->id);
     if (t) drawTile(pressSlot);
