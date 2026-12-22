@@ -1,25 +1,31 @@
 # HoboDeck
 
-A touchscreen deck for your desk. It controls the volume of everyone in your Discord call and of the game you
-are playing, and shows pages of your own tiles: PC readings, shortcuts, timers, macros, web values and more.
-It runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows tray app.
+**A programmable touchscreen control panel for your PC, built on a cheap ESP32 display.**
 
-![HoboDeck showing a tile for each person in a Discord call and one for the current game](docs/hobodeck.jpg)
+Set up pages of tiles that show live readings from your PC and run anything at a tap: shortcuts, media keys,
+mute, screenshots, apps, timers, macros, toggles and webhooks, or values from the web and your own files. Pages
+can switch by themselves when a game starts, and a Discord page sets the volume of everyone in your call and of
+the game you are playing. It runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows
+tray app, and needs no account or subscription.
 
 <p>
   <img src="docs/stats-page.webp" width="49%" alt="A Stats page: CPU, GPU and GPU memory use, CPU and GPU temperature, and RAM, each with a bar">
   <img src="docs/extra-page.webp" width="49%" alt="An Extra page: download and upload speed, a screenshot button, an AMD replay shortcut, a ping time and a microphone mute">
 </p>
 
+![The Discord page: a tile for each person in the call and one for the current game](docs/hobodeck.jpg)
+
 **At a glance**
 
-- Discord call volumes, mute and a one-tap **Whisper**, with your volumes remembered per person.
-- The current game's volume, found automatically.
-- Pages of six tiles: CPU, GPU, RAM, temperatures, fans, ping and network speed; shortcuts, media keys, mute,
-  screenshots, open anything; clock, stopwatch and countdown; audio output switching; macros, toggles,
-  values from the web or a file, and webhooks.
+- Pages of six tiles, set up in a simple editor, with ready-made **examples** for the harder ones.
+- **Live readings:** CPU, GPU and RAM use, CPU and GPU temperature, fan speeds, ping, network speed, clock and
+  date, and values from any web address or file.
+- **Buttons:** keyboard shortcuts (including Game Bar and AMD clip saving), media keys, PC and microphone mute,
+  screenshots, opening apps and links, stopwatch and countdown, and switching audio output.
+- **Automation:** multi-step macros, on/off toggles and webhooks for Home Assistant, IFTTT, Discord and more.
 - **Game profiles** that jump to a page when a game starts.
-- Ready-made **examples** for the harder tiles.
+- **Discord:** call volumes, mute and a one-tap **Whisper**, plus the current game's volume, with your volumes
+  remembered per person.
 - Updates itself from this repository, including the deck's firmware.
 - A snap-fit printed case and stand.
 
