@@ -80,7 +80,9 @@ the firmware it had.
 - A green border means that person is speaking.
 - The orange tile at the bottom right is the current game.
 - In a call, free squares show **Whisper** and **Mic**, which mutes you in Discord itself. As people join they give
-  up their squares: first **Whisper**, which moves to the top bar, then **Mic**. With no game running, **Mic** always has room.
+  up their squares: first **Whisper**, which moves to the top bar, and **Mic** last. With no game running, **Mic** always has room.
+- While a browser or music app plays, a free square shows its volume, so you can turn YouTube down without touching
+  the game or your friends. It works like the game's tile, and stays for two minutes after you pause.
 - Tap **Whisper** to turn everyone in the call down to 10% while you concentrate, and tap
   it again to put them all back. Anyone you adjust while whispering keeps the volume you give them. The
   level is `WhisperVolume` in `hobodeck.json`.
@@ -126,6 +128,7 @@ zero).
 | **Keyboard shortcut** | Click the box, then press the shortcut (Backspace clears it). It goes to the window in front, so it works in games. The list under it has common ones Windows will not let you record by pressing them: Xbox Game Bar's **Record that** (Win+Alt+G, the last 30 s), recording and screenshots, AMD **Save Instant Replay** (Ctrl+Shift+S), the Steam overlay, Alt+Tab, Task Manager, clipboard history and more. |
 | **Media control** | Play/pause, next, previous, stop, volume up or down. |
 | **Mute PC sound**, **Mute microphone** | Lit while muted. |
+| **App volume** | One app's volume: tap the top half for louder, the bottom for quieter, hold to mute. Choose an app, or let it follow whichever browser or music app is playing. A browser has one volume for all its tabs. |
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |

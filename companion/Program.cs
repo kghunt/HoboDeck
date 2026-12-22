@@ -412,6 +412,7 @@ namespace HoboDeck
         readonly Deck deck = new Deck();
         readonly NotifyIcon icon;
         readonly List<Participant> demo;
+        readonly Apps apps = new Apps();
         bool demoWhisper, demoMuted;
         readonly Stats stats = new Stats();
         readonly Pinger pinger = new Pinger();
@@ -696,7 +697,7 @@ namespace HoboDeck
             }
         }
 
-        void RunTile(string id)
+        void RunTile(string id, char action)
         {
             // Ids are p<page>s<square>, so a tap meant for a page that has just changed does nothing.
             Match m = Regex.Match(id, @"^p(\d+)s(\d)$");
@@ -705,6 +706,7 @@ namespace HoboDeck
             int p = int.Parse(m.Groups[1].Value), s = int.Parse(m.Groups[2].Value);
             if (p >= pages.Count) return;
             TileDef t = pages[p].Tiles[s];
+            if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
@@ -749,13 +751,28 @@ namespace HoboDeck
             detail = lit ? "On" : demo == null && discord.ChannelName == null ? "Not in a call" : "Off";
         }
 
-        // Where the call buttons go on the Discord page: { mic, whisper }, -1 for no room. They take the last
-        // free squares, so they stay put as people join, and whisper is the first to give way.
-        public static int[] CallButtons(int people, bool game)
+        // Where the extras go on the Discord page: { mic, whisper, app volume }, -1 for no room or not wanted.
+        // They take the last free squares, so they stay put as people join. Whisper is the first to give way, as
+        // it has a place in the top bar, then the app, then the mic.
+        public static int[] CallButtons(int people, bool game, bool mic, bool whisper, bool app)
         {
-            int last = game ? 4 : 5;
-            if (people > 5) return new[] { game ? -1 : 5, -1 };   // the sixth square is never a person's
-            return new[] { last >= people ? last : -1, last - 1 >= people ? last - 1 : -1 };
+            int next = game ? 4 : 5, free = people > 5 ? (game ? 0 : 1) : next - people + 1;   // the sixth square is never a person's
+            if (people == 0) free = Math.Min(free, next - 2);   // the message has the top row
+            mic &= free >= 1;
+            app &= free >= (mic ? 2 : 1);
+            whisper &= free >= 1 + (mic ? 1 : 0) + (app ? 1 : 0);
+            var at = new[] { -1, -1, -1 };
+            if (mic) at[0] = next--;
+            if (whisper) at[1] = next--;
+            if (app) at[2] = next;
+            return at;
+        }
+
+        // A tile that works like the game's: top half louder, bottom half quieter, hold to mute.
+        static string VolumeLine(int slot, string id, string label, AppVolume app, int colour)
+        {
+            if (app == null) return string.Join("\t", "K", slot, id, Text.Field(label, 30), "", "Not playing", -1, colour, 0);
+            return string.Join("\t", "K", slot, id, Text.Field(label, 30), app.Muted ? "MUTE" : app.Volume + "%", "", app.Volume, colour, 0, app.Muted ? 2 : 1);
         }
 
         string CallButton(int slot, string kind)
@@ -773,6 +790,11 @@ namespace HoboDeck
             int bar = -1;
             bool lit = false;
             bool ready = stats.Ready;
+            if (t.Kind == "appvol")
+            {
+                AppVolume app = apps.Find(t.Arg.Split('|')[0]);
+                return VolumeLine(slot, id, t.Arg == "" && app != null && string.IsNullOrWhiteSpace(t.Label) ? app.Name : TileKinds.Label(t), app, t.Colour % 6);
+            }
             switch (t.Kind)
             {
                 case "cpu": value = ready ? Math.Round(stats.Cpu) + "%" : "--"; bar = ready ? (int)Math.Round(stats.Cpu) : 0; break;
@@ -898,7 +920,8 @@ namespace HoboDeck
             {
                 try
                 {
-                    if (games.Poll()) deck.Refresh();
+                    List<AudioSession> sessions = Audio.Sessions();
+                    if (games.Poll(sessions) | apps.Poll(sessions)) deck.Refresh();
                     FollowGame();
                 }
                 catch (Exception e) { Log.Write("game: " + e.Message); }
@@ -945,7 +968,8 @@ namespace HoboDeck
                     int count = config.PagesNow.Count + (DiscordOn ? 1 : 0);
                     if (count > 0) activeTab = (activeTab + 1) % count;
                 }
-                else if (id.StartsWith("p") && id.Contains("s")) RunTile(id);
+                else if (id.StartsWith("p") && id.Contains("s")) RunTile(id, action);
+                else if (id == "app") apps.Apply("", action);
                 else if (TileKinds.IsDiscord(id)) TapDiscord(id);
                 else if (id == "game") games.Apply(action);
                 else if (demo != null)
@@ -988,12 +1012,11 @@ namespace HoboDeck
                 lines.Add(string.Join("\t", "U", p.Id, Text.Field(p.Name, 30), p.Volume, p.Muted ? 1 : 0, p.Speaking ? 1 : 0));
             GameState g = games.Current;
             if (g != null) lines.Add(string.Join("\t", "G", Text.Field(g.Name, 30), g.Volume, g.Muted ? 1 : 0));
-            if (channel != null)
-            {
-                int[] at = CallButtons(people.Count, g != null);
-                if (at[0] >= 0) lines.Add(CallButton(at[0], "dmic"));
-                if (at[1] >= 0 && (people.Count > 0 || whisper)) lines.Add(CallButton(at[1], "whisper"));
-            }
+            AppVolume playing = apps.Find("");
+            int[] at = CallButtons(people.Count, g != null, channel != null, channel != null && (people.Count > 0 || whisper), playing != null);
+            if (at[0] >= 0) lines.Add(CallButton(at[0], "dmic"));
+            if (at[1] >= 0) lines.Add(CallButton(at[1], "whisper"));
+            if (at[2] >= 0) lines.Add(VolumeLine(at[2], "app", playing.Name, playing, 4));
             lines.Add("END");
             return lines;
         }

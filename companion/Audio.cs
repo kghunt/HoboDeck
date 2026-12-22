@@ -77,6 +77,7 @@ namespace HoboDeck
     {
         public string Path;
         public ISimpleAudioVolume Volume;
+        public bool Active;   // playing something now
     }
 
     static class Audio
@@ -109,8 +110,10 @@ namespace HoboDeck
                         uint pid;
                         ((IAudioSessionControl2)session).GetProcessId(out pid);
                         string path = pid == 0 ? null : Games.PathOf(pid);
-                        if (path != null)
-                            result.Add(new AudioSession { Path = path, Volume = (ISimpleAudioVolume)session });
+                        if (path == null) continue;
+                        int state;
+                        ((IAudioSessionControl2)session).GetState(out state);
+                        result.Add(new AudioSession { Path = path, Volume = (ISimpleAudioVolume)session, Active = state == 1 });
                     }
                 }
                 catch (COMException) { }        // device unplugged mid-enumeration
@@ -118,6 +121,119 @@ namespace HoboDeck
             }
             return result;
         }
+    }
+
+    class AppVolume
+    {
+        public string Exe, Name;   // chrome.exe, Google Chrome
+        public int Volume;
+        public bool Muted, Active;
+    }
+
+    // The volume of any one app, as in Windows' volume mixer. A browser has one volume for all its tabs.
+    class Apps
+    {
+        // Browsers and players: one of these appears by itself while it plays.
+        static readonly HashSet<string> Players = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe", "zen.exe", "librewolf.exe",
+            "spotify.exe", "vlc.exe", "mpc-hc64.exe", "mpv.exe", "itunes.exe", "applemusic.exe", "tidal.exe", "deezer.exe", "foobar2000.exe",
+            "wmplayer.exe", "microsoft.media.player.exe", "youtube music.exe", "plex.exe"
+        };
+        const int KeepSeconds = 120;   // stays this long after pausing
+
+        static readonly Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        readonly object gate = new object();
+        List<AppVolume> now = new List<AppVolume>();
+        string player;
+        DateTime played;
+
+        // Every app Windows has a volume for, one entry each.
+        public static List<AppVolume> List(List<AudioSession> sessions)
+        {
+            var list = new List<AppVolume>();
+            foreach (AudioSession s in sessions)
+            {
+                string exe = System.IO.Path.GetFileName(s.Path);
+                AppVolume a = list.Find(x => Same(x.Exe, exe));
+                // One that is playing says more than an old silent one, perhaps on another output.
+                if (a != null && (a.Active || !s.Active)) continue;
+                if (a == null) list.Add(a = new AppVolume { Exe = exe, Name = NameOf(s.Path) });
+                float level;
+                bool mute;
+                s.Volume.GetMasterVolume(out level);
+                s.Volume.GetMute(out mute);
+                a.Volume = (int)Math.Round(level * 100);
+                a.Muted = mute;
+                a.Active = s.Active;
+            }
+            return list;
+        }
+
+        // Returns true when the player on show has changed.
+        public bool Poll(List<AudioSession> sessions) { return Update(List(sessions), DateTime.UtcNow); }
+
+        public bool Update(List<AppVolume> list, DateTime time)
+        {
+            lock (gate)
+            {
+                AppVolume before = Find("");
+                now = list;
+                AppVolume a = player == null ? null : now.Find(x => Same(x.Exe, player));
+                if (a == null || !a.Active)
+                {
+                    AppVolume other = now.Find(x => x.Active && Players.Contains(x.Exe));
+                    if (other != null) a = other;
+                    else if (a != null && (time - played).TotalSeconds > KeepSeconds) a = null;
+                }
+                player = a == null ? null : a.Exe;
+                if (a != null && a.Active) played = time;
+                return a == null ? before != null : before == null || before.Exe != a.Exe || before.Volume != a.Volume || before.Muted != a.Muted;
+            }
+        }
+
+        // An app by its exe name; "" for the browser or music app that is playing.
+        public AppVolume Find(string exe)
+        {
+            lock (gate)
+            {
+                string want = string.IsNullOrEmpty(exe) ? player : exe;
+                return want == null ? null : now.Find(x => Same(x.Exe, want));
+            }
+        }
+
+        public void Apply(string exe, char action)
+        {
+            lock (gate)
+            {
+                AppVolume a = Find(exe);
+                if (a == null || (action != '+' && action != '-' && action != 'm')) return;
+                int volume = Program.Step(a.Volume, action, 100);
+                bool mute = action == 'm' && !a.Muted;
+                foreach (AudioSession s in Audio.Sessions())
+                {
+                    if (!Same(System.IO.Path.GetFileName(s.Path), a.Exe)) continue;
+                    if (action != 'm') s.Volume.SetMasterVolume(volume / 100f, IntPtr.Zero);
+                    s.Volume.SetMute(mute, IntPtr.Zero);
+                }
+                a.Volume = volume;
+                a.Muted = mute;
+            }
+        }
+
+        static string NameOf(string path)
+        {
+            lock (names)
+            {
+                string n;
+                if (names.TryGetValue(path, out n)) return n;
+                try { n = (System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileDescription ?? "").Trim(); }
+                catch (IOException) { n = ""; }
+                if (n == "") n = System.IO.Path.GetFileNameWithoutExtension(path);
+                return names[path] = n;
+            }
+        }
+
+        static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
     }
 
     class GameState
@@ -157,9 +273,8 @@ namespace HoboDeck
         public GameState Current { get { lock (gate) return current; } }
 
         // Returns true when what the deck shows has changed.
-        public bool Poll()
+        public bool Poll(List<AudioSession> sessions)
         {
-            List<AudioSession> sessions = Audio.Sessions();
             lock (gate)
             {
                 string path = current == null ? null : current.Path;

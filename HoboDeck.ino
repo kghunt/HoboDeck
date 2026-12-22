@@ -5,7 +5,8 @@
 //   PC -> deck   BEGIN <title> <message> <whisper 0/1> <tab name, empty for none> <D = Discord page, C = custom page>
 //                U <id> <name> <vol> <mute> <speaking> | G <name> <vol> <mute>   (Discord page)
 //                K <slot 0-5> <id> <label> <value> <detail> <bar %, -1 for none> <colour 0-5> <lit 0/1>   (custom page)
-//                On the Discord page K puts a button in a square with nobody in it; its tap is T <id> p.
+//                A tenth field of 1, or 2 when muted, makes it a volume tile set to <bar %>; it then sends +, - and m.
+//                On the Discord page K puts a tile in a square with nobody in it.
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
 //                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
@@ -23,7 +24,7 @@
 #include <esp_rom_crc.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 13;
+static const int FIRMWARE_VERSION = 14;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -97,8 +98,9 @@ Tile *tileAt(int slot) {
   return i < userCount ? &users[i] : button;
 }
 
-// A custom tile, or a button on the Discord page, rather than someone's volume.
-bool isButton(Tile *t) { return t >= custom && t < custom + 6; }
+bool isCustom(Tile *t) { return t >= custom && t < custom + 6; }
+// A tile that is tapped as a whole, rather than a volume with a louder and a quieter half.
+bool isButton(Tile *t) { return isCustom(t) && t->vol < 0; }
 
 // The Discord page has room for a Whisper square, so the top bar does not need one.
 bool whisperSquare() {
@@ -263,7 +265,8 @@ void drawTile(int slot) {
   }
   bool down = pressed && pressSlot == slot;
   uint16_t bg = down ? C_PRESS : C_TILE;
-  uint16_t accent = t->muted ? C_MUTE : (slot == GAME_SLOT ? C_GAME : C_USER);
+  uint16_t accent = t->muted ? C_MUTE : (isCustom(t) ? PALETTE[t->colour % 6] : slot == GAME_SLOT ? C_GAME : C_USER);
+  bool person = !isCustom(t) && slot != GAME_SLOT;  // Discord volumes go up to 200%
   const int cx = tileW / 2;
   const int plusY = tileH * 14 / 106, nameY = tileH * 34 / 106, volY = tileH * 57 / 106;
   const int barY = tileH * 75 / 106, minusY = tileH * 93 / 106;
@@ -288,10 +291,10 @@ void drawTile(int slot) {
     snprintf(buf, sizeof buf, "%d%%", t->vol);
     spr.setTextColor(t->muted ? C_MUTE : TFT_WHITE, bg);
     spr.drawString(t->muted ? "MUTE" : buf, cx, volY, 4);
-    int full = slot == GAME_SLOT ? 100 : 200, barW = tileW - 20;
+    int full = person ? 200 : 100, barW = tileW - 20;
     spr.fillRect(10, barY, barW, 6, C_TRACK);
     spr.fillRect(10, barY, barW * constrain(t->vol, 0, full) / full, 6, accent);
-    if (slot != GAME_SLOT) spr.drawFastVLine(10 + barW / 2, barY - 2, 10, C_DIM);  // 100% mark
+    if (person) spr.drawFastVLine(10 + barW / 2, barY - 2, 10, C_DIM);  // 100% mark
   }
   spr.pushSprite(x, y);
 }
@@ -577,7 +580,9 @@ void handleLine(char *s) {
     t.bar = atoi(f[6]);
     t.colour = atoi(f[7]) % 6;
     t.lit = f[8][0] == '1';
-    t.vol = -1;
+    bool volume = n >= 10 && f[9][0] != '0';
+    t.vol = volume ? t.bar : -1;
+    t.muted = volume && f[9][0] == '2';
   } else if (!strcmp(cmd, "END")) {
     // A custom page that only changed its readings redraws just the tiles that changed.
     bool sameView = linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab);
@@ -683,7 +688,7 @@ void readTouch() {
                 : constrain((pressY - HEADER_H) / cellH, 0, rows - 1) * cols + min(pressX / cellW, cols - 1);
       if (linked && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
       if (pressSlot == WHISPER_SLOT || pressSlot == TAB_SLOT) drawHeader();
-    } else if (linked && mode == 'D' && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
+    } else if (linked && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
     }
@@ -697,7 +702,7 @@ void readTouch() {
     drawHeader();
     return;
   }
-  if (mode == 'C' || isButton(tileAt(pressSlot))) {
+  if (isButton(tileAt(pressSlot))) {
     Tile *t = tileAt(pressSlot);
     if (!holdFired && t) Serial.printf("T\t%s\tp\n", t->id);
     if (t) drawTile(pressSlot);
