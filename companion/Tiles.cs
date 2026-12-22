@@ -26,6 +26,7 @@ namespace HoboDeck
     {
         public string Name = "Tiles";
         public List<TileDef> Tiles = new List<TileDef>();
+        public bool First;          // the deck starts on this page
         public string Games = "";   // exe names, comma separated: the deck shows this page while one is played
 
         public bool Plays(string exe)
@@ -38,7 +39,7 @@ namespace HoboDeck
 
         public TilePage Copy()
         {
-            var p = new TilePage { Name = Name, Games = Games ?? "" };
+            var p = new TilePage { Name = Name, Games = Games ?? "", First = First };
             foreach (TileDef t in Tiles) p.Tiles.Add(t == null ? new TileDef() : t.Copy());
             return p;
         }
@@ -745,7 +746,8 @@ namespace HoboDeck
         int pageIndex, slot;
         bool loading;
 
-        readonly CheckBox discordBox = new CheckBox { Text = "Show the Discord page", AutoSize = true };
+        readonly CheckBox discordBox = new CheckBox { Text = "Show the Discord page", AutoSize = true, AutoCheck = false };
+        readonly ComboBox firstBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ListBox pageList = new ListBox { IntegralHeight = false };
         readonly Button[] squares = new Button[6];
         readonly ComboBox kindBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -834,9 +836,23 @@ namespace HoboDeck
             tiles.Paint += DrawRing;
 
             discordBox.Location = new Point(14, 12);
-            discordBox.Checked = config.DiscordEnabled;
-            discordBox.CheckedChanged += delegate { config.SetDiscordEnabled(discordBox.Checked); changed(-1); };
+            discordBox.Click += delegate {
+                // It needs setting up first; the box is ticked once that is done.
+                if (!config.DiscordReady) { actions.DiscordSetup(); return; }
+                config.SetDiscordEnabled(!config.DiscordEnabled);
+                ShowDiscord();
+                changed(-1);
+            };
             tiles.Controls.Add(discordBox);
+            tiles.Controls.Add(new Label { Text = "Page to start on", AutoSize = true, Location = new Point(184, 13) });
+            firstBox.SetBounds(284, 9, 156, 24);
+            firstBox.SelectedIndexChanged += delegate {
+                if (loading || firstBox.SelectedIndex < 0) return;
+                int first = firstBox.SelectedIndex - (config.DiscordShown ? 1 : 0);
+                for (int i = 0; i < pages.Count; i++) pages[i].First = i == first;
+                Commit();
+            };
+            tiles.Controls.Add(firstBox);
 
             tiles.Controls.Add(new Label { Text = "Pages", AutoSize = true, Location = new Point(14, 44) });
             pageList.SetBounds(14, 64, 150, 250);
@@ -1103,7 +1119,26 @@ namespace HoboDeck
 
         TileDef Current { get { return pages[pageIndex].Tiles[slot]; } }
 
-        static TilePage StarterPage()
+        // Follows Discord being set up, or its page turned on or off.
+        public void ShowDiscord()
+        {
+            discordBox.Checked = config.DiscordShown;
+            ListFirst();
+        }
+
+        void ListFirst()
+        {
+            bool was = loading;
+            loading = true;
+            firstBox.Items.Clear();
+            if (config.DiscordShown) firstBox.Items.Add("Discord");
+            foreach (TilePage p in pages) firstBox.Items.Add(p.Name);
+            int marked = pages.FindIndex(p => p.First);
+            firstBox.SelectedIndex = marked < 0 ? 0 : marked + (config.DiscordShown ? 1 : 0);
+            loading = was;
+        }
+
+        public static TilePage StarterPage()
         {
             var p = new TilePage { Name = "PC" };
             foreach (string k in new[] { "cpu", "gpu", "screenshot", "ram", "vram", "mic" })
@@ -1117,6 +1152,7 @@ namespace HoboDeck
             pageList.Items.Clear();
             foreach (TilePage p in pages) pageList.Items.Add(p.Name);
             loading = false;
+            ShowDiscord();
             pageList.SelectedIndex = Math.Max(0, Math.Min(select, pages.Count - 1));
             SelectPage(pageList.SelectedIndex);
         }
@@ -1347,13 +1383,13 @@ namespace HoboDeck
                 case "ping": hint.Text = "A name or IP address, such as 1.1.1.1, your router or a game server. Pinged every 2 seconds while the page is on the deck."; break;
                 case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
                 case "fan":
-                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then start HoboDeck as administrator from the tray menu."
-                              : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the tray menu."
+                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then tick Start as administrator on the Settings tab."
+                              : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the Settings tab."
                               : "Fans showing 0 rpm are probably not plugged in. The bar shows how hard the fan is being driven.";
                     break;
                 case "ctemp":
-                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then start HoboDeck as administrator from the tray menu."
-                              : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the tray menu." : "Read from the processor itself, as HWiNFO does.";
+                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then tick Start as administrator on the Settings tab."
+                              : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the Settings tab." : "Read from the processor itself, as HWiNFO does.";
                     break;
                 case "": hint.Text = "Nothing is shown in this square."; break;
                 case "clock": case "date": hint.Text = "Uses this PC's clock."; break;

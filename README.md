@@ -46,10 +46,10 @@ tray app, and needs no account or subscription.
 2. **Install the firmware.** Plug in the deck, open **Settings** and choose **Install firmware on deck...**, then click
    **Install**. If it asks, hold BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on
    the board.
-3. **Connect Discord** (optional). The setup window opens on first run. Register a free app in the Discord
+3. **Connect Discord** (optional). Open **Settings > Discord setup...**, or tick **Show the Discord page**. Register a free app in the Discord
    Developer Portal, add the redirect `http://localhost` on its OAuth2 page, then paste in its Client ID and
    Client Secret and click **Connect**. Discord only allows this for an app of your own, so each person does it
-   once. Not using Discord? Untick **Show the Discord page** in **Tiles...**.
+   once. Until then the deck simply has no Discord page.
 4. Tick **Start with Windows** in **Settings** if you want it to start at sign-in.
 
 ## The app window
@@ -90,6 +90,8 @@ Open the **Tiles** tab. Changes go to the deck straight away.
 
 - **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. Tap the page name at
   the top left of the deck to go to the next page; the Discord page, if shown, comes first.
+- **Page to start on:** the page the deck shows when HoboDeck starts or the deck is plugged in. A
+  [game profile](#game-profiles) still takes over while its game is running.
 - **Squares:** click one of the six squares, then choose what it is under **Square**. Each square also has a
   **Label** (blank uses the default) and a **Colour**. In portrait, the squares run two to a row.
 - **Examples...:** webhook, macro, toggle, value, open and ping squares have a link above their box with

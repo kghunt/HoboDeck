@@ -86,13 +86,21 @@ namespace HoboDeck
 
         public static Config Load()
         {
-            Config c = File.Exists(path) ? new JavaScriptSerializer().Deserialize<Config>(File.ReadAllText(path)) ?? new Config() : new Config();
+            bool isNew = !File.Exists(path);
+            Config c = !isNew ? new JavaScriptSerializer().Deserialize<Config>(File.ReadAllText(path)) ?? new Config() : new Config();
             if (c.Screens == null) c.Screens = new Dictionary<string, ScreenSettings>();
             if (c.Pages == null) c.Pages = new List<TilePage>();
             c.Pages.RemoveAll(p => p == null);
             foreach (TilePage p in c.Pages) p.Normalise();
+            c.IsNew = isNew;
+            // Without Discord there would be nothing on the deck, so begin with a page of PC readings.
+            if (c.Pages.Count == 0 && !c.DiscordShown) c.SetPages(new List<TilePage> { TilesForm.StarterPage() });
             return c;
         }
+
+        [ScriptIgnore] public bool IsNew { get; private set; }   // no settings file yet: the first time on this PC
+        [ScriptIgnore] public bool DiscordReady { get { return !string.IsNullOrEmpty(ClientId); } }   // it has been set up
+        [ScriptIgnore] public bool DiscordShown { get { return DiscordEnabled && DiscordReady; } }
 
         // The list is replaced, never changed in place, so readers can keep the one they got.
         public List<TilePage> PagesNow { get { lock (gate) return Pages; } }
@@ -129,6 +137,7 @@ namespace HoboDeck
             lock (gate)
             {
                 ClientId = id;
+                DiscordEnabled = true;
                 if (secret != "") SecretEnc = Encrypt(secret);
                 AccessEnc = RefreshEnc = null;
                 Save();
@@ -412,6 +421,7 @@ namespace HoboDeck
         public Tray(bool demoMode, bool flashNow)
         {
             discord = new Discord(config);
+            activeTab = FirstTab();
             games = new Games(config);
             if (demoMode) demo = DemoPeople();
 
@@ -448,7 +458,10 @@ namespace HoboDeck
             SoundBoard.Main = config.SoundOutput ?? "";
             SoundBoard.Also = config.SoundAlso ?? "";
             SoundBoard.Changed = deck.Refresh;
-            deck.Hello = config.UseDeck;
+            deck.Hello = hello => {
+                config.UseDeck(hello);
+                if (gameTab < 0) activeTab = FirstTab();
+            };
             deck.Linked = version => {
                 if (version < Firmware.Version)
                 {
@@ -471,15 +484,16 @@ namespace HoboDeck
             }
             Log.Write(CpuTemp.IsAdmin ? "running as administrator" : "running without admin rights");
             deck.Start();
-            if (demo == null && config.DiscordEnabled)
-            {
-                StartDiscord();
-                if (string.IsNullOrEmpty(config.ClientId)) OnceRunning(ShowSetup);
-            }
+            if (DiscordOn) StartDiscord();
+            if (demo == null && config.IsNew)
+                OnceRunning(() => {
+                    balloonClick = () => ShowApp(0);
+                    icon.ShowBalloonTip(10000, "HoboDeck is running", "Click here to set up your deck, or double-click this icon any time.", ToolTipIcon.Info);
+                });
         }
 
         string DeckStatus() { return deck.Port == null ? "not found" : "connected on " + deck.Port; }
-        string DiscordStatus() { return !DiscordOn ? "page turned off" : discord.ChannelName ?? discord.Status; }
+        string DiscordStatus() { return demo == null && !config.DiscordReady ? "not set up (optional)" : !DiscordOn ? "page turned off" : discord.ChannelName ?? discord.Status; }
         string GameStatus() { GameState g = games.Current; return g == null ? "none" : g.Name; }
 
         void ToggleStartup()
@@ -488,7 +502,14 @@ namespace HoboDeck
             else SetStartup(!File.Exists(StartupLink));
         }
 
-        bool DiscordOn { get { return demo != null || config.DiscordEnabled; } }
+        bool DiscordOn { get { return demo != null || config.DiscordShown; } }
+
+        // The page the deck starts on: the one marked in the editor, otherwise the first there is.
+        int FirstTab()
+        {
+            int page = config.PagesNow.FindIndex(p => p.First);
+            return page < 0 ? 0 : page + (DiscordOn ? 1 : 0);
+        }
 
         void StartDiscord()
         {
@@ -885,7 +906,7 @@ namespace HoboDeck
             List<TilePage> pages = config.PagesNow;
             int count = pages.Count + (DiscordOn ? 1 : 0);
             if (count == 0)
-                return new List<string> { config.ScreenLine(), "BEGIN\tHoboDeck\tAdd tiles from the tray menu: Tiles...\t0\t\tD", "END" };
+                return new List<string> { config.ScreenLine(), "BEGIN\tHoboDeck\tAdd tiles in the HoboDeck app\t0\t\tD", "END" };
             int index;
             TilePage page = ActivePage(out index);
             string tab = count < 2 ? "" : Text.Field(page == null ? "Discord" : page.Name, 22);
@@ -957,6 +978,10 @@ namespace HoboDeck
                 if (key == "" && config.SecretEnc == null) { note.Text = "The Client Secret is needed too."; return; }
                 config.SetApp(clientId, key);
                 setup.Close();
+                activeTab = 0;   // the Discord page, to see it connect
+                StartDiscord();
+                if (tilesForm != null) tilesForm.ShowDiscord();
+                deck.Refresh();
                 discord.Reauthorise();
             };
             setup.AcceptButton = ok;
