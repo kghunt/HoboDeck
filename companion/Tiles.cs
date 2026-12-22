@@ -804,7 +804,7 @@ namespace HoboDeck
         readonly Config config;
         readonly Action<string, string> swapped;
         readonly Action<int, int> submenuShown;
-        readonly Label gridLabel = new Label { AutoSize = true, Location = new Point(184, 44) };
+        readonly Label gridLabel = new Label { AutoSize = true, Location = new Point(184, 38) };
         readonly CheckBox closeBox = new CheckBox { Text = "Close once a button is pressed", AutoSize = true };
         readonly Button editSub = new Button { Text = "Edit its buttons..." };
         readonly Action<int> changed;   // passes the page being edited, so the deck can show it
@@ -926,7 +926,7 @@ namespace HoboDeck
             };
             tiles.Controls.Add(firstBox);
 
-            tiles.Controls.Add(new Label { Text = "Pages", AutoSize = true, Location = new Point(14, 44) });
+            tiles.Controls.Add(new Label { Text = "Pages", AutoSize = true, Location = new Point(14, 38) });
             pageList.SetBounds(14, 64, 150, 250);
             pageList.SelectedIndexChanged += delegate { if (!loading && pageList.SelectedIndex >= 0) SelectPage(pageList.SelectedIndex); };
             tiles.Controls.Add(pageList);
@@ -959,7 +959,7 @@ namespace HoboDeck
                 Commit();
                 ShowPages(pageIndex);
             };
-            tiles.Controls.Add(new Label { Text = "Show this page while playing", AutoSize = true, Location = new Point(14, 390) });
+            tiles.Controls.Add(new Label { Text = "Show this page while playing", AutoSize = true, Location = new Point(14, 386) });
             gamesBox.SetBounds(14, 408, 150, 24);
             gamesBox.TextChanged += delegate {
                 if (loading) return;
@@ -1000,12 +1000,12 @@ namespace HoboDeck
             });
 
             int x = 590;
-            tiles.Controls.Add(new Label { Text = "Square", AutoSize = true, Location = new Point(x, 44) });
+            tiles.Controls.Add(new Label { Text = "Square", AutoSize = true, Location = new Point(x, 38) });
             foreach (string n in TileKinds.Names) kindBox.Items.Add(n);
             kindBox.SetBounds(x, 64, 216, 24);
             kindBox.SelectedIndexChanged += delegate { if (!loading) KindChanged(); };
             tiles.Controls.Add(kindBox);
-            tiles.Controls.Add(new Label { Text = "Label (blank for the default)", AutoSize = true, Location = new Point(x, 98) });
+            tiles.Controls.Add(new Label { Text = "Label (blank for the default)", AutoSize = true, Location = new Point(x, 95) });
             labelBox.SetBounds(x, 118, 216, 24);
             labelBox.MaxLength = 24;
             labelBox.TextChanged += delegate { if (!loading) { Current.Label = labelBox.Text; Commit(); } };
@@ -1133,7 +1133,7 @@ namespace HoboDeck
             Activated += delegate { if (Current.Kind == "ctemp" || Current.Kind == "fan") { loading = true; ShowArg(); loading = false; } };
             hint.SetBounds(x, 262, 216, 100);
             tiles.Controls.Add(hint);
-            tiles.Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 368) });
+            tiles.Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 365) });
             colourBox.DrawMode = DrawMode.OwnerDrawFixed;
             foreach (string n in TileKinds.ColourNames) colourBox.Items.Add(n);
             colourBox.DrawItem += (s, e) => {
@@ -1372,9 +1372,9 @@ namespace HoboDeck
             int on = dropOn >= 0 ? dropOn : slot;   // while dragging, where the tile would land
             if (on < 0 || on >= squares.Length || squares[on] == null) return;
             Rectangle r = squares[on].Bounds;
-            r.Inflate(4, 4);
+            r.Inflate(3, 3);   // in the 6 pixels between the squares, clear of both
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var pen = new Pen(Theme.Accent, 3)) e.Graphics.DrawRectangle(pen, r);
+            using (var pen = new Pen(Theme.Accent, 2)) e.Graphics.DrawRectangle(pen, r);
         }
 
         void SelectSquare(int s)

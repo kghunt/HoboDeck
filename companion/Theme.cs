@@ -52,6 +52,7 @@ namespace HoboDeck
             var header = new HeaderBand(title, subtitle) { Dock = DockStyle.Top, Height = height };
             form.Controls.Add(header);
             foreach (Control c in form.Controls) Style(c, form);
+            CaptionsBehind(form);
             form.ResumeLayout();
             form.HandleCreated += delegate { DarkCaption(form.Handle); };
         }
@@ -69,11 +70,34 @@ namespace HoboDeck
             if (link != null) { link.LinkColor = Accent; link.ActiveLinkColor = AccentDark; link.LinkBehavior = LinkBehavior.HoverUnderline; }
             else if (c is Label && c.ForeColor == SystemColors.GrayText) c.ForeColor = Muted;
             var box = c as TextBox;
-            if (box != null) box.BorderStyle = BorderStyle.FixedSingle;
+            if (box != null && box.ScrollBars == ScrollBars.None) box.BorderStyle = BorderStyle.FixedSingle;
+            else if (box != null) Frame(box);
             var list = c as ListBox;
             if (list != null) list.BorderStyle = BorderStyle.FixedSingle;
             if (c is CheckBox) c.BackColor = Back;
             foreach (Control child in c.Controls) Style(child, form);
+            CaptionsBehind(c);
+        }
+
+        // Windows' own thin border leaves a scroll bar outside it, so draw one round both, on whatever the box sits on.
+        static void Frame(TextBox box)
+        {
+            box.BorderStyle = BorderStyle.None;
+            box.SetBounds(box.Left + 1, box.Top + 1, box.Width - 2, box.Height - 2);
+            box.Parent.Paint += (o, e) => {
+                if (!box.Visible) return;
+                using (var pen = new Pen(Color.FromArgb(100, 100, 100)))
+                    e.Graphics.DrawRectangle(pen, box.Left - 1, box.Top - 1, box.Width + 1, box.Height + 1);
+            };
+            box.VisibleChanged += delegate { if (box.Parent != null) box.Parent.Invalidate(); };
+        }
+
+        // Captions are taller than their text, so keep them behind: they must never cover the edge of a box below.
+        static void CaptionsBehind(Control parent)
+        {
+            var captions = new System.Collections.Generic.List<Control>();
+            foreach (Control c in parent.Controls) if (c.GetType() == typeof(Label)) captions.Add(c);
+            foreach (Control c in captions) c.SendToBack();
         }
 
         public static void Button(Button b, bool primary)
