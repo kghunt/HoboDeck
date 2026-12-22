@@ -15,7 +15,7 @@ namespace HoboDeck
 {
     static class Firmware
     {
-        public const int Version = 12;   // raise together with FIRMWARE_VERSION in the sketch
+        public const int Version = 13;   // raise together with FIRMWARE_VERSION in the sketch
 
         // The whole flash image from address 0.
         public static byte[] Image()
@@ -25,6 +25,107 @@ namespace HoboDeck
             {
                 s.CopyTo(m);
                 return m.ToArray();
+            }
+        }
+    }
+
+    // Sends new firmware to a running deck, which checks it and restarts into it. See receiveUpdate in the sketch.
+    static class UsbUpdate
+    {
+        public const int Since = 13;     // the first firmware that can do this
+        const int BlockSize = 2048, Baud = 460800, AppStart = 0x10000;
+
+        // Returns false if the deck did not take up the offer, in which case nothing has changed.
+        public static bool Run(Stream s, Action<int> setBaud, byte[] image, Action<string> status, Action<int> progress)
+        {
+            var app = new byte[image.Length - AppStart];
+            Array.Copy(image, AppStart, app, 0, app.Length);
+            string md5;
+            using (MD5 m = MD5.Create()) md5 = BitConverter.ToString(m.ComputeHash(app)).Replace("-", "").ToLowerInvariant();
+            byte[] ask = Encoding.ASCII.GetBytes("\nUPDATE\t" + app.Length + "\t" + md5 + "\n");
+            s.Write(ask, 0, ask.Length);
+            string answer = Answer(s);
+            if (answer != "READY") { Log.Write("flash: no update over USB (" + (answer ?? "no answer") + ")"); return false; }
+
+            status("Installing. Do not unplug the deck.");
+            setBaud(Baud);
+            Thread.Sleep(100);
+            int blocks = (app.Length + BlockSize - 1) / BlockSize, resent = 0;
+            for (int i = 0; i < blocks; i++)
+            {
+                byte[] b = Block(app, i);
+                for (int attempt = 1; ; attempt++)
+                {
+                    s.Write(b, 0, b.Length);
+                    char r = Reply(s, 3000);
+                    if (r == 'K' && i < blocks - 1) break;
+                    if (r == 'D' && i == blocks - 1) break;
+                    if (r == 'E' || attempt == 6) throw new IOException("The update did not finish, so the deck still has its old firmware.");
+                    resent++;
+                }
+                progress(100 * (i + 1) / blocks);
+            }
+            Log.Write("flash over USB verified, " + app.Length + " bytes, " + resent + " blocks resent");
+            status("Restarting the deck");
+            return true;
+        }
+
+        static byte[] Block(byte[] app, int i)
+        {
+            var b = new byte[4 + BlockSize + 4];
+            BitConverter.GetBytes(i).CopyTo(b, 0);
+            for (int j = 0; j < BlockSize; j++)
+            {
+                int at = i * BlockSize + j;
+                b[4 + j] = at < app.Length ? app[at] : (byte)0xFF;
+            }
+            BitConverter.GetBytes(Crc32(b, 4 + BlockSize)).CopyTo(b, 4 + BlockSize);
+            return b;
+        }
+
+        public static uint Crc32(byte[] data, int length)
+        {
+            uint c = 0xFFFFFFFF;
+            for (int i = 0; i < length; i++)
+            {
+                c ^= data[i];
+                for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? c >> 1 ^ 0xEDB88320 : c >> 1;
+            }
+            return ~c;
+        }
+
+        // Waits for the deck's UPDATE line, skipping anything else it was already sending.
+        static string Answer(Stream s)
+        {
+            var line = new StringBuilder();
+            DateTime end = DateTime.UtcNow.AddSeconds(3);
+            while (true)
+            {
+                int left = (int)(end - DateTime.UtcNow).TotalMilliseconds;
+                if (left <= 0) return null;
+                s.ReadTimeout = left;
+                int b;
+                try { b = s.ReadByte(); } catch (TimeoutException) { return null; }
+                if (b < 0) return null;
+                if (b != '\n') { line.Append((char)b); continue; }
+                string text = line.ToString().Trim();
+                line.Clear();
+                if (text.StartsWith("UPDATE\t")) return text.Substring(7);
+            }
+        }
+
+        // K, N, D or E; N if nothing came, as the block has to be sent again either way.
+        static char Reply(Stream s, int timeoutMs)
+        {
+            DateTime end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (true)
+            {
+                int left = (int)(end - DateTime.UtcNow).TotalMilliseconds;
+                if (left <= 0) return 'N';
+                s.ReadTimeout = left;
+                int b;
+                try { b = s.ReadByte(); } catch (TimeoutException) { return 'N'; }
+                if (b == 'K' || b == 'N' || b == 'D' || b == 'E') return (char)b;
             }
         }
     }
@@ -41,7 +142,8 @@ namespace HoboDeck
 
         SerialPort port;
 
-        public void Run(string portName)
+        // overUsb: the deck's own firmware can take the update, so no buttons are needed.
+        public void Run(string portName, bool overUsb)
         {
             byte[] image = Firmware.Image();
             using (port = new SerialPort(portName, 115200))
@@ -50,6 +152,11 @@ namespace HoboDeck
                 port.WriteTimeout = 3000;
                 port.ReadBufferSize = 16384;
                 port.Open();
+                if (overUsb)
+                {
+                    Status("Asking the deck to update...");
+                    if (UsbUpdate.Run(port.BaseStream, b => port.BaudRate = b, image, Status, Progress)) return;
+                }
                 Connect();
 
                 uint magic = BitConverter.ToUInt32(Command(0x0A, Words(0x40001000), 0, 1000), 0);
@@ -232,6 +339,16 @@ namespace HoboDeck
         readonly ProgressBar bar = new ProgressBar { Location = new Point(16, 98), Size = new Size(388, 20) };
         readonly Button go = new Button { Location = new Point(304, 132), Size = new Size(100, 30), Text = "Install" };
         Flasher flasher;
+        bool useButtons;   // an update over USB failed, so go through the bootloader next time
+
+        bool OverUsb(string port) { return !useButtons && deck.Port == port && deck.Version >= UsbUpdate.Since; }
+
+        void Describe()
+        {
+            string port = (string)ports.SelectedItem;
+            status.Text = port != null && OverUsb(port) ? "Puts firmware " + Firmware.Version + " on your deck. There are no buttons to press."
+                                                        : "This replaces everything on the board at the chosen port.";
+        }
 
         public FlashForm(Deck deck, bool startNow)
         {
@@ -246,10 +363,9 @@ namespace HoboDeck
             if (deck.Port != null) ports.SelectedItem = deck.Port;
             else if (ports.Items.Count == 1) ports.SelectedIndex = 0;
             go.Enabled = ports.SelectedIndex >= 0;
-            ports.SelectedIndexChanged += delegate { go.Enabled = true; };
-            status.Text = ports.Items.Count == 0
-                ? "No deck found. Plug it in and open this window again."
-                : "This replaces everything on the board at the chosen port.";
+            ports.SelectedIndexChanged += delegate { go.Enabled = true; Describe(); };
+            if (ports.Items.Count == 0) status.Text = "No deck found. Plug it in and open this window again.";
+            else Describe();
             go.Click += delegate { Begin(); };
             FormClosing += delegate(object s, FormClosingEventArgs e) {
                 if (flasher == null) return;
@@ -271,6 +387,7 @@ namespace HoboDeck
         {
             string port = (string)ports.SelectedItem;
             go.Enabled = ports.Enabled = false;
+            bool overUsb = OverUsb(port);   // before the link is paused
             flasher = new Flasher();
             flasher.Status = s => { Log.Write("flash: " + s); Ui(() => status.Text = s); };
             int shown = -1;
@@ -279,10 +396,14 @@ namespace HoboDeck
                 string result;
                 try
                 {
-                    deck.WithPort(() => flasher.Run(port));
+                    deck.WithPort(() => flasher.Run(port, overUsb));
                     result = "Done. The deck is ready to use.";
                 }
-                catch (Exception e) { result = e.Message; }
+                catch (Exception e)
+                {
+                    result = e.Message;
+                    if (overUsb) { useButtons = true; result += " Click Install to try again using the buttons."; }
+                }
                 Log.Write("flash: " + result);
                 Ui(() => {
                     flasher = null;

@@ -8,6 +8,7 @@
 //                On the Discord page K puts a button in a square with nobody in it; its tap is T <id> p.
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
+//                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page)
 //                T <id> p (a custom tile was tapped)
@@ -17,10 +18,12 @@
 #include <Preferences.h>
 #include <SPI.h>
 #include <TFT_eSPI.h>
+#include <Update.h>
 #include <XPT2046_Touchscreen.h>
+#include <esp_rom_crc.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 12;
+static const int FIRMWARE_VERSION = 13;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -433,6 +436,105 @@ void screenshot() {
 
 void copyText(char *dst, size_t size, const char *src) { strlcpy(dst, src ? src : "", size); }
 
+// ---- New firmware over USB, with no buttons to press ----
+// It goes into the half of the flash not in use, and the deck only switches to it once the MD5 of the
+// whole thing matches. Until then, unplugging the deck just leaves it on the firmware it had.
+//   PC -> deck   blocks of <number, 4 bytes> <2048 bytes, padded> <CRC32 of both, 4 bytes>, little endian
+//   deck -> PC   K = send the next, N = send that again, D = done and restarting, E = given up
+
+static const uint32_t UPDATE_BLOCK = 2048, UPDATE_BAUD = 460800;
+static uint8_t updateBuf[4 + UPDATE_BLOCK + 4];
+
+void drawUpdate(int percent) {
+  int w = 180, x = (screenW - w) / 2, y = splashTop() + 196;
+  if (percent == 0) {
+    tft.fillScreen(C_BG);
+    drawLogo(LOGO_LEVELS);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, C_BG);
+    tft.drawString("Updating...", screenW / 2, splashTop() + 164, 4);
+    tft.fillRect(x, y, w, 8, C_TILE);
+    tft.setTextColor(C_DIM, C_BG);
+    tft.drawString("Keep the deck plugged in", screenW / 2, splashTop() + 222, 2);
+  }
+  tft.fillRect(x, y, w * percent / 100, 8, C_USER);
+}
+
+// Returns how much of a block arrived: 0 if the PC has gone quiet.
+size_t readBlock() {
+  size_t got = 0;
+  uint32_t last = millis();
+  while (got < sizeof updateBuf) {
+    int n = Serial.available() ? Serial.read(updateBuf + got, sizeof updateBuf - got) : 0;
+    if (n > 0) {
+      got += n;
+      last = millis();
+    } else {
+      if (millis() - last > (got ? 200 : 10000)) break;
+      delay(1);
+    }
+  }
+  return got;
+}
+
+void receiveUpdate(uint32_t size, const char *md5) {
+  if (!size || strlen(md5) != 32 || !Update.begin(size)) {
+    Serial.println("UPDATE\tNO");
+    return;
+  }
+  Update.setMD5(md5);
+  setAwake(true);
+  drawUpdate(0);
+  Serial.println("UPDATE\tREADY");
+  Serial.flush();
+  Serial.updateBaudRate(UPDATE_BAUD);
+
+  uint32_t done = 0;
+  bool ok = false;
+  int shown = 0;
+  while (true) {
+    size_t got = readBlock();
+    if (!got) break;
+    uint32_t number, crc;
+    memcpy(&number, updateBuf, 4);
+    memcpy(&crc, updateBuf + 4 + UPDATE_BLOCK, 4);
+    bool good = got == sizeof updateBuf && crc == esp_rom_crc32_le(0, updateBuf, 4 + UPDATE_BLOCK);
+    uint32_t next = done / UPDATE_BLOCK;
+    if (good && number + 1 == next) {  // the PC missed the last answer
+      Serial.write('K');
+      continue;
+    }
+    if (!good || number != next) {
+      delay(30);
+      while (Serial.available()) Serial.read();
+      Serial.write('N');
+      continue;
+    }
+    uint32_t len = min(UPDATE_BLOCK, size - done);
+    if (Update.write(updateBuf + 4, len) != len) break;
+    done += len;
+    if (done == size) {
+      ok = Update.end();  // checks the MD5
+      break;
+    }
+    Serial.write('K');
+    int percent = 100ULL * done / size;
+    if (percent != shown) drawUpdate(shown = percent);
+  }
+  Serial.write(ok ? 'D' : 'E');
+  Serial.flush();
+  if (ok) {
+    drawUpdate(100);
+    delay(300);
+    ESP.restart();
+  }
+  Update.abort();
+  Serial.updateBaudRate(115200);
+  linked = false;
+  lastActive = millis();
+  drawAll();
+}
+
 void handleLine(char *s) {
   char *f[10] = {};
   int n = 0;
@@ -506,6 +608,8 @@ void handleLine(char *s) {
       users[i].speaking = f[2][0] == '1';
       if (linked && mode == 'D' && i / USERS_PER_PAGE == page) drawTile(i % USERS_PER_PAGE);
     }
+  } else if (!strcmp(cmd, "UPDATE") && n >= 3) {
+    receiveUpdate(strtoul(f[1], nullptr, 10), f[2]);
   } else if (!strcmp(cmd, "SHOT")) {
     screenshot();
   } else if (!strcmp(cmd, "CFG") && n >= 3) {

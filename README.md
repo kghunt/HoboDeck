@@ -45,7 +45,7 @@ tray app, and needs no account or subscription.
    Windows may warn about an unknown publisher, because the exe is not signed.
 2. **Install the firmware.** Plug in the deck, open **Settings** and choose **Install firmware on deck...**, then click
    **Install**. If it asks, hold BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on
-   the board.
+   the board. Only the first install needs the buttons: from firmware 13, the deck updates itself over USB.
 3. **Connect Discord** (optional). Open **Settings > Discord setup...**, or tick **Show the Discord page**. Register a free app in the Discord
    Developer Portal, add the redirect `http://localhost` on its OAuth2 page, then paste in its Client ID and
    Client Secret and click **Connect**. Discord only allows this for an app of your own, so each person does it
@@ -69,7 +69,9 @@ The **Tiles** tab sets up [your tiles](#your-own-tiles). The **Settings** tab ha
 | **Starting up** | **Start with Windows**, and **Start as administrator**, needed for CPU temperature and fan tiles (see [below](#cpu-temperature-and-fans)). |
 | **Updates** | The version you have, and **Check for updates...** to ask GitHub straight away. |
 
-When the deck needs newer firmware, a notification says so; click it to install.
+When the deck needs newer firmware, a notification says so; click it to install. From firmware 13 there are no
+buttons to press: the deck takes the update over USB, checks it and restarts. If it is interrupted, the deck keeps
+the firmware it had.
 
 ## The Discord page
 

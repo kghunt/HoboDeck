@@ -235,6 +235,7 @@ namespace HoboDeck
         public Func<List<string>> Render;
         public Action<string, char> Touched = delegate { };
         public volatile string Port;
+        public volatile int Version;   // the linked deck's firmware
         public Action<string[]> Hello = delegate { };   // the deck's introduction, before anything is sent to it
         public Action<int> Linked = delegate { };   // passes the deck's firmware version
 
@@ -330,6 +331,7 @@ namespace HoboDeck
                             int version;
                             string[] hello = line.Split('\t');
                             if (hello.Length < 2 || !int.TryParse(hello[1], out version)) version = 0;
+                            Version = version;
                             if (isNew)
                             {
                                 Log.Write("deck found on " + name + ", firmware " + version);
@@ -465,7 +467,7 @@ namespace HoboDeck
             deck.Linked = version => {
                 if (version < Firmware.Version)
                 {
-                    balloonClick = () => ShowFlash(false);
+                    balloonClick = () => ShowFlash(version >= UsbUpdate.Since);   // starts at once when there are no buttons to press
                     icon.ShowBalloonTip(10000, "HoboDeck update available", "Click here to update the firmware on your deck.", ToolTipIcon.Info);
                 }
             };
