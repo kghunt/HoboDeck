@@ -1,14 +1,21 @@
-**New: friends in a call can hear your sound tiles.** The new **Call audio** tab mixes your microphone with your sound tiles and sends the result to Discord through a virtual cable.
+**The biggest update yet: ten new features.**
 
-- One tick box starts it and sets Discord's microphone for you. HoboDeck puts your own settings back when you turn it off or exit.
-- Separate levels, mutes and meters for your microphone and your sounds.
-- A **Going to Discord** meter that shows what is really being sent, and a line that says whether your call can hear it, with a **Fix** button if Discord has been changed.
-- **Hear what friends hear** plays the mix back to you.
-- Three new tiles: **Call audio on / off**, **my microphone** and **sound tiles**.
+- **Icons** on tiles: 80 built in, or a picture of your own. New tiles get one by themselves; click **Add usual icons** to give them to a page you already have.
+- **Hold for a second action.** Click **When held** in the tile editor, and one tile does two things.
+- **Now playing:** the song or video from Spotify, YouTube and most other players, with its picture. Tap to pause.
+- **Weather** for any town, with no account needed.
+- **Calendar:** your next event, from Google, Outlook.com, iCloud or any other iCal address.
+- **Home Assistant:** pick lights, switches, scenes and sensors from a list.
+- **Twitch:** viewers, followers, clips, stream markers and chat messages.
+- **Pages for any app**, not just games: the deck shows a page while its app is in front, then goes back.
+- **Backup and sharing:** save your pages to a file, move them to another PC, or give one to a friend.
+- **Several decks at once**, each with its own page, name and screen settings.
 
-It needs [VB-CABLE](https://vb-audio.com/Cable/), a free virtual cable from VB-Audio: install it and restart the PC first. Your voice arrives about a tenth of a second later, most of it the cable's own delay. If friends hear you but not your sounds, turn off **Krisp** in Discord's voice settings. The README has the details.
+Discord, OBS, Home Assistant, Twitch and calendar setup are now together on a new **Connections** tab. Passwords and tokens are stored encrypted, and never go into page files.
 
-**No new firmware:** decks with firmware 15, from v1.14, need nothing. Older ones will be offered the update.
+Home Assistant, Twitch, calendars and several decks are new and have had little use outside tests, so please open an issue if something is not right.
+
+**New firmware:** icons and hold need firmware 16. HoboDeck offers it when your deck connects. Decks with firmware 13 or later update over USB with no buttons to press.
 
 **To update:** HoboDeck v1.7 and later offer this update themselves. From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it.
 
