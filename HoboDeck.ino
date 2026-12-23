@@ -2,7 +2,8 @@
 //
 // The PC companion owns all state; this sketch only draws it and reports touches.
 // Tab-separated lines over USB serial at 115200:
-//   PC -> deck   BEGIN <title> <message> <whisper 0/1> <tab name, empty for none> <D = Discord page, C = custom page>
+//   PC -> deck   BEGIN <title> <message> <whisper 0/1> <page name, empty if it is the only one>
+//                      <D = Discord page, C = custom page> <page before> <page after>
 //                U <id> <name> <vol> <mute> <speaking> | G <name> <vol> <mute>   (Discord page)
 //                K <slot 0-5> <id> <label> <value> <detail> <bar %, -1 for none> <colour 0-5> <lit 0/1>   (custom page)
 //                A tenth field makes it a volume tile set to <bar %>, which sends +, - and m. It adds up:
@@ -15,7 +16,7 @@
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
 //                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
-//                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page)
+//                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page) | BACK (the one before)
 //                T <id> p (a custom tile was tapped) | T <id> h (one was held) | ICON <key> (send this one)
 //
 // Needs TFT_eSPI configured for the CYD (User_Setup.h: pins 12-15, DC 2, BL 21, USE_HSPI_PORT).
@@ -29,7 +30,7 @@
 #include <mbedtls/base64.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 16;
+static const int FIRMWARE_VERSION = 17;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -37,7 +38,7 @@ static const int TX_MIN = 200, TX_MAX = 3700, TY_MIN = 240, TY_MAX = 3800;
 
 static const int HEADER_H = 32;
 static const int USERS_PER_PAGE = 5, GAME_SLOT = 5, MAX_USERS = 50;
-static const int PAGER_W = 110, WHISPER_W = 78, WHISPER_SLOT = -2, TAB_SLOT = -3;  // header controls; slot -1 is the pager
+static const int PEOPLE_SLOT = -1, WHISPER_SLOT = -2, NEXT_SLOT = -3, NO_SLOT = -4, BACK_SLOT = -5;  // the top bar
 static const uint32_t HOLD_MS = 600, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, SLEEP_MS = 60000;
 
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
@@ -86,6 +87,7 @@ bool linked = false, awake = true, whisper = false, incomingWhisper = false;
 Tile custom[6], incomingCustom[6];
 char mode = 'D', incomingMode = 'D';    // D = Discord page, C = custom page
 char tabName[24] = "", incomingTab[24];  // empty when there is only one page
+char backName[24] = "", incomingBack[24], nextName[24] = "", incomingNext[24];
 uint32_t lastRx = 0, lastHello = 0, lastActive = 0;
 
 char line[256];
@@ -154,12 +156,29 @@ bool whisperSquare() {
 
 bool paged() { return linked && mode == 'D' && pageCount() > 1; }
 bool showWhisper() { return linked && mode == 'D' && (userCount > 0 || whisper) && !whisperSquare(); }
-int whisperX() { return screenW - WHISPER_W - (paged() ? PAGER_W : 4); }
-// The page switcher: at least a fingertip wide, but never over the controls to its right.
-int tabW() {
+
+// The top bar is a back button, the name of this page or call, and a forward button. The buttons name the pages
+// they go to. Both are the same width, so the name stays in the middle.
+int sideW() {
   if (!linked || !tabName[0]) return 0;
-  int room = (showWhisper() ? whisperX() : screenW - (paged() ? PAGER_W : 2)) - 6;
-  return min(max(tft.textWidth(tabName, 2) + 38, 84), room);
+  int most = cols == 3 ? (showWhisper() ? 76 : 98) : (showWhisper() ? 58 : 76);
+  return constrain(max(tft.textWidth(backName, 2), tft.textWidth(nextName, 2)) + 30, 58, most);
+}
+int nameX() { return sideW() + 4; }
+int whisperW() { return cols == 3 ? 66 : 58; }
+int whisperX() { return screenW - sideW() - 4 - whisperW(); }
+int nameW() { return (showWhisper() ? whisperX() : screenW - sideW()) - 4 - nameX(); }
+
+// What a touch on the top bar is for, or a tile's slot below it. The bar is small, so its edges are forgiving.
+int slotAt(int x, int y) {
+  if (y < HEADER_H + 12 && sideW()) {
+    if (x < sideW() + 4) return backName[0] ? BACK_SLOT : NO_SLOT;
+    if (x >= screenW - sideW() - 4) return NEXT_SLOT;
+  }
+  if (y < HEADER_H + 8 && showWhisper() && x >= whisperX() - 4 && x < whisperX() + whisperW() + 6) return WHISPER_SLOT;
+  if (y < HEADER_H + 8 && paged()) return PEOPLE_SLOT;
+  if (y < HEADER_H - 4) return NO_SLOT;
+  return constrain((y - HEADER_H) / cellH, 0, rows - 1) * cols + min(x / cellW, cols - 1);
 }
 
 int tileX(int slot) { return (slot % cols) * cellW + 1; }
@@ -218,44 +237,46 @@ String fit(TFT_eSPI &g, const char *text, int width, int font) {
   return s + "..";
 }
 
+uint16_t headerButton(int slot, int x, int w, bool lit) {
+  uint16_t fill = lit ? C_GAME : (pressed && pressSlot == slot ? C_PRESS : C_TILE);
+  tft.fillRoundRect(x, 2, w, HEADER_H - 4, 6, fill);
+  tft.drawRoundRect(x, 2, w, HEADER_H - 4, 6, lit ? C_GAME : C_DIM);
+  tft.setTextColor(lit ? C_BG : TFT_WHITE, fill);
+  return fill;
+}
+
 void drawHeader() {
   tft.fillRect(0, 0, screenW, HEADER_H, C_BG);
-  tft.setTextColor(TFT_WHITE, C_BG);
-  tft.setTextDatum(ML_DATUM);
-  int titleX = 6;
-  if (tabW()) {
-    // The page switcher: tap for the next page.
-    int w = tabW();
-    bool down = pressed && pressSlot == TAB_SLOT;
-    uint16_t fill = down ? C_PRESS : C_TILE;
-    tft.fillRoundRect(2, 2, w, HEADER_H - 4, 6, fill);
-    tft.drawRoundRect(2, 2, w, HEADER_H - 4, 6, C_DIM);
-    tft.setTextColor(TFT_WHITE, fill);
-    tft.drawString(fit(tft, tabName, w - 28, 2), 12, HEADER_H / 2, 2);
-    tft.fillTriangle(w - 13, 10, w - 13, HEADER_H - 11, w - 6, HEADER_H / 2, C_SOFT);
-    tft.setTextColor(TFT_WHITE, C_BG);
-    titleX = w + 10;
+  tft.setTextDatum(MC_DATUM);
+  int side = sideW(), mid = HEADER_H / 2;
+  if (side && backName[0]) {
+    headerButton(BACK_SLOT, 2, side - 2, false);
+    tft.fillTriangle(15, mid - 6, 15, mid + 6, 8, mid, C_SOFT);
+    tft.drawString(fit(tft, backName, side - 26, 2), 19 + (side - 24) / 2, mid, 2);
   }
-  int titleW = (showWhisper() ? whisperX() : screenW - (paged() ? PAGER_W : 0)) - titleX - 8;
-  if (titleW > 0) tft.drawString(fit(tft, linked ? title : "HoboDeck", titleW, 2), titleX, HEADER_H / 2, 2);
+  if (side) {
+    int x = screenW - side;
+    headerButton(NEXT_SLOT, x, side - 2, false);
+    tft.fillTriangle(screenW - 16, mid - 6, screenW - 16, mid + 6, screenW - 9, mid, C_SOFT);
+    tft.drawString(fit(tft, nextName, side - 26, 2), x + 5 + (side - 24) / 2, mid, 2);
+  }
   if (showWhisper()) {
     // Lit while everyone is turned down, so it is obvious how to get them back.
-    int x = whisperX();
-    bool down = pressed && pressSlot == WHISPER_SLOT;
-    uint16_t fill = whisper ? C_GAME : (down ? C_PRESS : C_TILE);
-    tft.fillRoundRect(x, 2, WHISPER_W, HEADER_H - 4, 6, fill);
-    tft.drawRoundRect(x, 2, WHISPER_W, HEADER_H - 4, 6, whisper ? C_GAME : C_DIM);
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(whisper ? C_BG : TFT_WHITE, fill);
-    tft.drawString(whisper ? "Whispering" : "Whisper", x + WHISPER_W / 2, HEADER_H / 2, 2);
-    tft.setTextColor(TFT_WHITE, C_BG);
+    headerButton(WHISPER_SLOT, whisperX(), whisperW(), whisper);
+    tft.drawString("Whisper", whisperX() + whisperW() / 2, mid, 2);
   }
+  tft.setTextColor(TFT_WHITE, C_BG);
+  int room = nameW() - 8;
+  String name = "";
   if (paged()) {
-    char buf[24];
-    snprintf(buf, sizeof buf, "<   %d/%d   >", page + 1, pageCount());
-    tft.setTextDatum(MR_DATUM);
-    tft.drawString(buf, screenW - 6, HEADER_H / 2, 2);
+    // More people than fit: tapping the name shows the next of them.
+    headerButton(PEOPLE_SLOT, nameX(), nameW(), false);
+    name = String(page + 1) + "/" + String(pageCount());
+    room -= tft.textWidth(name, 2) + 14;
   }
+  if (room >= 40) name = fit(tft, mode == 'C' && tabName[0] ? tabName : title, room, 2) + (name.length() ? "  " + name : name);
+  tft.drawString(name, nameX() + nameW() / 2, mid, 2);
+  tft.setTextColor(TFT_WHITE, C_BG);
 }
 
 // A tile border this many pixels thick, drawn inwards on the sprite.
@@ -649,6 +670,8 @@ void handleLine(char *s) {
     incomingWhisper = n >= 4 && f[3][0] == '1';
     copyText(incomingTab, sizeof incomingTab, n >= 5 ? f[4] : "");
     incomingMode = n >= 6 && f[5][0] == 'C' ? 'C' : 'D';
+    copyText(incomingBack, sizeof incomingBack, n >= 7 ? f[6] : "");
+    copyText(incomingNext, sizeof incomingNext, n >= 8 ? f[7] : "Next");
     for (int i = 0; i < 6; i++) incomingCustom[i] = Tile();
   } else if (!strcmp(cmd, "U") && n >= 6 && incomingCount < MAX_USERS) {
     Tile &t = incoming[incomingCount++];
@@ -704,7 +727,8 @@ void handleLine(char *s) {
     askIcon();
   } else if (!strcmp(cmd, "END")) {
     // A custom page that only changed its readings redraws just the tiles that changed.
-    bool sameView = linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab);
+    bool sameView = linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab) &&
+                    !strcmp(title, incomingTitle) && !strcmp(backName, incomingBack) && !strcmp(nextName, incomingNext);
     if (sameView) {
       for (int i = 0; i < 6; i++) {
         if (!memcmp(&custom[i], &incomingCustom[i], sizeof(Tile))) continue;
@@ -715,6 +739,8 @@ void handleLine(char *s) {
     memcpy(custom, incomingCustom, sizeof custom);
     mode = incomingMode;
     strcpy(tabName, incomingTab);
+    strcpy(backName, incomingBack);
+    strcpy(nextName, incomingNext);
     memcpy(users, incoming, sizeof(Tile) * incomingCount);
     userCount = incomingCount;
     game = incomingGame;
@@ -806,14 +832,9 @@ void readTouch() {
       holdFired = !awake;  // the touch that wakes the screen does nothing else
       lastActive = now;
       if (!awake) setAwake(true);
-      bool inHeader = pressY < HEADER_H + 8;
-      bool onTab = tabW() && pressY < HEADER_H + 12 && pressX < tabW() + (showWhisper() ? 4 : 16);  // forgiving, as it is small
-      bool onWhisper = !onTab && showWhisper() && inHeader && pressX >= whisperX() - 6 && pressX < whisperX() + WHISPER_W + 6;
-      bool onPager = !onTab && !onWhisper && inHeader && paged();
-      pressSlot = onTab ? TAB_SLOT : onWhisper ? WHISPER_SLOT : onPager ? -1
-                : constrain((pressY - HEADER_H) / cellH, 0, rows - 1) * cols + min(pressX / cellW, cols - 1);
+      pressSlot = slotAt(pressX, pressY);
       if (linked && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
-      if (pressSlot == WHISPER_SLOT || pressSlot == TAB_SLOT) drawHeader();
+      if (linked && pressSlot < 0 && pressSlot != NO_SLOT) drawHeader();
     } else if (linked && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
@@ -822,7 +843,7 @@ void readTouch() {
       Serial.printf("T\t%s\th\n", tileAt(pressSlot)->id);
       // Let go of it on screen, to show that the hold has been felt.
       int slot = pressSlot;
-      pressSlot = -4;
+      pressSlot = NO_SLOT;
       drawTile(slot);
       pressSlot = slot;
     }
@@ -831,8 +852,9 @@ void readTouch() {
   if (!pressed || now - lastTouch < RELEASE_MS) return;
   pressed = false;
   if (!linked) return;
-  if (pressSlot == TAB_SLOT) {
-    if (!holdFired) Serial.println("TAB");
+  if (pressSlot == NO_SLOT) return;
+  if (pressSlot == NEXT_SLOT || pressSlot == BACK_SLOT) {
+    if (!holdFired) Serial.println(pressSlot == NEXT_SLOT ? "TAB" : "BACK");
     drawHeader();
     return;
   }
@@ -850,17 +872,16 @@ void readTouch() {
     drawHeader();
     return;
   }
-  if (!holdFired) {
-    if (pressSlot < 0) {
-      int n = pageCount();
-      page = (page + (pressX < screenW - 58 ? n - 1 : 1)) % n;
-      drawAll();
-    } else {
-      int mid = tileY(pressSlot) + tileH / 2;
-      sendTouch(pressSlot, pressY < mid ? '+' : '-');
-    }
+  if (pressSlot == PEOPLE_SLOT) {
+    if (!holdFired) page = (page + 1) % pageCount();
+    drawAll();
+    return;
   }
-  if (pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
+  if (!holdFired) {
+    int mid = tileY(pressSlot) + tileH / 2;
+    sendTouch(pressSlot, pressY < mid ? '+' : '-');
+  }
+  if (tileAt(pressSlot)) drawTile(pressSlot);
 }
 
 void setup() {

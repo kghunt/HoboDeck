@@ -89,6 +89,7 @@ namespace HoboDeck
                         if (f[0] == "T" && f.Length == 3 && f[2].Length == 1) owner.Touched(this, f[1], f[2][0]);
                         else if (f[0] == "W") owner.Touched(this, "whisper", 'w');
                         else if (f[0] == "TAB") owner.Touched(this, "tab", 'n');
+                        else if (f[0] == "BACK") owner.Touched(this, "tab", 'b');
                         else if (f[0] == "ICON" && f.Length == 2)
                         {
                             IconData icon = Icons.ByKey(f[1]);

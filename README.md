@@ -95,7 +95,8 @@ the firmware it had.
 - Tap **Whisper** to turn everyone in the call down to 10% while you concentrate, and tap
   it again to put them all back. Anyone you adjust while whispering keeps the volume you give them. The
   level is `WhisperVolume` in `hobodeck.json`.
-- With more than five people, tap `<` or `>` in the top bar to change page.
+- With more than five people, tap the call's name in the top bar, which
+  then has a number such as 1/2 beside it, to see the next of them.
 
 Volumes you set on the deck are remembered per person and put back the next time you share a call.
 
@@ -117,8 +118,10 @@ Untick **Show the Discord page** on the **Tiles** tab to hide the page. Whisper,
 
 Open the **Tiles** tab. Changes go to the deck straight away.
 
-- **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. Tap the page name at
-  the top left of the deck to go to the next page; the Discord page, if shown, comes first.
+- **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. The buttons at
+  the top left and right of the deck go back and forward a page and name the page they go to, with the page you are on
+  (or your Discord call) between them. The Discord page, if shown, comes first, and after the last page comes the first
+  again. The back button needs firmware 17.
 - **Change page:** a **Change page** square goes to the next page, the previous one, Discord or a page you choose. It
   works inside a submenu too.
 - **Submenus:** a **Submenu** square opens more buttons over the squares around it, and tapping it again closes them.

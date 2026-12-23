@@ -1076,7 +1076,7 @@ namespace HoboDeck
             {
                 if (id == "tab")
                 {
-                    GoToPage(view, "");
+                    GoToPage(view, action == 'b' ? "prev" : "");
                 }
                 else if (id.StartsWith("p") && id.Contains("s")) RunTile(view, id, action);
                 else if (id == "app") apps.Apply("", action);
@@ -1106,10 +1106,13 @@ namespace HoboDeck
                 return new List<string> { screen, "BEGIN\tHoboDeck\tAdd tiles in the HoboDeck app\t0\t\tD", "END" };
             int index;
             TilePage page = ActivePage(view, out index);
-            string tab = count < 2 ? "" : Text.Field(page == null ? "Discord" : page.Name, 22);
+            // The pages before and after are named on the deck's back and forward buttons.
+            Func<int, string> name = i => { int p = (i + count) % count - (DiscordOn ? 1 : 0); return Text.Field(p < 0 ? "Discord" : pages[p].Name, 22); };
+            int here = view.Tab % count;
+            string tab = count < 2 ? "" : name(here), around = count < 2 ? "\t\t" : "\t" + name(here - 1) + "\t" + name(here + 1);
             if (page != null)
             {
-                var custom = new List<string> { screen, "BEGIN\t\t\t0\t" + tab + "\tC" };
+                var custom = new List<string> { screen, "BEGIN\t" + (count < 2 ? name(here) : "") + "\t\t0\t" + tab + "\tC" + around };
                 KeyValuePair<string, TileDef>[] shown = Squares(view, index, page);
                 for (int s = 0; s < 6; s++)
                     if (shown[s].Value.Kind != "") custom.Add(TileLine(view, shown[s].Key, s, shown[s].Value));
@@ -1121,7 +1124,7 @@ namespace HoboDeck
             string message = channel != null ? "Nobody else is here yet" : discord.Status;
             bool whisper = demo != null ? demoWhisper : discord.Whispering;
             var lines = new List<string> { screen,
-                "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) + "\t" + (whisper ? 1 : 0) + "\t" + tab + "\tD" };
+                "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) + "\t" + (whisper ? 1 : 0) + "\t" + tab + "\tD" + around };
             List<Participant> people = demo ?? discord.People();
             foreach (Participant p in people)
                 lines.Add(string.Join("\t", "U", p.Id, Text.Field(p.Name, 30), p.Volume, p.Muted ? 1 : 0, p.Speaking ? 1 : 0));
