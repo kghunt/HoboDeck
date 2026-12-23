@@ -576,7 +576,10 @@ namespace HoboDeck
                 case "open":
                     if (string.IsNullOrWhiteSpace(t.Arg)) return null;
                     string target = t.Arg.Trim().Trim('"');
-                    Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+                    var start = new ProcessStartInfo(target) { UseShellExecute = true };
+                    // As Explorer does: some programs, such as OBS, only find their files from their own folder.
+                    if (Path.IsPathRooted(target) && File.Exists(target)) start.WorkingDirectory = Path.GetDirectoryName(target);
+                    Process.Start(start);
                     return null;
             }
             return null;
