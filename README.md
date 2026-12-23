@@ -9,8 +9,8 @@ the game you are playing. It runs on an ESP32-2432S028R ("Cheap Yellow Display")
 tray app, and needs no account or subscription.
 
 <p>
-  <img src="docs/stats-page.webp" width="49%" alt="A Stats page: CPU, GPU and GPU memory use, CPU and GPU temperature, and RAM, each with a bar">
-  <img src="docs/extra-page.webp" width="49%" alt="An Extra page: download and upload speed, a screenshot button, an AMD replay shortcut, a ping time and a microphone mute">
+  <img src="docs/main-page.jpg" width="49%" alt="A Main page of icon tiles that open other pages, with a back button named Discord and a forward button named Stats at the top">
+  <img src="docs/stats-page.jpg" width="49%" alt="A Stats page: CPU, GPU and GPU memory use, CPU and GPU temperature, and RAM, each with a bar">
 </p>
 
 ![The Discord page: a tile for each person in the call and one for the current game](docs/hobodeck.jpg)
@@ -257,6 +257,10 @@ Outlook.com and iCloud keep it. Add several, one to a line, to see them together
 minutes, though Google can take a few hours to put new events in that address.
 
 ### Sounds
+
+<p>
+  <img src="docs/soundboard.jpg" width="60%" alt="A Soundboard page with three sound tiles: Tired, Bubba and Sparta">
+</p>
 
 | Square | Does |
 | --- | --- |
