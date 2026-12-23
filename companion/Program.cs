@@ -78,6 +78,7 @@ namespace HoboDeck
         public string SoundOutput = "", SoundAlso = "";   // output device ids for sound tiles: "" is the default one, and none
         public int WhisperVolume = 10; // percent the Whisper button turns everyone down to
         public bool DiscordEnabled = true;
+        public string ObsHost = "127.0.0.1:4455", ObsEnc;   // OBS's WebSocket server, and its password
         public string SkipVersion = "";   // a release the user chose to skip, such as v1.8
         public List<TilePage> Pages = new List<TilePage>();
 
@@ -129,6 +130,7 @@ namespace HoboDeck
         void Save() { File.WriteAllText(path, new JavaScriptSerializer().Serialize(this)); }
 
         [ScriptIgnore] public string ClientSecret { get { return Decrypt(SecretEnc); } }
+        [ScriptIgnore] public string ObsPassword { get { return Decrypt(ObsEnc); } }
         [ScriptIgnore] public string AccessToken { get { return Decrypt(AccessEnc); } }
         [ScriptIgnore] public string RefreshToken { get { return Decrypt(RefreshEnc); } }
 
@@ -142,6 +144,11 @@ namespace HoboDeck
                 AccessEnc = RefreshEnc = null;
                 Save();
             }
+        }
+
+        public void SetObs(string host, string password)
+        {
+            lock (gate) { ObsHost = host; ObsEnc = password == "" ? null : Encrypt(password); Save(); }
         }
 
         public void SetTokens(string access, string refresh)
@@ -408,6 +415,7 @@ namespace HoboDeck
     {
         readonly Config config = Config.Load();
         readonly Discord discord;
+        readonly Obs obs;
         readonly Games games;
         readonly Deck deck = new Deck();
         readonly NotifyIcon icon;
@@ -426,6 +434,7 @@ namespace HoboDeck
         public Tray(bool demoMode, bool flashNow)
         {
             discord = new Discord(config);
+            obs = new Obs(config, () => obsSetup != null || ObsTiles);
             activeTab = FirstTab();
             games = new Games(config);
             if (demoMode) demo = DemoPeople();
@@ -489,6 +498,7 @@ namespace HoboDeck
             }
             Log.Write(CpuTemp.IsAdmin ? "running as administrator" : "running without admin rights");
             deck.Start();
+            if (demo == null) obs.Start();
             if (DiscordNeeded) StartDiscord();
             if (demo == null && config.IsNew)
                 OnceRunning(() => {
@@ -521,6 +531,9 @@ namespace HoboDeck
         {
             get { return DiscordOn || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind)))); }
         }
+
+        bool ObsTiles { get { return config.PagesNow.Exists(p => p.Has(t => t.Kind == "obs")); } }
+        string ObsStatus() { return ObsTiles || obsSetup != null ? obs.Status : "no OBS tiles yet"; }
 
         void StartDiscord()
         {
@@ -643,9 +656,10 @@ namespace HoboDeck
                 return;
             }
             var actions = new AppActions {
-                DeckStatus = DeckStatus, DiscordStatus = DiscordStatus, GameStatus = GameStatus,
+                DeckStatus = DeckStatus, DiscordStatus = DiscordStatus, ObsStatus = ObsStatus, GameStatus = GameStatus,
                 StartsWithWindows = () => adminStart || File.Exists(StartupLink), StartsAsAdmin = () => adminStart,
                 ToggleStartup = ToggleStartup, ToggleAdmin = ToggleAdmin,
+                ObsSetup = ShowObsSetup, ObsScenes = () => obs.Scenes, ObsInputs = () => obs.Inputs,
                 DiscordSetup = ShowSetup, InstallFirmware = () => ShowFlash(false), CheckForUpdate = () => CheckForUpdate(true),
                 ScreenChanged = () => deck.Send(config.ScreenLine()),
                 TilesSwapped = SwapState,
@@ -786,6 +800,8 @@ namespace HoboDeck
             if (t.Kind == "page") { GoToPage(t.Arg); return; }
             if (TileKinds.IsMenu(t.Kind)) { callPage = 0; openSub = openSub == id ? null : id; return; }
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
+            if (t.Kind == "gamevol") { games.Apply(action); return; }
+            if (t.Kind == "obs" && obs.Asks(id, t.Arg)) menu = null;   // stay open for the second tap
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
@@ -793,9 +809,11 @@ namespace HoboDeck
             if (menu != null && openSub == menu) openSub = null;
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : TileActions.Run(t); }
+                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
-                if (note != null) lock (notes) notes[menu ?? id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
+                lock (notes)
+                    if (note != null) notes[menu ?? id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
+                    else notes.Remove(id);   // such as "Tap again", now that it has been
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
                 deck.Refresh();
             });
@@ -874,6 +892,14 @@ namespace HoboDeck
                 AppVolume app = apps.Find(t.Arg.Split('|')[0]);
                 return VolumeLine(slot, id, t.Arg == "" && app != null && string.IsNullOrWhiteSpace(t.Label) ? app.Name : TileKinds.Label(t), app, t.Colour % 6);
             }
+            if (t.Kind == "gamevol")
+            {
+                GameState g = games.Current;
+                string label = g == null || !string.IsNullOrWhiteSpace(t.Label) ? TileKinds.Label(t) : g.Name;
+                if (g == null || g.Volume < 0)
+                    return string.Join("\t", "K", slot, id, Text.Field(label, 30), "", g == null ? "No game" : "No sound yet", -1, t.Colour % 6, 0);
+                return VolumeLine(slot, id, label, new AppVolume { Volume = g.Volume, Muted = g.Muted }, t.Colour % 6);
+            }
             switch (t.Kind)
             {
                 case "cpu": value = ready ? Math.Round(stats.Cpu) + "%" : "--"; bar = ready ? (int)Math.Round(stats.Cpu) : 0; break;
@@ -911,6 +937,7 @@ namespace HoboDeck
                     else if (lit) detail = "Tap to close";
                     else if (t.Kind == "callmenu") detail = (demo ?? discord.People()).Count + " in call";
                     break;
+                case "obs": obs.Describe(t.Arg, out detail, out lit); break;
                 case "whisper":
                 case "dmic":
                     DescribeDiscord(t.Kind, out detail, out lit);
@@ -1123,6 +1150,58 @@ namespace HoboDeck
         }
 
         Form setup;
+
+        Form obsSetup;
+
+        void ShowObsSetup()
+        {
+            if (obsSetup != null) { obsSetup.Activate(); return; }
+            obsSetup = new Form {
+                Text = "HoboDeck - OBS setup", ClientSize = new Size(470, 292), FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen,
+                Font = new Font("Segoe UI", 9f), TopMost = true
+            };
+            var help = new Label {
+                Location = new Point(16, 14), Size = new Size(440, 100),
+                Text = "Needs OBS Studio 28 or later. No plugin is needed.\r\n\r\n" +
+                       "1.  In OBS, open Tools > WebSocket Server Settings.\r\n" +
+                       "2.  Tick Enable WebSocket server, then click Apply.\r\n" +
+                       "3.  Click Show Connect Info, and copy the Server Password into here."
+            };
+            var passLabel = new Label { Location = new Point(16, 127), AutoSize = true, Text = "Password" };
+            var pass = new TextBox { Location = new Point(120, 124), Width = 330, UseSystemPasswordChar = true };
+            var note = new Label {
+                Location = new Point(117, 152), Size = new Size(340, 20), ForeColor = SystemColors.GrayText,
+                Text = config.ObsEnc == null ? "Stored encrypted on this PC. Leave blank if OBS has none." : "Already saved. Leave blank to keep it."
+            };
+            var hostLabel = new Label { Location = new Point(16, 185), AutoSize = true, Text = "Address" };
+            var host = new TextBox { Location = new Point(120, 182), Width = 330, Text = config.ObsHost };
+            var state = new Label { Location = new Point(16, 252), Size = new Size(210, 20), AutoEllipsis = true };
+            var ok = new Button { Location = new Point(242, 246), Size = new Size(100, 30), Text = "Connect" };
+            var close = new Button { Location = new Point(350, 246), Size = new Size(100, 30), Text = "Close", DialogResult = DialogResult.Cancel };
+            close.Click += delegate { obsSetup.Close(); };
+            ok.Click += delegate {
+                Uri uri;
+                string where = host.Text.Trim();
+                if (!Regex.IsMatch(where, @"^[^/\s]+:\d{1,5}$") || !Uri.TryCreate("ws://" + where, UriKind.Absolute, out uri))
+                {
+                    note.Text = "The address is like 127.0.0.1:4455.";
+                    return;
+                }
+                // A saved password is only for the address it was given for.
+                config.SetObs(where, pass.Text != "" ? pass.Text : where == config.ObsHost ? config.ObsPassword ?? "" : "");
+                obs.Reconnect();
+            };
+            var timer = new System.Windows.Forms.Timer { Interval = 300, Enabled = true };
+            timer.Tick += delegate { string s = "OBS: " + obs.Status; if (state.Text != s) state.Text = s; };
+            obsSetup.AcceptButton = ok;
+            obsSetup.CancelButton = close;
+            obsSetup.Controls.AddRange(new Control[] { help, passLabel, pass, note, hostLabel, host, state, ok, close });
+            Theme.Apply(obsSetup, "OBS setup", "Stream, record and switch scenes from your deck");
+            obsSetup.FormClosed += delegate { timer.Dispose(); obsSetup = null; };
+            obsSetup.Show();
+            obsSetup.Activate();
+        }
 
         void ShowSetup()
         {

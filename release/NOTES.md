@@ -1,16 +1,17 @@
-**This version has new firmware (15), and it is the last one that needs the buttons.** After updating, click the notification, or use **Settings > Install firmware on deck...**. From then on the deck takes new firmware over USB and restarts by itself. If an update is interrupted, the deck keeps the firmware it had.
+**New: OBS tiles.** Control OBS Studio 28 or later from your deck, with no plugin:
 
-**New: submenus.** A **Submenu** tile opens more buttons over the squares around it, and tapping it again closes them. Choose a line of 3, a 2 x 2 block or the whole page, and whether it closes once a button is pressed.
+- start and stop **streaming** (with a second tap, so a stray press cannot put you on air), with the time on air
+- start, stop and pause **recording**, with the time recorded
+- save a **replay**, and turn the replay buffer or **virtual camera** on and off
+- switch **scenes**, and **mute** any audio source
 
-**New: Discord call volumes in a submenu.** Everyone in your call from one tile on any page, with **Mic** and **Whisper** in spare squares and **More** when they do not all fit. It works with the full Discord page turned off.
+Tiles show what OBS is really doing, whoever started it. To connect: in OBS, open **Tools > WebSocket Server Settings**, enable the server and copy its password from **Show Connect Info**, then paste it into **Settings > OBS setup...** in HoboDeck. The password is stored encrypted for your Windows account.
 
-**New: app volume.** Turn one app up or down without touching the rest, such as the browser playing YouTube while you are in a game and a call. Add an **App volume** tile to any page. The Discord page also shows the browser or music app that is playing when it has a free square. A browser has one volume for all its tabs.
+This first version was tested against a stand-in that follows OBS's published protocol, not yet with OBS itself. If something does not work, please open an issue.
 
-**New: Change page tiles.** Go to the next page, the previous one, Discord or a page you choose.
+**New: Game volume tile.** The current game's volume from the Discord page, for any page or submenu.
 
-**Easier to press:** the top bar on the deck is taller, and the page button is wider with a more forgiving touch area.
-
-**Fixed:** text boxes, lists and squares in the app window had parts of their borders cut off.
+**No new firmware:** decks with firmware 15, from v1.14, need nothing. Older ones will be offered the update.
 
 **To update:** HoboDeck v1.7 and later offer this update themselves. From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it.
 

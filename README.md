@@ -25,6 +25,7 @@ tray app, and needs no account or subscription.
 - **Soundboard:** your own sound files, on any output, with a volume for each.
 - **Automation:** multi-step macros, on/off toggles and webhooks for Home Assistant, IFTTT, Discord and more.
 - **Game profiles** that jump to a page when a game starts.
+- **OBS:** stream, record, save replays, switch scenes and mute sources, with live status.
 - **Discord:** call volumes, mute and a one-tap **Whisper**, plus the current game's volume, with your volumes
   remembered per person.
 - Updates itself from this repository, including the deck's firmware.
@@ -135,6 +136,8 @@ zero).
 | **Media control** | Play/pause, next, previous, stop, volume up or down. |
 | **Mute PC sound**, **Mute microphone** | Lit while muted. |
 | **App volume** | One app's volume: tap the top half for louder, the bottom for quieter, hold to mute. Choose an app, or let it follow whichever browser or music app is playing. A browser has one volume for all its tabs. |
+| **Game volume** | The game you are playing, as on the Discord page: tap the top half for louder, the bottom for quieter, hold to mute. |
+| **OBS** | Streaming, recording, pause, replay buffer, virtual camera, a scene or an audio source's mute. See [OBS](#obs). |
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
@@ -145,6 +148,23 @@ zero).
 | **Macro** | Several steps, one per line: `keys Ctrl+C`, `wait 500` (ms), `type some text`, `open notepad`, `media Next`, `mute`, `mic`, `screenshot`, `snip`. The editor points out a line it does not understand. |
 | **Toggle** | Lit while on. The steps before a line of `---` turn it on, those after it turn it off; without `---`, the same steps run both ways. |
 | **Webhook** | Sends a web request: line 1 is `POST https://...` (or GET, PUT...), then any headers such as `Authorization: Bearer ...`, a blank line, and the body (JSON is sent as JSON). The tile shows **Sent**, or **Error 401**, **Timeout** or **Offline**, for a moment. |
+
+### OBS
+
+OBS tiles talk to OBS Studio 28 or later through its own WebSocket server, so they show what OBS is really doing,
+whoever started it. No plugin is needed.
+
+1. In OBS, open **Tools > WebSocket Server Settings**, tick **Enable WebSocket server** and click **Apply**.
+2. Click **Show Connect Info** and copy the **Server Password**.
+3. In HoboDeck, open **Settings > OBS setup...**, paste it and click **Connect**.
+4. Set a square to **OBS** and choose what it does. Your scenes and audio sources are listed while OBS is open.
+
+- **Start / stop streaming** needs a second tap within 3 seconds, and shows the time on air.
+- **Start / stop recording** shows the time recorded, and **Pause recording** pauses it.
+- **Save replay** needs the replay buffer set up in OBS and running; **Replay buffer on / off** starts it.
+- **Scene** tiles light up for the scene on show, and **Mute** tiles while the source is muted.
+
+If you rename a scene or source in OBS, choose it again in the tile.
 
 ### Sounds
 
@@ -220,10 +240,11 @@ To correct it, exit the tray app and edit `hobodeck.json`: add exe names without
 ## Privacy
 
 Everything stays on your PC, in `hobodeck.json` beside the exe: your settings, tiles, the volumes you set, and
-your Discord Client Secret (encrypted for your Windows account). Headers in webhook tiles, such as tokens, are
+your Discord Client Secret and OBS password (encrypted for your Windows account). Headers in webhook tiles, such as tokens, are
 saved as you typed them. HoboDeck only goes online for:
 
 - Discord, through the Discord app on your PC;
+- OBS, at the address in OBS setup, which is this PC unless you change it;
 - the update check, an ordinary request for this repository's latest release;
 - the addresses you put in ping, value and webhook tiles.
 

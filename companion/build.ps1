@@ -19,7 +19,7 @@ $libs = Get-ChildItem "$PSScriptRoot\lib" -Filter *.dll | ForEach-Object { "/res
     /r:System.Management.dll /r:System.Security.dll /r:System.Web.Extensions.dll `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/r:$PSScriptRoot\lib\LibreHardwareMonitorLib.dll" $libs `
     "/resource:$build\firmware.bin,firmware.bin" "/resource:$PSScriptRoot\HoboDeck.ico,HoboDeck.ico" "/win32icon:$PSScriptRoot\HoboDeck.ico" `
-    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Theme.cs" "$PSScriptRoot\Sounds.cs" "$PSScriptRoot\Settings.cs"
+    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Theme.cs" "$PSScriptRoot\Sounds.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Obs.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 "Built $OutDir\HoboDeck.exe"
 

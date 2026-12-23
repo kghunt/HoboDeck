@@ -1,0 +1,315 @@
+// Controls OBS Studio through its built-in WebSocket server (OBS 28 and later).
+// Protocol: https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace HoboDeck
+{
+    class Obs
+    {
+        // What a tile does: one of these, scene|<name> or mute|<audio source>.
+        public static readonly string[] Actions = { "stream", "record", "pause", "replay", "buffer", "cam" };
+        public static readonly string[] ActionNames = { "Start / stop streaming", "Start / stop recording", "Pause recording", "Save replay", "Replay buffer on / off", "Virtual camera on / off" };
+
+        // OBS as it was at the last look, about a second ago. Replaced whole, never changed.
+        class State
+        {
+            public bool Stream, Record, Paused, Buffer, Cam;
+            public double StreamMs, RecordMs;
+            public string Scene;
+            public Dictionary<string, bool> Mutes = new Dictionary<string, bool>();
+        }
+
+        class Refused : Exception { public int Code; public Refused(int code, string why) : base(why) { Code = code; } }
+
+        readonly Config config;
+        readonly Func<bool> needed;   // is there an OBS tile, or is it being set up?
+        readonly object gate = new object();
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 << 20 };
+        ClientWebSocket socket;   // only used inside the gate once connected
+        int lastId;
+        volatile bool again;      // connect again straight away
+        volatile State now;       // null while not connected
+        volatile string status = "Not connected";
+        volatile List<string> scenes = new List<string>(), inputs = new List<string>();
+        string confirmId;
+        DateTime confirmBy;
+
+        public Obs(Config config, Func<bool> needed) { this.config = config; this.needed = needed; }
+
+        public string Status { get { return status; } }
+        public bool Connected { get { return now != null; } }
+        public List<string> Scenes { get { return scenes; } }
+        public List<string> Inputs { get { return inputs; } }   // the ones with sound
+
+        public void Start() { new Thread(Run) { IsBackground = true, Name = "obs" }.Start(); }
+
+        // The settings changed: connect again with the new ones.
+        public void Reconnect()
+        {
+            status = "Connecting...";
+            again = true;
+            ClientWebSocket s = socket;
+            if (s != null) s.Abort();
+            wake.Set();
+        }
+
+        void Run()
+        {
+            string logged = null;
+            while (true)
+            {
+                if (!needed()) { wake.WaitOne(1000); continue; }
+                bool wrong = false;
+                try { Session(); }
+                catch (UnauthorizedAccessException e) { status = e.Message; wrong = true; }
+                catch (Exception e)
+                {
+                    // Usually just that OBS is closed, so only say so once.
+                    Exception why = e.GetBaseException();
+                    if (Connected || status == "Connecting...") status = "OBS not open";
+                    if (logged != why.Message) Log.Write("obs: " + (logged = why.Message));
+                }
+                finally
+                {
+                    now = null;
+                    lock (gate) { if (socket != null) socket.Dispose(); socket = null; }
+                }
+                if (wrong && logged != status) Log.Write("obs: " + (logged = status));
+                if (!again) wake.WaitOne(wrong ? 30000 : 4000);
+            }
+        }
+
+        void Session()
+        {
+            again = false;
+            if (status != "OBS not open") status = "Connecting...";
+            lock (gate)
+            {
+                socket = new ClientWebSocket();
+                socket.Options.Proxy = null;
+                Finish(socket.ConnectAsync(new Uri("ws://" + config.ObsHost), CancellationToken.None), 5000);
+                Dictionary<string, object> hello = Obj(Read(5000), "d"), auth = Obj(hello, "authentication");
+                // 0 = no events: everything shown is asked for, once a second.
+                var identify = new Dictionary<string, object> { { "rpcVersion", 1 }, { "eventSubscriptions", 0 } };
+                if (auth != null)
+                {
+                    if (string.IsNullOrEmpty(config.ObsPassword)) throw new UnauthorizedAccessException("Password needed");
+                    identify["authentication"] = Answer(config.ObsPassword, (string)auth["salt"], (string)auth["challenge"]);
+                }
+                Write(1, identify);
+                if (Convert.ToInt32(Read(5000)["op"]) != 2) throw new IOException("unexpected answer");
+            }
+            Look();
+            status = "Connected";
+            Log.Write("obs connected");
+            DateTime listed = DateTime.MinValue;
+            while (needed())
+            {
+                if ((DateTime.UtcNow - listed).TotalSeconds > 15) { List(); listed = DateTime.UtcNow; }
+                wake.WaitOne(1000);
+                Look();
+            }
+            status = "Not connected";
+        }
+
+        public static string Answer(string password, string salt, string challenge)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                string secret = Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(password + salt)));
+                return Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(secret + challenge)));
+            }
+        }
+
+        void Look()
+        {
+            var s = new State();
+            Dictionary<string, object> r = Ask("GetStreamStatus");
+            s.Stream = Flag(r, "outputActive");
+            s.StreamMs = Number(r, "outputDuration");
+            r = Ask("GetRecordStatus");
+            s.Record = Flag(r, "outputActive");
+            s.Paused = Flag(r, "outputPaused");
+            s.RecordMs = Number(r, "outputDuration");
+            // OBS refuses these when the feature is not set up.
+            try { s.Buffer = Flag(Ask("GetReplayBufferStatus"), "outputActive"); } catch (Refused) { }
+            try { s.Cam = Flag(Ask("GetVirtualCamStatus"), "outputActive"); } catch (Refused) { }
+            s.Scene = Text(Ask("GetCurrentProgramScene"), "currentProgramSceneName");
+            foreach (TilePage p in config.PagesNow)
+                p.Has(t => {
+                    if (t.Kind != "obs" || !t.Arg.StartsWith("mute|") || s.Mutes.ContainsKey(t.Arg.Substring(5))) return false;
+                    string name = t.Arg.Substring(5);
+                    try { s.Mutes[name] = Flag(Ask("GetInputMute", "inputName", name), "inputMuted"); } catch (Refused) { }
+                    return false;
+                });
+            now = s;
+        }
+
+        // Scenes and audio sources, for the editor to offer.
+        void List()
+        {
+            var found = new List<string>();
+            foreach (Dictionary<string, object> x in Items(Ask("GetSceneList"), "scenes")) found.Insert(0, Text(x, "sceneName"));   // OBS lists them bottom first
+            scenes = found;
+            found = new List<string>();
+            foreach (Dictionary<string, object> x in Items(Ask("GetInputList"), "inputs"))
+            {
+                string name = Text(x, "inputName");
+                try { Ask("GetInputMute", "inputName", name); found.Add(name); }
+                catch (Refused) { }   // a picture or window, with no sound
+            }
+            inputs = found;
+        }
+
+        // Would this tap only ask for a second one?
+        public bool Asks(string id, string arg) { return arg == "stream" && Connected && (confirmId != id || DateTime.UtcNow > confirmBy); }
+
+        // Runs a tap. Returns a short note to show for a moment, or null.
+        public string Tap(string id, string arg)
+        {
+            State s = now;
+            if (s == null) return Short();
+            string kind = arg.Split('|')[0], name = arg.Substring(Math.Min(arg.Length, kind.Length + 1));
+            try
+            {
+                switch (kind)
+                {
+                    case "stream":
+                        // A stray tap should not put anyone on air, or take them off it.
+                        if (Asks(id, arg))
+                        {
+                            confirmId = id;
+                            confirmBy = DateTime.UtcNow.AddSeconds(3);
+                            return s.Stream ? "Tap again to stop" : "Tap again to go live";
+                        }
+                        confirmId = null;
+                        Ask("ToggleStream");
+                        break;
+                    case "record": Ask("ToggleRecord"); break;
+                    case "pause":
+                        if (!s.Record) return "Not recording";
+                        Ask("ToggleRecordPause");
+                        break;
+                    case "replay":
+                        if (!s.Buffer) return "Replay buffer is off";
+                        Ask("SaveReplayBuffer");
+                        return "Saved";
+                    case "buffer": Ask("ToggleReplayBuffer"); break;
+                    case "cam": Ask("ToggleVirtualCam"); break;
+                    case "scene": Ask("SetCurrentProgramScene", "sceneName", name); break;
+                    case "mute": Ask("ToggleInputMute", "inputName", name); break;
+                }
+                Thread.Sleep(100);
+                Look();
+                return null;
+            }
+            catch (Refused e)
+            {
+                Log.Write("obs refused " + kind + ": " + e.Code + " " + e.Message);
+                return e.Code == 600 ? "Not found in OBS" : e.Code == 604 ? "Set it up in OBS" : "OBS refused";
+            }
+        }
+
+        public void Describe(string arg, out string detail, out bool lit)
+        {
+            State s = now;
+            lit = false;
+            if (s == null) { detail = Short(); return; }
+            string kind = arg.Split('|')[0], name = arg.Substring(Math.Min(arg.Length, kind.Length + 1));
+            switch (kind)
+            {
+                case "stream": lit = s.Stream; detail = lit ? "LIVE " + Clock(s.StreamMs) : "Off air"; break;
+                case "record": lit = s.Record; detail = !lit ? "Off" : (s.Paused ? "Paused " : "REC ") + Clock(s.RecordMs); break;
+                case "pause": lit = s.Paused; detail = lit ? "Paused" : s.Record ? "Recording" : "Not recording"; break;
+                case "replay": detail = s.Buffer ? "Ready" : "Buffer is off"; break;
+                case "buffer": lit = s.Buffer; detail = lit ? "On" : "Off"; break;
+                case "cam": lit = s.Cam; detail = lit ? "On" : "Off"; break;
+                case "scene": lit = s.Scene == name; detail = lit ? "Showing" : ""; break;
+                case "mute":
+                    bool muted;
+                    if (!s.Mutes.TryGetValue(name, out muted)) { detail = "Not found in OBS"; break; }
+                    lit = muted;
+                    detail = muted ? "Muted" : "On";
+                    break;
+                default: detail = "Choose an action"; break;
+            }
+        }
+
+        string Short() { string s = status; return s == "Not connected" || s == "Connecting..." ? "OBS not open" : s == "Connected" ? "" : s; }
+
+        static string Clock(double ms)
+        {
+            TimeSpan t = TimeSpan.FromMilliseconds(ms);
+            return (int)t.TotalHours + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00");
+        }
+
+        // Sends one request and waits for its answer.
+        Dictionary<string, object> Ask(string type, string field = null, string value = null)
+        {
+            lock (gate)
+            {
+                if (socket == null) throw new IOException("not connected");
+                string id = (++lastId).ToString(CultureInfo.InvariantCulture);
+                var data = new Dictionary<string, object>();
+                if (field != null) data[field] = value;
+                Write(6, new Dictionary<string, object> { { "requestType", type }, { "requestId", id }, { "requestData", data } });
+                while (true)
+                {
+                    Dictionary<string, object> m = Read(5000), d = Obj(m, "d");
+                    if (Convert.ToInt32(m["op"]) != 7 || Text(d, "requestId") != id) continue;
+                    Dictionary<string, object> result = Obj(d, "requestStatus");
+                    if (!Flag(result, "result")) throw new Refused((int)Number(result, "code"), Text(result, "comment"));
+                    return Obj(d, "responseData") ?? new Dictionary<string, object>();
+                }
+            }
+        }
+
+        void Write(int op, Dictionary<string, object> d)
+        {
+            byte[] b = Encoding.UTF8.GetBytes(json.Serialize(new Dictionary<string, object> { { "op", op }, { "d", d } }));
+            Finish(socket.SendAsync(new ArraySegment<byte>(b), WebSocketMessageType.Text, true, CancellationToken.None), 5000);
+        }
+
+        Dictionary<string, object> Read(int timeoutMs)
+        {
+            var all = new MemoryStream();
+            var part = new byte[8192];
+            while (true)
+            {
+                Task<WebSocketReceiveResult> t = socket.ReceiveAsync(new ArraySegment<byte>(part), CancellationToken.None);
+                Finish(t, timeoutMs);
+                if (t.Result.MessageType == WebSocketMessageType.Close)
+                {
+                    if ((int?)t.Result.CloseStatus == 4009) throw new UnauthorizedAccessException("Wrong password");
+                    throw new IOException("OBS closed the connection");
+                }
+                all.Write(part, 0, t.Result.Count);
+                if (t.Result.EndOfMessage) return json.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(all.ToArray()));
+            }
+        }
+
+        void Finish(Task t, int timeoutMs)
+        {
+            if (t.Wait(timeoutMs)) return;
+            socket.Abort();
+            throw new TimeoutException("OBS did not answer");
+        }
+
+        static Dictionary<string, object> Obj(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) ? v as Dictionary<string, object> : null; }
+        static string Text(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) ? v as string : null; }
+        static bool Flag(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) && v is bool && (bool)v; }
+        static double Number(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) && v != null ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : 0; }
+        static IEnumerable Items(Dictionary<string, object> d, string key) { object v; return d.TryGetValue(key, out v) && v is IEnumerable ? (IEnumerable)v : new object[0]; }
+    }
+}

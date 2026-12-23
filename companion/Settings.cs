@@ -9,10 +9,12 @@ namespace HoboDeck
     // What the app window needs from the tray, which owns the deck and Discord.
     class AppActions
     {
-        public Func<string> DeckStatus = () => "", DiscordStatus = () => "", GameStatus = () => "";
+        public Func<string> DeckStatus = () => "", DiscordStatus = () => "", ObsStatus = () => "", GameStatus = () => "";
         public Func<bool> StartsWithWindows = () => false, StartsAsAdmin = () => false;
         public Action ToggleStartup = delegate { }, ToggleAdmin = delegate { };
         public Action DiscordSetup = delegate { }, InstallFirmware = delegate { }, CheckForUpdate = delegate { };
+        public Action ObsSetup = delegate { };
+        public Func<List<string>> ObsScenes = () => new List<string>(), ObsInputs = () => new List<string>();
         public Action ScreenChanged = delegate { };
         public Action<string, string> TilesSwapped = delegate { };   // the ids of two tiles that changed places
         public Action<int, int> SubmenuShown = delegate { };         // page, and the square whose submenu is being edited, or -1
@@ -33,7 +35,7 @@ namespace HoboDeck
         readonly CheckBox invert = new CheckBox { Text = "Invert colours (if black shows as white)", AutoSize = true };
         readonly TrackBar brightness = new TrackBar { Minimum = 1, Maximum = 20, TickFrequency = 5, AutoSize = false, AccessibleName = "Brightness" };
         readonly Label level = new Label { AutoSize = true };
-        readonly Label deckLine = new Label { AutoEllipsis = true }, discordLine = new Label { AutoEllipsis = true }, gameLine = new Label { AutoEllipsis = true };
+        readonly Label deckLine = new Label { AutoEllipsis = true }, discordLine = new Label { AutoEllipsis = true }, obsLine = new Label { AutoEllipsis = true }, gameLine = new Label { AutoEllipsis = true };
         // Clicks go to the tray, which may ask or refuse, so the ticks follow what really happened.
         readonly CheckBox startup = new CheckBox { Text = "Start with Windows", AutoSize = true, AutoCheck = false };
         readonly CheckBox admin = new CheckBox { Text = "Start as administrator (for CPU temp and fans)", AutoSize = true, AutoCheck = false };
@@ -82,8 +84,11 @@ namespace HoboDeck
             Link("Install firmware on deck...", right, 92, 190, app.InstallFirmware);
 
             Heading("Discord", right, 140);
-            Place(discordLine, right, 172, wide, 20);
-            Link("Discord setup...", right, 198, 190, app.DiscordSetup);
+            Place(discordLine, right, 172, 184, 20);
+            Link("Discord setup...", right, 198, 178, app.DiscordSetup);
+            Heading("OBS", right + 192, 140);
+            Place(obsLine, right + 192, 172, 184, 20);
+            Link("OBS setup...", right + 192, 198, 178, app.ObsSetup);
 
             Heading("Starting up", right, 246);
             startup.Location = new Point(right, 276);
@@ -142,6 +147,7 @@ namespace HoboDeck
             Set(deckLine, "Deck: " + app.DeckStatus());
             Set(gameLine, "Game: " + app.GameStatus());
             Set(discordLine, "Status: " + app.DiscordStatus());
+            Set(obsLine, "Status: " + app.ObsStatus());
             startup.Checked = app.StartsWithWindows();
             admin.Checked = app.StartsAsAdmin();
         }
