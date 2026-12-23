@@ -507,6 +507,8 @@ namespace HoboDeck
             AudioOutputs.Device cable = CableIn(v);
             if (cable == null) return false;
             bool on = v.InputId == cable.Id;
+            // Already on the cable, with nothing to go back to: turning this off must not leave Discord on a silent cable.
+            if (on && config.CallBefore == null) config.Change(c => c.CallBefore = new VoiceBefore { Input = "default", Noise = v.Noise, Echo = v.Echo });
             if (on && !v.Noise && !v.Echo) return true;
             VoiceBefore old = again ? config.CallBefore : null;
             if (!on) config.Change(c => c.CallBefore = new VoiceBefore { Input = v.InputId, Noise = old != null ? old.Noise : v.Noise, Echo = old != null ? old.Echo : v.Echo });
@@ -519,7 +521,9 @@ namespace HoboDeck
         {
             VoiceBefore b = config.CallBefore;
             Log.Write("discord microphone: put back");
-            discord.SetInput(OnCable(v) ? b.Input : null, b.Noise, b.Echo);
+            // Discord refuses the whole request if that microphone has been unplugged since, so then use its default.
+            string input = v.Inputs.Exists(d => d.Id == b.Input) ? b.Input : "default";
+            discord.SetInput(OnCable(v) ? input : null, b.Noise, b.Echo);
         }
 
         public enum Light { Off, Good, Warning }

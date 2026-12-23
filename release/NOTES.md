@@ -1,15 +1,12 @@
-**New: OBS tiles.** Control OBS Studio 28 or later from your deck, with no plugin:
+**New: friends in a call can hear your sound tiles.** The new **Call audio** tab mixes your microphone with your sound tiles and sends the result to Discord through a virtual cable.
 
-- start and stop **streaming** (with a second tap, so a stray press cannot put you on air), with the time on air
-- start, stop and pause **recording**, with the time recorded
-- save a **replay**, and turn the replay buffer or **virtual camera** on and off
-- switch **scenes**, and **mute** any audio source
+- One tick box starts it and sets Discord's microphone for you. HoboDeck puts your own settings back when you turn it off or exit.
+- Separate levels, mutes and meters for your microphone and your sounds.
+- A **Going to Discord** meter that shows what is really being sent, and a line that says whether your call can hear it, with a **Fix** button if Discord has been changed.
+- **Hear what friends hear** plays the mix back to you.
+- Three new tiles: **Call audio on / off**, **my microphone** and **sound tiles**.
 
-Tiles show what OBS is really doing, whoever started it. To connect: in OBS, open **Tools > WebSocket Server Settings**, enable the server and copy its password from **Show Connect Info**, then paste it into **Settings > OBS setup...** in HoboDeck. The password is stored encrypted for your Windows account.
-
-This first version was tested against a stand-in that follows OBS's published protocol, not yet with OBS itself. If something does not work, please open an issue.
-
-**New: Game volume tile.** The current game's volume from the Discord page, for any page or submenu.
+It needs [VB-CABLE](https://vb-audio.com/Cable/), a free virtual cable from VB-Audio: install it and restart the PC first. Your voice arrives about a tenth of a second later, most of it the cable's own delay. If friends hear you but not your sounds, turn off **Krisp** in Discord's voice settings. The README has the details.
 
 **No new firmware:** decks with firmware 15, from v1.14, need nothing. Older ones will be offered the update.
 
