@@ -53,10 +53,9 @@ tray app, and needs no account or subscription.
 2. **Install the firmware.** Plug in the deck, open **Settings** and choose **Install firmware on deck...**, then click
    **Install**. If it asks, hold BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on
    the board. Only the first install needs the buttons: from firmware 13, the deck updates itself over USB.
-3. **Connect Discord** (optional). Open **Connections > Discord setup...**, or tick **Show the Discord page**. Register a free app in the Discord
-   Developer Portal, add the redirect `http://localhost` on its OAuth2 page, then paste in its Client ID and
-   Client Secret and click **Connect**. Discord only allows this for an app of your own, so each person does it
-   once. Until then the deck simply has no Discord page.
+3. **Connect your other apps** (optional) on the **Connections** tab: [Discord](#setting-up-discord), [OBS](#obs), [Home
+   Assistant](#home-assistant), [Twitch](#twitch) and your [calendar](#calendar). Until Discord is set up, the deck simply
+   has no Discord page.
 4. Tick **Start with Windows** in **Settings** if you want it to start at sign-in.
 
 ## The app window
@@ -68,7 +67,8 @@ release is out, and **Exit** (Discord puts its own volumes back while HoboDeck i
 The **Tiles** tab sets up [your tiles](#your-own-tiles). The **Call audio** tab [sends
 sound tiles into calls](#call-audio). The **Connections** tab sets up Discord, [OBS](#obs), [Home
 Assistant](#home-assistant), [Twitch](#twitch) and your [calendar](#calendar), and shows how each is doing. The
-**Settings** tab has:
+**Help** tab has these instructions, with a search box; press F1 on a tile to go to the part about it. The **Settings**
+tab has:
 
 | Section | What it does |
 | --- | --- |
@@ -98,6 +98,20 @@ the firmware it had.
 - With more than five people, tap `<` or `>` in the top bar to change page.
 
 Volumes you set on the deck are remembered per person and put back the next time you share a call.
+
+### Setting up Discord
+
+Discord only lets an app registered to you change volumes, so each person does this once. It is free, and needs the
+Discord desktop app.
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and click **New Application**. Any
+   name will do.
+2. On its **OAuth2** page, add the redirect `http://localhost` and save.
+3. Copy the **Client ID** and **Client Secret** from that page.
+4. In HoboDeck, open **Connections > Discord setup...**, paste them in and click **Connect**.
+5. Click **Authorise** in the Discord window that appears.
+
+Untick **Show the Discord page** on the **Tiles** tab to hide the page. Whisper, mic and call volume tiles still work.
 
 ## Your own tiles
 
@@ -137,11 +151,11 @@ zero).
 | **CPU use**, **RAM**, **GPU use**, **GPU memory** | Percent, with the amount used for memory. Updated every second. |
 | **GPU temperature** | The graphics card in use, as Task Manager shows it. |
 | **CPU temperature**, **Fan speed** | From the processor and motherboard, as HWiNFO reads them. Needs [two extra steps](#cpu-temperature-and-fans). Pick the fan from a list; the bar shows how hard it is driven. |
-| **Ping** | The time to an address you choose (such as `1.1.1.1`, your router or a game server), every 2 seconds, or Timeout. |
+| **Ping an address** | The time to an address you choose (such as `1.1.1.1`, your router or a game server), every 2 seconds, or Timeout. |
 | **Network speed** | Download and upload, download only or upload only, in megabits per second. |
 | **Clock**, **Date** | 24-hour or 12-hour clock. |
 | **Weather** | The temperature now, and today's high and low. Type a town, click **Find place** and pick it. In Celsius or Fahrenheit, from [Open-Meteo](https://open-meteo.com), with no account. |
-| **Calendar** | Your next event and when it starts, lit when it is about to. See [Calendar](#calendar). |
+| **Calendar: next event** | Your next event and when it starts, lit when it is about to. See [Calendar](#calendar). |
 | **Value from a web address or file** | Line 1: an `https://` address or a file path. Line 2: the JSON path of the value, such as `current.temperature_2m` or `players[0].score`. Line 3 (optional): one for the line under it. With no paths it shows the first line of the text. Web addresses are fetched every 10 seconds, files read every 2. |
 
 ### Buttons
@@ -160,9 +174,9 @@ zero).
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
-| **Open** | A program, file, folder, web address or link such as `steam://rungameid/...` or `ms-settings:sound`. |
+| **Open app, file or website** | A program, file, folder, web address or link such as `steam://rungameid/...` or `ms-settings:sound`. |
 | **Stopwatch** | Tap to start, pause and reset. |
-| **Countdown** | Set a length such as `5:00`, `90` or `10m`. Tap to start or cancel; it lights up and beeps at zero. |
+| **Countdown timer** | Set a length such as `5:00`, `90` or `10m`. Tap to start or cancel; it lights up and beeps at zero. |
 | **Switch audio output** | Each tap moves Windows to the next of the outputs you tick, such as headset and speakers. Shows the one in use. |
 | **Macro** | Several steps, one per line: `keys Ctrl+C`, `wait 500` (ms), `type some text`, `open notepad`, `media Next`, `mute`, `mic`, `screenshot`, `snip`. The editor points out a line it does not understand. |
 | **Toggle** | Lit while on. The steps before a line of `---` turn it on, those after it turn it off; without `---`, the same steps run both ways. |
@@ -180,10 +194,37 @@ whoever started it. No plugin is needed.
 
 - **Start / stop streaming** needs a second tap within 3 seconds, and shows the time on air.
 - **Start / stop recording** shows the time recorded, and **Pause recording** pauses it.
-- **Save replay** needs the replay buffer set up in OBS and running; **Replay buffer on / off** starts it.
+- **Save replay** needs the replay buffer set up in OBS and running; **Replay buffer on / off** starts it. See
+  [Saving replays](#saving-replays-with-obs).
 - **Scene** tiles light up for the scene on show, and **Mute** tiles while the source is muted.
 
 If you rename a scene or source in OBS, choose it again in the tile.
+
+### Saving replays with OBS
+
+OBS can keep the last few seconds in memory, so one tap saves what has just happened.
+
+1. **Turn it on.** In OBS, open **Settings > Output**, find **Replay Buffer** (a tab of its own in **Advanced** mode), tick
+   **Enable Replay Buffer**, choose how many seconds to keep and click **OK**.
+2. **Choose what it records.** It saves whatever your OBS scene shows. Under **Sources**, click **+** and add **Game Capture**
+   to follow a full-screen game, or **Display Capture** for a whole monitor. Game Capture stays black until a game is
+   running. If it is black in the game too, set its **Mode** to **Capture specific window** and pick the game, or use Display
+   Capture.
+3. **Connect HoboDeck** to OBS, as in [OBS](#obs).
+4. **Add two tiles.** Set both squares to **OBS**, one to **Replay buffer on / off** and one to **Save replay**.
+5. **Use it.** Tap **Replay buffer on / off** once, then **Save replay** whenever something good happens. Replays go in the
+   same folder as your recordings.
+
+OBS has to stay open with the buffer running. It can be minimised, but closing it loses what is in memory. To have it
+always ready:
+
+1. Copy your OBS shortcut, right-click the copy and choose **Properties**.
+2. Add a space and `--startreplaybuffer --minimize-to-tray` to the end of **Target**, after the closing quote.
+3. Open OBS with that shortcut. To start it with Windows, press Win+R, enter `shell:startup` and put the shortcut in the
+   folder that opens.
+
+On an AMD graphics card, **Instant Replay** in AMD's own software does the same without OBS: the **Keyboard shortcut** tile
+has its shortcut in the list. So does Xbox Game Bar's **Record that**.
 
 ### Home Assistant
 
@@ -226,7 +267,7 @@ minutes, though Google can take a few hours to put new events in that address.
 Lets friends in a call hear your sound tiles as well as you. HoboDeck mixes your microphone with the sound tiles and
 plays the result into a virtual cable, and Discord uses the cable as its microphone.
 
-1. Install [VB-CABLE](https://vb-audio.com/Cable/), which is free, and restart the PC.
+1. Install [VB-CABLE](https://vb-audio.com/Cable/), which is free (the **Get VB-CABLE** button opens its page), and restart the PC.
 2. In HoboDeck, open the **Call audio** tab, choose your microphone and tick **Send my microphone and sound tiles to
    calls**.
 3. Play a sound tile. **Going to Discord** shows what is reaching the cable, and the line under it says whether your

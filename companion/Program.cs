@@ -333,6 +333,7 @@ namespace HoboDeck
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Tiles...", null, delegate { ShowApp(0); });
             menu.Items.Add("Settings...", null, delegate { ShowApp(1); });
+            menu.Items.Add("Help...", null, delegate { ShowApp(4); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, delegate { icon.Visible = false; ExitThread(); });
             menu.Opening += delegate {
@@ -567,7 +568,7 @@ namespace HoboDeck
 
         TilesForm tilesForm;
 
-        // Opens the app window on its Tiles (0) or Settings (1) tab.
+        // Opens the app window on its Tiles (0), Settings (1) or Help (4) tab.
         void ShowApp(int tab)
         {
             if (tilesForm != null)

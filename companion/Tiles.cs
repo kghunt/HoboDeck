@@ -897,7 +897,8 @@ namespace HoboDeck
         readonly SettingsPage settings;
         readonly CallPage callPage;
         readonly ConnectionsPage connections;
-        readonly Button[] tabs = new Button[4];
+        readonly Button[] tabs = new Button[5];
+        readonly HelpPage help = new HelpPage();
         const int TabHeight = 38;
 
         class TabPanel : Panel { public TabPanel() { DoubleBuffered = true; } }
@@ -908,12 +909,19 @@ namespace HoboDeck
             settings.Visible = tab == 1;
             callPage.Visible = tab == 2;
             connections.Visible = tab == 3;
+            help.Visible = tab == 4;
             for (int i = 0; i < tabs.Length; i++)
             {
                 tabs[i].ForeColor = i == tab ? Theme.Accent : Theme.Muted;
                 tabs[i].Tag = i == tab;
                 tabs[i].Invalidate();
             }
+        }
+
+        void ShowHelp(string topic)
+        {
+            ShowTab(4);
+            help.Open(topic);
         }
 
         void SaveSound()
@@ -944,9 +952,10 @@ namespace HoboDeck
             ClientSize = new Size(820, TabHeight + 474);
             settings = new SettingsPage(config, actions);
             callPage = new CallPage(config, call ?? new CallAudio(config, null), () => changed(-1));
+            actions.ShowHelp = ShowHelp;
             connections = new ConnectionsPage(config, actions);
-            foreach (Panel p in new Panel[] { tiles, settings, callPage, connections }) p.SetBounds(0, TabHeight, 820, 474);
-            string[] tabNames = { "Tiles", "Settings", "Call audio", "Connections" };
+            foreach (Panel p in new Panel[] { tiles, settings, callPage, connections, help }) p.SetBounds(0, TabHeight, 820, 474);
+            string[] tabNames = { "Tiles", "Settings", "Call audio", "Connections", "Help" };
             for (int i = 0; i < tabs.Length; i++)
             {
                 int tab = i;
@@ -1257,6 +1266,9 @@ namespace HoboDeck
 
             var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Location = new Point(731, 432), Size = new Size(75, 28) };
             close.Click += delegate { Close(); };
+            var about = new LinkLabel { Text = "Help with this tile (F1)", AutoSize = true, Location = new Point(x, 438) };
+            about.LinkClicked += delegate { ShowHelp(Help.For(Current.Kind)); };
+            tiles.Controls.Add(about);
             var form = this.Controls;
             tiles.Controls.Add(close);
             AcceptButton = close;
@@ -1272,6 +1284,7 @@ namespace HoboDeck
             form.Add(settings);
             form.Add(callPage);
             form.Add(connections);
+            form.Add(help);
             Theme.Apply(this, "HoboDeck", "Set up your deck's tiles and settings");
             ShowTab(0);
         }
@@ -1988,6 +2001,12 @@ namespace HoboDeck
         // Tab and the arrow keys would otherwise move focus instead of being recorded.
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            bool recording = argBox.Focused && argBox.ReadOnly && Current.Kind == "keys";   // F1 may be the shortcut
+            if (keyData == Keys.F1 && !recording)
+            {
+                if (!help.Visible) ShowHelp(tiles.Visible ? Help.For(Current.Kind) : callPage.Visible ? "call-audio" : settings.Visible ? "the-app-window" : "setting-up");
+                return true;
+            }
             if (argBox.Focused && argBox.ReadOnly && Current.Kind == "keys" && (keyData & Keys.KeyCode) != Keys.Tab)
             {
                 RecordShortcut(argBox, new KeyEventArgs(keyData));

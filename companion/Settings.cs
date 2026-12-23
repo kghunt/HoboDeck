@@ -15,6 +15,7 @@ namespace HoboDeck
         public Func<string> ChosenDeck = () => null;                      // the id of the one being set up
         public Action<string> ChooseDeck = delegate { };
         public Services Services;
+        public Action<string> ShowHelp = delegate { };                    // opens the Help tab at a topic
         public Func<string> DiscordStatus = () => "", ObsStatus = () => "", GameStatus = () => "";
         public Func<bool> StartsWithWindows = () => false, StartsAsAdmin = () => false;
         public Action ToggleStartup = delegate { }, ToggleAdmin = delegate { };

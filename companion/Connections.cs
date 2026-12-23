@@ -16,18 +16,18 @@ namespace HoboDeck
         {
             Services s = app.Services ?? new Services(config);
             Controls.Add(new Label { Text = "All of these are optional. Passwords and tokens are stored encrypted on this PC, and never go into page files.", ForeColor = SystemColors.GrayText, Location = new Point(14, 14), Size = new Size(790, 20) });
-            Add("Discord", "Call volumes, whisper and your Discord mic.", app.DiscordStatus, app.DiscordSetup);
-            Add("OBS", "Stream, record, switch scenes and mute sources.", app.ObsStatus, app.ObsSetup);
-            Add("Home Assistant", "Lights, switches, scenes, sensors and more, picked from a list.", () => s.Home.Status, () => new HomeSetup(config, s.Home).ShowDialog(FindForm()));
-            Add("Twitch", "Viewers, followers, clips, stream markers and chat messages.", () => s.Twitch.Status, () => new TwitchSetup(config, s.Twitch).ShowDialog(FindForm()));
-            Add("Calendar", "Your next event, from Google, Outlook, iCloud and others.", () => s.Calendar.Status, () => new CalendarSetup(config, s.Calendar).ShowDialog(FindForm()));
+            Add("Discord", "Call volumes, whisper and your Discord mic.", app.DiscordStatus, app.DiscordSetup, () => app.ShowHelp("setting-up-discord"));
+            Add("OBS", "Stream, record, switch scenes and mute sources.", app.ObsStatus, app.ObsSetup, () => app.ShowHelp("obs"));
+            Add("Home Assistant", "Lights, switches, scenes, sensors and more, picked from a list.", () => s.Home.Status, () => new HomeSetup(config, s.Home).ShowDialog(FindForm()), () => app.ShowHelp("home-assistant"));
+            Add("Twitch", "Viewers, followers, clips, stream markers and chat messages.", () => s.Twitch.Status, () => new TwitchSetup(config, s.Twitch).ShowDialog(FindForm()), () => app.ShowHelp("twitch"));
+            Add("Calendar", "Your next event, from Google, Outlook, iCloud and others.", () => s.Calendar.Status, () => new CalendarSetup(config, s.Calendar).ShowDialog(FindForm()), () => app.ShowHelp("calendar"));
             var timer = new System.Windows.Forms.Timer { Interval = 1000, Enabled = true };
             timer.Tick += delegate { if (Visible) ShowState(); };
             Disposed += delegate { timer.Dispose(); };
             VisibleChanged += delegate { if (Visible) ShowState(); };
         }
 
-        void Add(string name, string what, Func<string> status, Action setup)
+        void Add(string name, string what, Func<string> status, Action setup, Action help)
         {
             int y = 50 + rows.Count * 82;
             var state = new Label { AutoEllipsis = true, Location = new Point(14, y + 46), Size = new Size(600, 20) };
@@ -37,6 +37,9 @@ namespace HoboDeck
             Controls.Add(new Label { Text = what, ForeColor = SystemColors.GrayText, Location = new Point(14, y + 24), Size = new Size(600, 20) });
             Controls.Add(state);
             Controls.Add(b);
+            var link = new LinkLabel { Text = "How to set it up", AutoSize = true, Location = new Point(620, y + 48) };
+            link.LinkClicked += delegate { help(); };
+            Controls.Add(link);
             rows.Add(new Row { State = state, Status = status });
         }
 

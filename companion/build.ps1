@@ -22,8 +22,8 @@ $facade = Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL\System.Runt
 & 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /nologo /target:winexe /optimize+ /platform:x64 "/out:$OutDir\HoboDeck.exe" `
     $winrt "/r:$($facade.FullName)" /r:System.Management.dll /r:System.Security.dll /r:System.Web.Extensions.dll `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/r:$PSScriptRoot\lib\LibreHardwareMonitorLib.dll" $libs `
-    "/resource:$build\firmware.bin,firmware.bin" "/resource:$PSScriptRoot\HoboDeck.ico,HoboDeck.ico" "/win32icon:$PSScriptRoot\HoboDeck.ico" `
-    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Theme.cs" "$PSScriptRoot\Sounds.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Obs.cs" "$PSScriptRoot\Mixer.cs" "$PSScriptRoot\CallPage.cs" "$PSScriptRoot\Decks.cs" "$PSScriptRoot\Icons.cs" "$PSScriptRoot\Services.cs" "$PSScriptRoot\Calendar.cs" "$PSScriptRoot\Pages.cs" "$PSScriptRoot\Connections.cs"
+    "/resource:$build\firmware.bin,firmware.bin" "/resource:$root\README.md,README.md" "/resource:$PSScriptRoot\HoboDeck.ico,HoboDeck.ico" "/win32icon:$PSScriptRoot\HoboDeck.ico" `
+    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Theme.cs" "$PSScriptRoot\Sounds.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Obs.cs" "$PSScriptRoot\Mixer.cs" "$PSScriptRoot\CallPage.cs" "$PSScriptRoot\Decks.cs" "$PSScriptRoot\Icons.cs" "$PSScriptRoot\Services.cs" "$PSScriptRoot\Calendar.cs" "$PSScriptRoot\Pages.cs" "$PSScriptRoot\Connections.cs" "$PSScriptRoot\Help.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 "Built $OutDir\HoboDeck.exe"
 
