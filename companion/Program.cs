@@ -861,7 +861,7 @@ namespace HoboDeck
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 if (note != null && held) note = note.Replace("Tap again", "Hold again");
                 lock (notes)
-                    if (note != null) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
+                    if (note != null) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(t.Kind == "steam" && note.Contains(" again to ") ? Steam.AskFor : 2));
                     else notes.Remove(tile);   // such as "Tap again", now that it has been
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
                 decks.Refresh();

@@ -265,7 +265,7 @@ what it does.
 - **Play a game:** pick one of your installed games. The tile has the game's own icon, and lights up while you play it. It
   shows when an update is waiting.
 - **Close a game:** a play tile does this when you hold it, unless you had set **When held** already. It asks you to hold
-  again, then closes the game as its X would, so save first. If the game has not gone, do the same again to force it.
+  again within 10 seconds, then closes the game as its X would, so save first. If the game has not gone, do the same again to force it.
 - **Last game played,** and the three before it. Put these in a submenu for a list of recent games.
 - **People playing a game** shows how many are on it now, across Steam.
 - **Updates** counts the games waiting for one. Tap it for Steam's downloads.

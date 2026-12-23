@@ -281,6 +281,7 @@ namespace HoboDeck
 
         // ---- Taps ----
 
+        public const int AskFor = 10;  // seconds to tap again in: long enough to look up from a game
         string askedBy;                // the tile waiting for a second tap
         DateTime askedUntil;
         readonly HashSet<int> told = new HashSet<int>();   // programs already asked to close
@@ -329,31 +330,32 @@ namespace HoboDeck
             string id = ToClose(arg);
             if (id == null) return "Not running";
             SteamGame game = Read().Find(g => g.Id == id);
-            if (game == null || game.Folder == null) return "Cannot close it";
+            if (game == null || game.Folder == null) { Log.Write("steam: the game's folder is not known"); return "Cannot close it"; }
             List<Process> open = InFolder(game.Folder);
             try
             {
-                if (open.Count == 0) return "Not running";
+                if (open.Count == 0) { Log.Write("steam: found none of the game's programs"); return "Cannot find it"; }
                 bool force = DateTime.UtcNow - toldAt < TimeSpan.FromSeconds(90) && open.Exists(p => told.Contains(p.Id));
                 if (Asks(tile, arg))
                 {
                     askedBy = tile;
-                    askedUntil = DateTime.UtcNow.AddSeconds(4);
+                    askedUntil = DateTime.UtcNow.AddSeconds(AskFor);
                     return force ? "Tap again to force it" : "Tap again to close";
                 }
                 askedBy = null;
-                Log.Write("steam: closing a game" + (force ? ", forced" : ""));
+                int sent = 0;
                 told.Clear();
                 foreach (Process p in open)
                     try
                     {
-                        if (force) p.Kill();
-                        else { p.CloseMainWindow(); told.Add(p.Id); }
+                        if (force) { p.Kill(); sent++; }
+                        else { told.Add(p.Id); if (p.CloseMainWindow()) sent++; }
                     }
                     catch (InvalidOperationException) { }          // it has just gone
                     catch (System.ComponentModel.Win32Exception e) { Log.Write("steam: " + e.Message); }
                 toldAt = DateTime.UtcNow;
-                return "Closing";
+                Log.Write("steam: " + (force ? "forced " : "asked ") + sent + " of " + open.Count + " programs to close");
+                return sent > 0 ? "Closing" : force ? "It will not close" : "No window to close";
             }
             finally { foreach (Process p in open) p.Dispose(); }
         }
