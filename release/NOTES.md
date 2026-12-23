@@ -1,11 +1,10 @@
-**Separate pages for each deck.**
+**Open OBS with its replay buffer running, from one tile.**
 
-- **Several decks:** each deck now has pages of its own. Choose which one you are working on with the **Deck** drop-down on the Tiles tab. A second deck starts with a copy of the first one's pages, for you to change.
-- **Copy or move to a deck...** puts a page on another deck, with its tiles, icons and hold actions.
-- **Drag tiles to another page:** drop a tile onto a page's name in the list. It takes the same square if that is empty, or the first free one.
-- **A larger window,** with more room for tiles, pages and settings.
+- **New example:** set a square to **Open app, file or website**, then choose **Examples...** > **OBS, with its replay buffer running**. Enable the replay buffer in OBS first, under **Settings > Output**.
+- **Options for any program:** put quotes around the path and the options after it, such as `"C:\Games\game.exe" -windowed`. This works in a macro's `open` step too.
+- **Help:** the OBS replay instructions cover the new example.
 
-**Fixed:** tiles that open a program now start it from its own folder, as Explorer does. OBS, for one, gave a DLL error without this.
+**New in v1.22, if you missed it:** separate pages for each deck, copying pages between decks, dragging tiles to another page, and a larger window.
 
 **No new firmware** if your deck already has 17, which came with v1.19. HoboDeck offers the update to older decks when they connect.
 
