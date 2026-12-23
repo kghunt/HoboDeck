@@ -858,13 +858,14 @@ namespace HoboDeck
         List<TilePage> pages;
         int pageIndex, slot;
         int subOf = -1;                   // the square whose submenu is being edited, or -1 for the page itself
+        int dropPage = -1;                // the page in the list under it, when it could go there
         int dragFrom = -1, dropOn = -1;   // the square being dragged, once it has moved, and the one under it
         Point dragStart;
         bool loading;
 
         readonly CheckBox discordBox = new CheckBox { Text = "Show the Discord page", AutoSize = true, AutoCheck = false };
         readonly ComboBox firstBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        readonly ListBox pageList = new ListBox { IntegralHeight = false };
+        readonly ListBox pageList = new ListBox { IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 20 };
         readonly Button[] squares = new Button[6];
         readonly ComboBox kindBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly TextBox labelBox = new TextBox();
@@ -1009,6 +1010,13 @@ namespace HoboDeck
             tiles.Controls.Add(new Label { Text = "Pages", AutoSize = true, Location = new Point(14, 46) });
             pageList.SetBounds(14, 72, 190, 268);
             pageList.SelectedIndexChanged += delegate { if (!loading && pageList.SelectedIndex >= 0) SelectPage(pageList.SelectedIndex); };
+            pageList.DrawItem += (s, e) => {
+                if (e.Index < 0) return;
+                bool target = e.Index == dropPage, chosen = (e.State & DrawItemState.Selected) != 0;
+                using (var fill = new SolidBrush(target ? Theme.Accent : chosen ? SystemColors.Highlight : pageList.BackColor)) e.Graphics.FillRectangle(fill, e.Bounds);
+                TextRenderer.DrawText(e.Graphics, (target ? "\u2192 " : "") + pageList.Items[e.Index], e.Font, new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height), target || chosen ? Color.White : Theme.Ink,
+                                      TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
             tiles.Controls.Add(pageList);
             var add = new Button { Text = "Add", Location = new Point(14, 350), Size = new Size(56, 28) };
             var rename = new Button { Text = "Rename", Location = new Point(74, 350), Size = new Size(68, 28) };
@@ -1039,15 +1047,15 @@ namespace HoboDeck
                 if (MessageBox.Show(this, "Delete the page \"" + pages[pageIndex].Name + "\" and its tiles?" + (DeckChoices().Count > 1 ? "\n\nOther decks keep theirs." : ""), "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                 RemovePage();
             };
-            tiles.Controls.Add(new Label { Text = "Show with these apps", AutoSize = true, Location = new Point(14, 424) });
-            gamesBox.SetBounds(14, 448, 190, 24);
+            tiles.Controls.Add(new Label { Text = "Show with these apps", AutoSize = true, Location = new Point(14, 456) });
+            gamesBox.SetBounds(14, 480, 190, 24);
             gamesBox.TextChanged += delegate {
                 if (loading) return;
                 pages[pageIndex].Games = gamesBox.Text.Trim();
                 Commit();
             };
             tiles.Controls.Add(gamesBox);
-            addGame.SetBounds(14, 478, 190, 28);
+            addGame.SetBounds(14, 510, 190, 28);
             addGame.Click += delegate {
                 string game = CurrentGame == null ? null : CurrentGame();
                 List<KeyValuePair<string, string>> open = AppWindows.Open();
@@ -1089,7 +1097,7 @@ namespace HoboDeck
             tiles.Controls.Add(new Label { Text = "This page", AutoSize = true, Location = new Point(226, 352) });
             Small("Save to a file...", 226, 376, 140, () => SavePages(false));
             Small("Add usual icons", 372, 376, 140, AddIcons);
-            sendPage.SetBounds(518, 376, 140, 28);
+            sendPage.SetBounds(14, 414, 190, 28);
             sendPage.Click += delegate { ShowSendMenu(); };
             tiles.Controls.Add(sendPage);
             tiles.Controls.Add(new Label { Text = "All this deck's pages", AutoSize = true, Location = new Point(226, 422) });
@@ -1587,7 +1595,7 @@ namespace HoboDeck
             loading = was;
         }
 
-        readonly Button sendPage = new Button { Text = "Copy or move..." };
+        readonly Button sendPage = new Button { Text = "Copy or move to a deck..." };
 
         void ShowSendMenu()
         {
@@ -1701,19 +1709,61 @@ namespace HoboDeck
             Point at = new Point(squares[from].Left + e.X, squares[from].Top + e.Y);
             int over = Array.FindIndex(squares, b => b.Bounds.Contains(at));
             if (over >= 0 && !Inside(over)) over = -1;
-            squares[from].Cursor = over < 0 ? Cursors.No : Cursors.SizeAll;
+            int page = over >= 0 ? -1 : PageAt(at);
+            bool full = page >= 0 && RoomOn(page, from) < 0;
+            if (full) { usedBy.Text = "\"" + pages[page].Name + "\" is full. Empty one of its squares first."; page = -1; }
+            squares[from].Cursor = over < 0 && page < 0 ? Cursors.No : Cursors.SizeAll;
+            if (page != dropPage)
+            {
+                dropPage = page;
+                pageList.Invalidate();
+            }
             if (over == dropOn) return;
             dropOn = over;
             DrawSquares();
         }
 
+        // The other page whose name is here in the list, or -1.
+        int PageAt(Point at)
+        {
+            if (!pageList.Bounds.Contains(at)) return -1;
+            Point p = new Point(at.X - pageList.Left, at.Y - pageList.Top);
+            for (int i = pageList.TopIndex; i < pages.Count; i++) if (pageList.GetItemRectangle(i).Contains(p)) return i == pageIndex ? -1 : i;
+            return -1;
+        }
+
+        // The square a tile would take on another page: the same one if that is empty, otherwise the first that is, or -1.
+        int RoomOn(int page, int like)
+        {
+            List<TileDef> t = pages[page].Tiles;
+            return t[like].Kind == "" ? like : t.FindIndex(x => x.Kind == "");
+        }
+
+        void TileToPage(int from, int page)
+        {
+            int to = RoomOn(page, from);
+            if (to < 0) { DrawSquares(); return; }
+            TileDef moved = At(from);
+            string was = IdOf(from);
+            if (subOf < 0) pages[pageIndex].Tiles[from] = new TileDef();
+            else pages[pageIndex].Tiles[subOf].Sub[SubSlots.IndexOf(from)] = new TileDef();
+            pages[page].Tiles[to] = moved;
+            swapped(was, "p" + config.PlaceOf(profile, page) + "s" + to);
+            holding = false;
+            Commit();
+            SelectSquare(from);
+            usedBy.Text = "\"" + TileKinds.Label(moved) + "\" was moved to the page \"" + pages[page].Name + "\".";
+        }
+
         void DropSquare(MouseEventArgs e)
         {
-            int from = dragFrom, to = dropOn;
-            dragFrom = dropOn = -1;
+            int from = dragFrom, to = dropOn, page = dropPage;
+            dragFrom = dropOn = dropPage = -1;
+            pageList.Invalidate();
             if (from < 0) return;
             squares[from].Cursor = Cursors.Default;
             if (e.Button == MouseButtons.Left && to >= 0 && to != from) SwapSquares(from, to);
+            else if (e.Button == MouseButtons.Left && page >= 0) TileToPage(from, page);
             else DrawSquares();
         }
 
@@ -1733,7 +1783,7 @@ namespace HoboDeck
         {
             string menu = subOf < 0 ? "" : TileKinds.Label(pages[pageIndex].Tiles[subOf]);
             if (menu.Length > 14) menu = menu.Substring(0, 13) + "...";
-            gridLabel.Text = subOf < 0 ? "Click a square to change it, or drag it to swap places" : "Buttons in \"" + menu + "\". Click it again to go back to the page";
+            gridLabel.Text = subOf < 0 ? "Click a square to change it, or drag it to another square or page" : "Buttons in \"" + menu + "\". Click it again to go back to the page";
             for (int i = 0; i < 6; i++)
             {
                 TileDef t = At(i);

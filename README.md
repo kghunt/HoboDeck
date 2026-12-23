@@ -132,7 +132,8 @@ on under **Deck** at the top; each has [its own pages](#several-decks).
   **Whisper** in spare squares and **More** when they do not all fit. It works with the Discord page turned off.
 - **Page to start on:** the page the deck shows when HoboDeck starts or the deck is plugged in. A
   [page for an app](#pages-for-apps-and-games) still takes over while that app is in use.
-- **Squares:** click one of the six squares, then choose what it does when tapped. Drag one onto another to swap them. Each square also has a
+- **Squares:** click one of the six squares, then choose what it does when tapped. Drag one onto another to swap them, or onto
+  a page's name in the list to move it to that page. Each square also has a
   **Label** (blank uses the default), a **Colour** and an **Icon**. In portrait, the squares run two to a row.
 - **Icons:** new squares get the usual icon for what they do. Click the **Icon** button for another, for none, or for
   a picture of your own, which is shrunk to 40 x 40 in 15 colours. **Add usual icons** gives them to every square of a
@@ -322,7 +323,7 @@ Plug in as many decks as you like. Each has its own pages, and its own choice of
 adding, changing or deleting a page on one leaves the others alone. Choose the deck you are working on under **Deck** at
 the top of the **Tiles** tab. One that is not plugged in is listed too, and shows your changes when it next is.
 
-A deck starts with a copy of the first deck's pages, for you to change. **Copy or move...** puts the page you are
+A deck starts with a copy of the first deck's pages, for you to change. **Copy or move to a deck...** puts the page you are
 editing on another deck too, or instead, after the pages it has. Check its **Change page** tiles there, as the other deck
 may not have the pages they go to.
 
