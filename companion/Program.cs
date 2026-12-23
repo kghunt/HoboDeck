@@ -76,6 +76,11 @@ namespace HoboDeck
         public int Gamma;              // which of the firmware's gamma modes, 0 is the standard one
         public Dictionary<string, ScreenSettings> Screens = new Dictionary<string, ScreenSettings>();   // by deck id; the four above are for the deck in use
         public string SoundOutput = "", SoundAlso = "";   // output device ids for sound tiles: "" is the default one, and none
+        public bool CallOn;                               // mix the microphone and sound tiles for calls
+        public string CallMic = "";                       // "" is Windows' default
+        public int CallMicLevel = 100, CallSoundLevel = 100;
+        public bool CallMicMuted, CallSoundsMuted;
+        public VoiceBefore CallBefore;                    // Discord's own settings, while they are changed
         public int WhisperVolume = 10; // percent the Whisper button turns everyone down to
         public bool DiscordEnabled = true;
         public string ObsHost = "127.0.0.1:4455", ObsEnc;   // OBS's WebSocket server, and its password
@@ -196,6 +201,8 @@ namespace HoboDeck
                 Save();
             }
         }
+
+        public void Change(Action<Config> edit) { lock (gate) { edit(this); Save(); } }
 
         public void SetSounds(string output, string also)
         {
@@ -416,6 +423,7 @@ namespace HoboDeck
         readonly Config config = Config.Load();
         readonly Discord discord;
         readonly Obs obs;
+        readonly CallAudio call;
         readonly Games games;
         readonly Deck deck = new Deck();
         readonly NotifyIcon icon;
@@ -434,6 +442,7 @@ namespace HoboDeck
         public Tray(bool demoMode, bool flashNow)
         {
             discord = new Discord(config);
+            call = new CallAudio(config, demoMode ? null : discord);
             obs = new Obs(config, () => obsSetup != null || ObsTiles);
             activeTab = FirstTab();
             games = new Games(config);
@@ -442,6 +451,7 @@ namespace HoboDeck
             deck.Render = Render;
             deck.Touched = OnTouch;
             discord.Changed += deck.Refresh;
+            discord.Changed += call.Follow;
             discord.SpeakingChanged += deck.Speaking;
 
             var menu = new ContextMenuStrip();
@@ -499,12 +509,26 @@ namespace HoboDeck
             Log.Write(CpuTemp.IsAdmin ? "running as administrator" : "running without admin rights");
             deck.Start();
             if (demo == null) obs.Start();
+            if (demo == null && config.CallOn) CallMixer.Start();
             if (DiscordNeeded) StartDiscord();
             if (demo == null && config.IsNew)
                 OnceRunning(() => {
                     balloonClick = () => ShowApp(0);
                     icon.ShowBalloonTip(10000, "HoboDeck is running", "Click here to set up your deck, or double-click this icon any time.", ToolTipIcon.Info);
                 });
+        }
+
+        protected override void ExitThreadCore()
+        {
+            try { call.Leave(); }
+            catch (Exception e) { Log.Write("leaving: " + e.Message); }
+            base.ExitThreadCore();
+        }
+
+        void SetCall(bool on)
+        {
+            call.Set(on);
+            if (DiscordNeeded) StartDiscord();
         }
 
         string DeckStatus() { return deck.Port == null ? "not found" : "connected on " + deck.Port; }
@@ -529,7 +553,7 @@ namespace HoboDeck
         // Whisper and Discord mic tiles work with the Discord page turned off too.
         bool DiscordNeeded
         {
-            get { return DiscordOn || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind)))); }
+            get { return DiscordOn || (config.DiscordReady && config.CallOn) || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind)))); }
         }
 
         bool ObsTiles { get { return config.PagesNow.Exists(p => p.Has(t => t.Kind == "obs")); } }
@@ -670,7 +694,7 @@ namespace HoboDeck
                 // Show the page being edited, so changes can be seen on the deck.
                 if (page >= 0) activeTab = page + (DiscordOn ? 1 : 0);
                 deck.Refresh();
-            }, actions);
+            }, actions, call);
             tilesForm.ShowTab(tab);
             tilesForm.CurrentGame = () => { GameState g = games.Current; return g == null || g.Path == null ? null : Path.GetFileName(g.Path); };
             tilesForm.FormClosed += delegate { tilesForm = null; };
@@ -801,6 +825,7 @@ namespace HoboDeck
             if (TileKinds.IsMenu(t.Kind)) { callPage = 0; openSub = openSub == id ? null : id; return; }
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "gamevol") { games.Apply(action); return; }
+            if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
             if (t.Kind == "obs" && obs.Asks(id, t.Arg)) menu = null;   // stay open for the second tap
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
@@ -809,7 +834,7 @@ namespace HoboDeck
             if (menu != null && openSub == menu) openSub = null;
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : TileActions.Run(t); }
+                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 lock (notes)
                     if (note != null) notes[menu ?? id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
@@ -817,6 +842,17 @@ namespace HoboDeck
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
                 deck.Refresh();
             });
+        }
+
+        // On or off; when Discord has been moved off the mix, a tap moves it back instead.
+        string TapCall()
+        {
+            CallAudio.Light light;
+            bool fix;
+            call.Status(out light, out fix);
+            if (fix) { call.Fix(); return "Checking"; }
+            SetCall(!config.CallOn);
+            return null;
         }
 
         // Whisper or the Discord mic, from a tile or the Discord page. Returns a short note, or null.
@@ -892,6 +928,14 @@ namespace HoboDeck
                 AppVolume app = apps.Find(t.Arg.Split('|')[0]);
                 return VolumeLine(slot, id, t.Arg == "" && app != null && string.IsNullOrWhiteSpace(t.Label) ? app.Name : TileKinds.Label(t), app, t.Colour % 6);
             }
+            if (t.Kind == "callmic" || t.Kind == "callsnd")
+            {
+                bool mic = t.Kind == "callmic";
+                int level = mic ? CallMixer.MicLevel : CallMixer.SoundLevel;
+                bool off = mic ? CallMixer.MicMuted : CallMixer.SoundsMuted;
+                // The first number says it is a volume: 1, and 2 while muted, 4 when it goes up to 200%.
+                return string.Join("\t", "K", slot, id, Text.Field(TileKinds.Label(t), 30), off ? "MUTE" : level + "%", "", level, t.Colour % 6, 0, 1 + (off ? 2 : 0) + (mic ? 4 : 0));
+            }
             if (t.Kind == "gamevol")
             {
                 GameState g = games.Current;
@@ -937,6 +981,7 @@ namespace HoboDeck
                     else if (lit) detail = "Tap to close";
                     else if (t.Kind == "callmenu") detail = (demo ?? discord.People()).Count + " in call";
                     break;
+                case "calllive": detail = call.Short(out lit); break;
                 case "obs": obs.Describe(t.Arg, out detail, out lit); break;
                 case "whisper":
                 case "dmic":

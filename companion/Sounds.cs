@@ -63,42 +63,52 @@ namespace HoboDeck
             if (clip.Pcm.Length == 0) return "Empty file";
 
             byte[] pcm = Scale(clip.Pcm, s.Volume);
+            // While call audio is on the mixer sends the sound to the call, so nothing else may play into its cable.
+            // It also plays the whole mix back while you listen in, and hearing the sound twice would be no use.
+            string cable = CallMixer.Running ? CallMixer.CableId : null;
             var devices = new List<int>();
             int main = Main == "" ? -1 : DeviceNumber(Main);   // -1 is the default output, also used if the chosen one is unplugged
-            devices.Add(main);
-            if (Also != "")
+            if (cable == null || !CallMixer.Hearing && (main >= 0 ? Main : AudioOutputs.CurrentId()) != cable) devices.Add(main);
+            if (Also != "" && Also != cable)
             {
                 int also = DeviceNumber(Also);
                 bool same = also == main || main == -1 && Also == AudioOutputs.CurrentId();
                 if (also >= 0 && !same) devices.Add(also);
             }
-            var p = new Playing { Left = devices.Count };
+            var p = new Playing { Left = devices.Count + 1 };   // one more for the call
             lock (gate)
             {
                 List<Playing> list;
                 if (!playing.TryGetValue(id, out list)) playing[id] = list = new List<Playing>();
                 list.Add(p);
             }
+            if (!CallMixer.Play(pcm, clip.Rate, clip.Channels, s.Again == "loop", () => p.Stop, () => Ended(id, p))) Ended(id, p);
             foreach (int d in devices)
             {
                 int device = d;
                 new Thread(() => {
                     try { PlayOn(device, pcm, clip, s.Again == "loop", p); }
                     catch (Exception e) { Log.Write("sound: " + e.Message); }
-                    bool ended = false;
-                    lock (gate)
-                    {
-                        List<Playing> list;
-                        if (--p.Left == 0 && playing.TryGetValue(id, out list))
-                        {
-                            list.Remove(p);
-                            if (list.Count == 0) { playing.Remove(id); ended = true; }
-                        }
-                    }
-                    if (ended) Changed();
+                    Ended(id, p);
                 }) { IsBackground = true, Name = "sound" }.Start();
             }
             return null;
+        }
+
+        // One of the places a sound was playing has finished; when they all have, its tile goes out.
+        static void Ended(string id, Playing p)
+        {
+            bool all = false;
+            lock (gate)
+            {
+                List<Playing> list;
+                if (--p.Left == 0 && playing.TryGetValue(id, out list))
+                {
+                    list.Remove(p);
+                    if (list.Count == 0) { playing.Remove(id); all = true; }
+                }
+            }
+            if (all) Changed();
         }
 
         public static void Stop(string id)

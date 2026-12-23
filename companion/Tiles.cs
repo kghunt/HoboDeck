@@ -108,13 +108,13 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd" };
         public static readonly string[] Names = {
             "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
             "Keyboard shortcut", "Media control", "Mute PC sound", "Mute microphone", "Open app, file or website",
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
-            "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes", "Change page", "Game volume", "OBS (stream, record, scenes...)"
+            "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes", "Change page", "Game volume", "OBS (stream, record, scenes...)", "Call audio: on / off", "Call audio: my microphone", "Call audio: sound tiles"
         };
         public static bool IsMenu(string kind) { return kind == "submenu" || kind == "callmenu"; }
         public static bool NeedsDiscord(string kind) { return IsDiscord(kind) || kind == "callmenu"; }
@@ -244,6 +244,9 @@ namespace HoboDeck
                 case "submenu": return "Menu";
                 case "callmenu": return "Call";
                 case "gamevol": return "Game";
+                case "calllive": return "Call audio";
+                case "callmic": return "My mic";
+                case "callsnd": return "Sounds";
                 case "obs":
                     int obs = Array.IndexOf(Obs.Actions, t.Arg), after = t.Arg.IndexOf('|');
                     return obs >= 0 ? new[] { "Stream", "Record", "Pause rec", "Save replay", "Replay", "Camera" }[obs] : after >= 0 ? t.Arg.Substring(after + 1) : "OBS";
@@ -277,6 +280,8 @@ namespace HoboDeck
                 case "submenu": case "callmenu": return 0;
                 case "page": return 5;
                 case "gamevol": return 1;
+                case "calllive": return 2;
+                case "callmic": case "callsnd": return 5;
                 case "obs": return 3;
                 case "clock": case "date": return 0;
                 case "timer": case "countdown": return 2;
@@ -856,10 +861,11 @@ namespace HoboDeck
         readonly TrackBar soundLevel = new TrackBar { Minimum = 0, Maximum = 20, TickFrequency = 5, AutoSize = false, AccessibleName = "Sound volume" };
         readonly Button testSound = new Button { Text = "Test" };
 
-        // The window's two tabs.
+        // The window's tabs.
         readonly TabPanel tiles = new TabPanel();
         readonly SettingsPage settings;
-        readonly Button[] tabs = new Button[2];
+        readonly CallPage callPage;
+        readonly Button[] tabs = new Button[3];
         const int TabHeight = 38;
 
         class TabPanel : Panel { public TabPanel() { DoubleBuffered = true; } }
@@ -868,6 +874,7 @@ namespace HoboDeck
         {
             tiles.Visible = tab == 0;
             settings.Visible = tab == 1;
+            callPage.Visible = tab == 2;
             for (int i = 0; i < tabs.Length; i++)
             {
                 tabs[i].ForeColor = i == tab ? Theme.Accent : Theme.Muted;
@@ -884,7 +891,7 @@ namespace HoboDeck
         }
 
         readonly AppActions app;
-        public TilesForm(Config config, Action<int> changed, AppActions actions)
+        public TilesForm(Config config, Action<int> changed, AppActions actions, CallAudio call = null)
         {
             app = actions;
             this.config = config;
@@ -903,8 +910,9 @@ namespace HoboDeck
             Font = new Font("Segoe UI", 9f);
             ClientSize = new Size(820, TabHeight + 474);
             settings = new SettingsPage(config, actions);
-            foreach (Panel p in new Panel[] { tiles, settings }) p.SetBounds(0, TabHeight, 820, 474);
-            string[] tabNames = { "Tiles", "Settings" };
+            callPage = new CallPage(config, call ?? new CallAudio(config, null), () => changed(-1));
+            foreach (Panel p in new Panel[] { tiles, settings, callPage }) p.SetBounds(0, TabHeight, 820, 474);
+            string[] tabNames = { "Tiles", "Settings", "Call audio" };
             for (int i = 0; i < tabs.Length; i++)
             {
                 int tab = i;
@@ -1182,6 +1190,7 @@ namespace HoboDeck
             form.AddRange(tabs);
             form.Add(tiles);
             form.Add(settings);
+            form.Add(callPage);
             Theme.Apply(this, "HoboDeck", "Set up your deck's tiles and settings");
             ShowTab(0);
         }
@@ -1621,10 +1630,13 @@ namespace HoboDeck
             {
                 case "keys": hint.Text = "Sent to whichever window is in front, so it reaches your game. Backspace clears it. Shortcuts Windows keeps for itself, such as Win+Alt+G, are in the list."; break;
                 case "screenshot": hint.Text = "Saved to " + TileActions.ScreenshotFolder + ". The screen in front is the one your game is on."; break;
-                case "sound": hint.Text = "WAV, MP3, M4A, WMA, FLAC and more. The slider sets this tile's volume. Lit while playing. Choose the output, and how friends can hear it, on the Settings tab."; break;
+                case "sound": hint.Text = "WAV, MP3, M4A, WMA, FLAC and more. The slider sets this tile's volume. Lit while playing. Choose the output on the Settings tab. Friends hear it too with Call audio on."; break;
                 case "soundstop": hint.Text = "Stops every sound tile that is playing."; break;
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
+                case "calllive": hint.Text = "Sends your microphone and sound tiles to calls. Lit while your call can hear the mix. Set it up on the Call audio tab."; break;
+                case "callmic": hint.Text = "How loud you are in calls, while call audio is on. Tap the top half for louder, the bottom for quieter, and hold to mute."; break;
+                case "callsnd": hint.Text = "How loud friends hear your sound tiles, while call audio is on. Tap the top half for louder, the bottom for quieter, and hold to mute."; break;
                 case "gamevol": hint.Text = "The game you are playing, as on the Discord page. Tap the top half for louder, the bottom for quieter, and hold to mute."; break;
                 case "obs": hint.Text = "Lit while on. Your scenes and audio sources are listed while OBS is open. Streaming needs a second tap, to be safe. Connect OBS once with OBS setup on the Settings tab."; break;
                 case "page": hint.Text = "Changes the page on the deck, like the button at its top left. Pages go round in the order of the list, with Discord first if it is shown."; break;

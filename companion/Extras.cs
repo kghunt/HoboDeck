@@ -620,12 +620,20 @@ namespace HoboDeck
     {
         public class Device { public string Id, Name; }
 
-        public static List<Device> All()
+        public static IMMDevice Open(string id)
+        {
+            IMMDevice d;
+            ((IMMDeviceEnumerator)new MMDeviceEnumeratorCom()).GetDevice(id, out d);
+            return d;
+        }
+
+        // The outputs, or with 1 the microphones, that are plugged in and enabled.
+        public static List<Device> All(int flow = 0)
         {
             var list = new List<Device>();
             var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
             IMMDeviceCollection devices;
-            enumerator.EnumAudioEndpoints(0, 1, out devices);   // outputs that are plugged in and enabled
+            enumerator.EnumAudioEndpoints(flow, 1, out devices);
             int count;
             devices.GetCount(out count);
             for (int i = 0; i < count; i++)
@@ -658,13 +666,15 @@ namespace HoboDeck
             finally { Marshal.Release(storePtr); }
         }
 
-        public static string CurrentId()
+        public static string CurrentId() { return DefaultId(0, 0); }
+
+        public static string DefaultId(int flow, int role)
         {
             try
             {
                 var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
                 IMMDevice d;
-                enumerator.GetDefaultAudioEndpoint(0, 0, out d);
+                enumerator.GetDefaultAudioEndpoint(flow, role, out d);
                 string id;
                 d.GetId(out id);
                 return id;

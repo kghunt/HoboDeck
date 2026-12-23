@@ -22,7 +22,7 @@ tray app, and needs no account or subscription.
   date, and values from any web address or file.
 - **Buttons:** keyboard shortcuts (including Game Bar and AMD clip saving), media keys, PC and microphone mute,
   screenshots, opening apps and links, stopwatch and countdown, and switching audio output.
-- **Soundboard:** your own sound files, on any output, with a volume for each.
+- **Soundboard:** your own sound files, on any output, with a volume for each, and into your calls.
 - **Automation:** multi-step macros, on/off toggles and webhooks for Home Assistant, IFTTT, Discord and more.
 - **Game profiles** that jump to a page when a game starts.
 - **OBS:** stream, record, save replays, switch scenes and mute sources, with live status.
@@ -59,7 +59,8 @@ Double-click the HoboDeck icon in the tray, or right-click it and choose **Tiles
 right-click menu also shows the deck's port, Discord's state and the current game, **Update to v...** when a new
 release is out, and **Exit** (Discord puts its own volumes back while HoboDeck is not running).
 
-The **Tiles** tab sets up [your tiles](#your-own-tiles). The **Settings** tab has:
+The **Tiles** tab sets up [your tiles](#your-own-tiles). The **Call audio** tab [sends
+sound tiles into calls](#call-audio). The **Settings** tab has:
 
 | Section | What it does |
 | --- | --- |
@@ -173,9 +174,36 @@ If you rename a scene or source in OBS, choose it again in the tile.
 | **Sound** | Plays a file: WAV, MP3, M4A, WMA, FLAC and whatever else Windows can decode. Each has its own volume, and a second tap can stop it, restart it or, for a loop, end it. Lit while playing; several can play at once. |
 | **Stop all sounds** | Stops every sound tile. |
 
-**Settings > Sounds** chooses the output. To let friends in a call hear them, install a virtual audio cable and
-pick it under **Also play through**, then make the cable your microphone in Discord. So that they still hear you
-too, open your real microphone's properties in Windows, go to **Listen**, and play it through the cable.
+**Settings > Sounds** chooses the output. To let friends in a call hear them, use [call audio](#call-audio).
+
+### Call audio
+
+Lets friends in a call hear your sound tiles as well as you. HoboDeck mixes your microphone with the sound tiles and
+plays the result into a virtual cable, and Discord uses the cable as its microphone.
+
+1. Install [VB-CABLE](https://vb-audio.com/Cable/), which is free, and restart the PC.
+2. In HoboDeck, open the **Call audio** tab, choose your microphone and tick **Send my microphone and sound tiles to
+   calls**.
+3. Play a sound tile. **Going to Discord** shows what is reaching the cable, and the line under it says whether your
+   call can hear it. **Hear what friends hear** plays it back to you.
+
+HoboDeck sets Discord's microphone to the cable and turns off its noise suppression and echo cancellation, which
+remove sounds that are not a voice. It puts all three back when you turn call audio off or exit. If you change them in
+Discord meanwhile it leaves them alone and shows a **Fix** button. For other call apps, choose **CABLE Output** as the
+microphone yourself.
+
+| Square | Does |
+| --- | --- |
+| **Call audio: on / off** | Lit while your call can hear the mix; otherwise says what is wrong. |
+| **Call audio: my microphone** | How loud you are, up to 200%. Tap the top half for louder, the bottom for quieter, hold to mute. |
+| **Call audio: sound tiles** | The same for your sounds, without changing how loud you hear them. |
+
+- HoboDeck has to be running for friends to hear you through the cable.
+- Your voice arrives about a tenth of a second later, most of it the cable's own delay.
+- If friends still cannot hear the sounds, turn off **Krisp** in Discord's voice settings. If sounds cut in and out,
+  turn off automatic input sensitivity and move the slider to the left. With push to talk, they are only heard while
+  you hold the key.
+- If friends hear your voice twice, turn off **Listen to this device** for your microphone in Windows.
 
 ### Game profiles
 
@@ -241,7 +269,8 @@ To correct it, exit the tray app and edit `hobodeck.json`: add exe names without
 
 Everything stays on your PC, in `hobodeck.json` beside the exe: your settings, tiles, the volumes you set, and
 your Discord Client Secret and OBS password (encrypted for your Windows account). Headers in webhook tiles, such as tokens, are
-saved as you typed them. HoboDeck only goes online for:
+saved as you typed them. With call audio on, your microphone
+goes only to the virtual cable; nothing is recorded. HoboDeck only goes online for:
 
 - Discord, through the Discord app on your PC;
 - OBS, at the address in OBS setup, which is this PC unless you change it;

@@ -75,7 +75,7 @@ namespace HoboDeck
             Caption("Also play through", left, 310);
             Place(also, left + 110, 306, 266, 24);
             also.SelectedIndexChanged += delegate { SaveSounds(); };
-            Note("To let friends in a call hear sound tiles, install a virtual audio cable, pick it here, and make it your microphone in Discord. So they still hear you too, open your real microphone's properties in Windows, go to Listen, and play it through the cable.",
+            Note("Where you hear your sound tiles, and a second output if you want one, such as speakers as well as a headset. To let friends in a call hear them, use the Call audio tab.",
                  left + 110, 336, 270, 100);
 
             Heading("Deck", right, 12);

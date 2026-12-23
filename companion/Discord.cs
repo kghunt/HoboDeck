@@ -22,6 +22,14 @@ namespace HoboDeck
         public DateTime SetAt;   // when the deck last changed this person
     }
 
+    // Discord's own microphone settings.
+    class VoiceSetup
+    {
+        public string InputId;
+        public List<AudioOutputs.Device> Inputs = new List<AudioOutputs.Device>();
+        public bool Noise, Echo, PushToTalk;
+    }
+
     class Discord
     {
         const string RedirectUri = "http://localhost";
@@ -50,6 +58,7 @@ namespace HoboDeck
         bool triedRefresh;
         bool? selfMute;          // null until Discord has said
         bool selfDeaf;
+        VoiceSetup voice;        // replaced, never changed; null until Discord has said
 
         public Discord(Config config) { this.config = config; }
 
@@ -79,6 +88,47 @@ namespace HoboDeck
             return true;
         }
 
+        public VoiceSetup Voice { get { lock (gate) return voice; } }
+
+        // Changes Discord's microphone (null leaves it) and the clean-up it does to it.
+        public bool SetInput(string id, bool noise, bool echo)
+        {
+            var args = new Dictionary<string, object> { { "noise_suppression", noise }, { "echo_cancellation", echo } };
+            if (id != null) args["input"] = new Dictionary<string, object> { { "device_id", id } };
+            try { Send("SET_VOICE_SETTINGS", args); return true; }
+            catch (Exception e) { Log.Write("discord microphone failed: " + e.Message); return false; }
+        }
+
+        // Call inside the lock. An update may hold only some of the settings.
+        bool ReadVoice(Dictionary<string, object> data)
+        {
+            VoiceSetup old = voice ?? new VoiceSetup();
+            var v = new VoiceSetup { InputId = old.InputId, Inputs = old.Inputs, Noise = old.Noise, Echo = old.Echo, PushToTalk = old.PushToTalk };
+            Dictionary<string, object> input = Obj(data, "input"), mode = Obj(data, "mode");
+            if (input != null)
+            {
+                v.InputId = Str(input, "device_id") ?? v.InputId;
+                object list;
+                if (input.TryGetValue("available_devices", out list) && list is System.Collections.IEnumerable)
+                {
+                    v.Inputs = new List<AudioOutputs.Device>();
+                    foreach (object o in (System.Collections.IEnumerable)list)
+                    {
+                        var d = o as Dictionary<string, object>;
+                        if (Str(d, "id") != null) v.Inputs.Add(new AudioOutputs.Device { Id = Str(d, "id"), Name = Str(d, "name") ?? "" });
+                    }
+                }
+            }
+            if (mode != null && Str(mode, "type") != null) v.PushToTalk = Str(mode, "type") == "PUSH_TO_TALK";
+            object b;
+            if (data.TryGetValue("noise_suppression", out b) && b is bool) v.Noise = (bool)b;
+            if (data.TryGetValue("echo_cancellation", out b) && b is bool) v.Echo = (bool)b;
+            if (v.InputId == null) return false;
+            bool changed = voice == null || v.InputId != old.InputId || v.Noise != old.Noise || v.Echo != old.Echo || v.PushToTalk != old.PushToTalk || v.Inputs.Count != old.Inputs.Count;
+            voice = v;
+            return changed;
+        }
+
         void VoiceSettings(Dictionary<string, object> data)
         {
             bool changed = false;
@@ -87,6 +137,7 @@ namespace HoboDeck
                 object v;
                 if (data != null && data.TryGetValue("mute", out v) && v is bool) { changed |= selfMute != (bool)v; selfMute = (bool)v; }
                 if (data != null && data.TryGetValue("deaf", out v) && v is bool) { changed |= selfDeaf != (bool)v; selfDeaf = (bool)v; }
+                if (data != null) changed |= ReadVoice(data);
             }
             if (changed) Changed();
         }
@@ -200,7 +251,7 @@ namespace HoboDeck
                     if (pipe != null) pipe.Dispose();
                     pipe = null;
                     // Discord itself puts every volume back when the app disconnects.
-                    lock (gate) { people.Clear(); channelId = channelName = null; whisper.Clear(); whispering = false; selfMute = null; selfDeaf = false; }
+                    lock (gate) { people.Clear(); channelId = channelName = null; whisper.Clear(); whispering = false; selfMute = null; selfDeaf = false; voice = null; }
                     Changed();
                 }
                 wake.WaitOne(3000);
