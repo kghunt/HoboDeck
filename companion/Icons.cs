@@ -134,6 +134,7 @@ namespace HoboDeck
                     return arg == "record" ? "g:E7C8" : arg == "pause" ? "g:E769" : arg == "replay" ? "g:E74E" : arg == "buffer" ? "g:E72C" : arg == "cam" ? "g:E722"
                          : arg.StartsWith("mute|") ? "g:E74F" : arg.StartsWith("scene|") ? "g:E7F4" : "g:E714";
                 case "playing": return "g:EC4F";
+                case "steam": return Steam.IconFor(arg);
                 case "ha":
                     return arg.StartsWith("light.") ? "g:EA80" : arg.StartsWith("lock.") ? "g:E72E" : arg.StartsWith("scene.") || arg.StartsWith("script.") ? "g:E945" : arg.Contains("sensor.") ? "" : "g:E7E8";
                 case "twitch": return arg == "clip" ? "g:E8B2" : arg == "marker" ? "g:E7C1" : arg.StartsWith("say|") ? "g:E8BD" : "";

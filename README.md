@@ -176,10 +176,11 @@ zero).
 | **OBS** | Streaming, recording, pause, replay buffer, virtual camera, a scene or an audio source's mute. See [OBS](#obs). |
 | **Home Assistant** | A light, switch, scene, script or sensor. See [Home Assistant](#home-assistant). |
 | **Twitch** | Viewers, followers, a clip, a marker or a chat message. See [Twitch](#twitch). |
+| **Steam** | Plays or closes a game you pick from a list, and shows your last games, updates, friends and more. See [Steam](#steam). |
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
-| **Open app, file or website** | A program, file, folder, web address or link such as `steam://rungameid/...` or `ms-settings:sound`. To start a program with options, put quotes around its path and the options after: `"C:\Games\game.exe" -windowed`. |
+| **Open app, file or website** | A program, file, folder, web address or link such as `spotify:` or `ms-settings:sound`. To start a program with options, put quotes around its path and the options after: `"C:\Games\game.exe" -windowed`. |
 | **Stopwatch** | Tap to start, pause and reset. |
 | **Countdown timer** | Set a length such as `5:00`, `90` or `10m`. Tap to start or cancel; it lights up and beeps at zero. |
 | **Switch audio output** | Each tap moves Windows to the next of the outputs you tick, such as headset and speakers. Shows the one in use. |
@@ -256,6 +257,22 @@ Twitch needs an app registered to you, which is free, but your account must have
 
 Clips and markers need you to be live. Messages are sent as you, only when you tap the tile.
 
+### Steam
+
+There is nothing to connect: HoboDeck reads the list of games Steam keeps on this PC. Set a square to **Steam** and choose
+what it does.
+
+- **Play a game:** pick one of your installed games. The tile has the game's own icon, and lights up while you play it. It
+  shows when an update is waiting.
+- **Close a game:** a play tile does this when you hold it, unless you had set **When held** already. It asks you to hold
+  again, then closes the game as its X would, so save first. If the game has not gone, do the same again to force it.
+- **Last game played,** and the three before it. Put these in a submenu for a list of recent games.
+- **People playing a game** shows how many are on it now, across Steam.
+- **Updates** counts the games waiting for one. Tap it for Steam's downloads.
+- **Friends, library, downloads and Big Picture** open in Steam, and three more show you as online, away or invisible.
+
+To bring up a page while you play a game, see [Pages for apps and games](#pages-for-apps-and-games).
+
 ### Calendar
 
 Open **Connections > Calendar setup...** and paste your calendar's private iCal address; the window says where Google,
@@ -307,7 +324,8 @@ microphone yourself.
 ### Pages for apps and games
 
 Under the page list, **Show with these apps** takes programs such as `photoshop.exe` or `SnowRunner.exe`, separated by
-commas, or click **Add an open app...** and pick one. The deck shows that page while the app is in front, or while its
+commas, or click **Add an app or game...** and pick an open app or one of your
+Steam games. The deck shows that page while the app is in front, or while its
 game is being played, then goes back to the page you were on (unless you changed page in the meantime).
 
 ### Backup and sharing
@@ -401,6 +419,7 @@ goes only to the virtual cable; nothing is recorded. HoboDeck only goes online f
 - OBS, at the address in OBS setup, which is this PC unless you change it;
 - Home Assistant and Twitch, if you set them up, and the calendar addresses you give it;
 - [Open-Meteo](https://open-meteo.com), for weather tiles: it is sent the town you search for and its position;
+- Steam, for tiles that show how many people are playing a game: it is sent the game's number and nothing about you;
 - the update check, an ordinary request for this repository's latest release;
 - the addresses you put in ping, value and webhook tiles.
 

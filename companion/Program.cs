@@ -847,7 +847,7 @@ namespace HoboDeck
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "gamevol") { games.Apply(action); return; }
             if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
-            if (t.Kind == "obs" && obs.Asks(id, t.Arg)) menu = null;   // stay open for the second tap
+            if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg))) menu = null;   // stay open for the second tap
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
@@ -857,7 +857,7 @@ namespace HoboDeck
             if (menu != null && view.Sub == menu) view.Sub = null;
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
+                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 if (note != null && held) note = note.Replace("Tap again", "Hold again");
                 lock (notes)
@@ -1137,12 +1137,12 @@ namespace HoboDeck
                         // Setting HoboDeck up should not change the page being set up.
                         if (front == null || string.Equals(front, AppWindows.Own, StringComparison.OrdinalIgnoreCase)) continue;
                     }
-                    string game = CurrentGame();
+                    string game = CurrentGame(), steam = Steam.InPages(pages) ? services.Steam.NowPlaying() : null;
                     foreach (Deck d in decks.Now)
                     {
                         DeckView v = d.View;
                         DeckPages own = PagesOf(v);
-                        string exe = !config.ScreenOf(v.Id).FollowApps ? null : own.Find(p => p.Plays(front)) >= 0 ? front : own.Find(p => p.Plays(game)) >= 0 ? game : null;
+                        string exe = !config.ScreenOf(v.Id).FollowApps ? null : own.Find(p => p.Plays(front)) >= 0 ? front : own.Find(p => p.Plays(game)) >= 0 ? game : own.Find(p => p.Plays(steam)) >= 0 ? steam : null;
                         // Seen twice running, so that passing through the taskbar or Alt+Tab changes nothing.
                         bool steady = string.Equals(exe, v.AppSeen, StringComparison.OrdinalIgnoreCase);
                         v.AppSeen = exe;

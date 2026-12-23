@@ -125,9 +125,9 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam" };
         // What holding a tile can do: things that happen at once, with nothing to show.
-        public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "webhook" };
+        public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "webhook" };
         // Volume tiles already mute when held.
         public static bool CanHold(string kind) { return kind != "" && kind != "appvol" && kind != "gamevol" && kind != "callmic" && kind != "callsnd"; }
         public static readonly string[] Names = {
@@ -136,7 +136,7 @@ namespace HoboDeck
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
             "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes", "Change page", "Game volume", "OBS (stream, record, scenes...)", "Call audio: on / off", "Call audio: my microphone", "Call audio: sound tiles",
-            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)"
+            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)"
         };
         public static bool IsMenu(string kind) { return kind == "submenu" || kind == "callmenu"; }
         public static bool NeedsDiscord(string kind) { return IsDiscord(kind) || kind == "callmenu"; }
@@ -185,7 +185,6 @@ namespace HoboDeck
                     new[] { "Values from a JSON file (item 0 of a list)", "C:\\Users\\Public\\stats.json\nplayers[0].score\nplayers[0].name", "Score" } };
                 case "open": return new[] {
                     new[] { "OBS, with its replay buffer running", "\"" + Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "obs-studio\\bin\\64bit\\obs64.exe") + "\" --startreplaybuffer --minimize-to-tray", "OBS" },
-                    new[] { "A Steam game (use its app id)", "steam://rungameid/1465360", "SnowRunner" },
                     new[] { "Windows sound settings", "ms-settings:sound", "Sound" },
                     new[] { "Task Manager", "taskmgr", "Tasks" },
                     new[] { "Screenshots folder", TileActions.ScreenshotFolder, "Shots" },
@@ -277,6 +276,7 @@ namespace HoboDeck
                 case "twitch":
                     if (t.Arg.StartsWith("say|")) return t.Arg.Length > 4 ? t.Arg.Substring(4) : "Say in chat";
                     return t.Arg == "followers" ? "Followers" : t.Arg == "clip" ? "Clip" : t.Arg == "marker" ? "Marker" : "Viewers";
+                case "steam": return Steam.DefaultLabel(t.Arg);
                 case "obs":
                     int obs = Array.IndexOf(Obs.Actions, t.Arg), after = t.Arg.IndexOf('|');
                     return obs >= 0 ? new[] { "Stream", "Record", "Pause rec", "Save replay", "Replay", "Camera" }[obs] : after >= 0 ? t.Arg.Substring(after + 1) : "OBS";
@@ -317,7 +317,7 @@ namespace HoboDeck
                 case "obs": return 3;
                 case "playing": case "twitch": return 4;
                 case "weather": case "ha": return 1;
-                case "calendar": return 0;
+                case "calendar": case "steam": return 0;
                 case "clock": case "date": return 0;
                 case "timer": case "countdown": return 2;
                 case "audioout": return 4;
@@ -890,6 +890,8 @@ namespace HoboDeck
         readonly ComboBox mediaBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox screenBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox fanBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly ComboBox steamBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        string[] steamArgs = new string[0];
         readonly ComboBox choiceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         readonly ComboBox presetBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 300 };
         string[] choiceArgs = new string[0];
@@ -1077,15 +1079,20 @@ namespace HoboDeck
                 List<KeyValuePair<string, string>> open = AppWindows.Open();
                 if (game != null && !open.Exists(o => string.Equals(o.Key, game, StringComparison.OrdinalIgnoreCase))) open.Insert(0, new KeyValuePair<string, string>(game, "the game being played"));
                 var menu = new ContextMenuStrip();
+                Action<string> addApp = exe => {
+                    if (pages[pageIndex].Plays(exe)) return;
+                    gamesBox.Text = gamesBox.Text.Trim() == "" ? exe : gamesBox.Text.Trim().TrimEnd(',') + ", " + exe;
+                };
                 foreach (KeyValuePair<string, string> o in open)
                 {
                     string exe = o.Key, title = o.Value.Length > 40 ? o.Value.Substring(0, 39) + "..." : o.Value;
-                    menu.Items.Add((exe + "   " + title).Replace("&", "&&"), null, delegate {
-                        if (pages[pageIndex].Plays(exe)) return;
-                        gamesBox.Text = gamesBox.Text.Trim() == "" ? exe : gamesBox.Text.Trim().TrimEnd(',') + ", " + exe;
-                    });
+                    menu.Items.Add((exe + "   " + title).Replace("&", "&&"), null, delegate { addApp(exe); });
                 }
                 if (open.Count == 0) menu.Items.Add("No apps are open").Enabled = false;
+                var steam = new ToolStripMenuItem("Steam games");
+                try { foreach (SteamGame g in Steam.Read()) { string name = Steam.PageName(g); steam.DropDownItems.Add(g.Name.Replace("&", "&&"), null, delegate { addApp(name); }); } }
+                catch (Exception e) { Log.Write("steam: " + e.Message); }
+                if (steam.DropDownItems.Count > 0) { menu.Items.Add(new ToolStripSeparator()); menu.Items.Add(steam); }
                 menu.Show(addGame, new Point(0, addGame.Height));
             };
             tiles.Controls.Add(addGame);
@@ -1186,10 +1193,25 @@ namespace HoboDeck
             choiceBox.SelectedIndexChanged += delegate {
                 if (loading || choiceBox.SelectedIndex < 0) return;
                 Current.Arg = choiceArgs[choiceBox.SelectedIndex];
-                if (Current.Kind == "twitch") { loading = true; ShowArg(); loading = false; }   // a message has a box of its own
+                if (Current.Kind == "twitch" || Current.Kind == "steam") { loading = true; ShowArg(); loading = false; }   // a message or game has a box of its own
                 Commit();
             };
             tiles.Controls.Add(choiceBox);
+            steamBox.SetBounds(x, 225, w, 24);
+            steamBox.SelectedIndexChanged += delegate {
+                if (loading || steamBox.SelectedIndex < 0) return;
+                TileDef t = Current;
+                t.Arg = steamArgs[steamBox.SelectedIndex];
+                // A tile that plays a game closes it when held, unless holding does something else.
+                string id = Steam.IdIn(t.Arg);
+                bool ours = t.Hold == null || t.Hold.Kind == "" || (t.Hold.Kind == "steam" && Steam.What(t.Hold.Arg) == "close");
+                if (!holding && Steam.What(t.Arg) == "game" && id != null && ours) t.Hold = new TileDef { Kind = "steam", Arg = "close" + t.Arg.Substring(4), Colour = 0, Icon = "auto" };
+                loading = true;
+                ShowArg();   // the other choices keep this game
+                loading = false;
+                Commit();
+            };
+            tiles.Controls.Add(steamBox);
             findPlace.SetBounds(x, 225, 126, 27);
             findPlace.Click += delegate { FindPlace(); };
             tiles.Controls.Add(findPlace);
@@ -1330,7 +1352,7 @@ namespace HoboDeck
         }
 
         readonly TextBox gamesBox = new TextBox();
-        readonly Button addGame = new Button { Text = "Add an open app..." };
+        readonly Button addGame = new Button { Text = "Add an app or game..." };
 
         // The program of the game HoboDeck sees now, such as SnowRunner.exe, or null.
         public Func<string> CurrentGame;
@@ -1975,11 +1997,52 @@ namespace HoboDeck
                 names = things.ToArray();
                 choiceArgs = args.ToArray();
             }
+            else if (t.Kind == "steam")
+            {
+                // Changing what it does keeps the game.
+                string id = Steam.IdIn(t.Arg), rest = id == null ? "" : t.Arg.Substring(t.Arg.IndexOf('|'));
+                var does = new List<string>();
+                var args = new List<string>();
+                for (int i = 0; i < Steam.Actions.Length; i++)
+                {
+                    if (holding && !Steam.Tappable(Steam.Actions[i])) continue;   // showing a number is no use when holding
+                    does.Add(Steam.ActionNames[i]);
+                    args.Add(Steam.Actions[i] + (Steam.OneGame(Steam.Actions[i]) ? rest : ""));
+                }
+                names = does.ToArray();
+                choiceArgs = args.ToArray();
+                if (Steam.OneGame(t.Arg)) ListSteamGames(t.Arg);
+            }
             else if (t.Kind == "clock") { names = new[] { "24-hour (21:30)", "12-hour (9:30 PM)" }; choiceArgs = new[] { "", "12h" }; }
             else { names = new[] { "Download and upload", "Download only", "Upload only" }; choiceArgs = new[] { "", "down", "up" }; }
             choiceBox.Items.Clear();
             foreach (string n in names) choiceBox.Items.Add(n);
             choiceBox.SelectedIndex = Math.Max(0, Array.IndexOf(choiceArgs, t.Arg ?? ""));
+        }
+
+        void ListSteamGames(string arg)
+        {
+            string what = Steam.What(arg), id = Steam.IdIn(arg);
+            var names = new List<string>();
+            var args = new List<string>();
+            List<SteamGame> all;
+            try { all = Steam.Read(); }
+            catch (Exception e) { Log.Write("steam: " + e.Message); all = new List<SteamGame>(); }
+            if (what == "close" || id == null)
+            {
+                names.Add(what == "close" ? "Whichever is being played" : Steam.Root == null ? "Steam was not found" : all.Count == 0 ? "No games are installed" : "Choose a game...");
+                args.Add(what);
+            }
+            foreach (SteamGame g in all)
+            {
+                names.Add(g.Name);
+                args.Add(g.Id == id ? arg : Steam.Setting(what, g));
+            }
+            if (!args.Contains(arg)) { names.Add(arg.Split(new[] { '|' }, 3)[2 < arg.Split('|').Length ? 2 : 0] + " (not installed)"); args.Add(arg); }
+            steamBox.Items.Clear();
+            foreach (string n in names) steamBox.Items.Add(n);
+            steamArgs = args.ToArray();
+            steamBox.SelectedIndex = args.IndexOf(arg);
         }
 
         // Every output plugged in now, ticked if chosen; a chosen one that is unplugged stays chosen but unlisted.
@@ -2046,7 +2109,7 @@ namespace HoboDeck
             }
             t.Kind = kind;
             t.Normalise();
-            t.Arg = kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : kind == "submenu" ? "2x2" : kind == "callmenu" ? "page" : kind == "obs" ? "record" : kind == "twitch" ? (holding ? "clip" : "viewers") : "";
+            t.Arg = kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : kind == "submenu" ? "2x2" : kind == "callmenu" ? "page" : kind == "obs" ? "record" : kind == "twitch" ? (holding ? "clip" : "viewers") : kind == "steam" ? (holding ? "close" : "game") : "";
             if (kind == "audioout")
                 try { t.Arg = string.Join("\n", AudioOutputs.All().ConvertAll(d => d.Id)); }   // every output, to start with
                 catch (Exception e) { Log.Write("audio outputs: " + e.Message); }
@@ -2068,9 +2131,10 @@ namespace HoboDeck
             fanBox.Visible = fan;
             showArgLabel |= fan;
             if (fan) ListFans(t.Arg);
-            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || t.Kind == "page" || t.Kind == "obs" || t.Kind == "calendar" || t.Kind == "ha" || t.Kind == "twitch" || TileKinds.IsMenu(t.Kind);
+            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || t.Kind == "page" || t.Kind == "obs" || t.Kind == "calendar" || t.Kind == "ha" || t.Kind == "twitch" || t.Kind == "steam" || TileKinds.IsMenu(t.Kind);
             bool weather = t.Kind == "weather", say = t.Kind == "twitch" && t.Arg.StartsWith("say|");
             findPlace.Visible = fahrenheit.Visible = weather;
+            steamBox.Visible = t.Kind == "steam" && Steam.OneGame(t.Arg);
             if (weather) fahrenheit.Checked = t.Arg.EndsWith("|f");
             closeBox.Visible = editSub.Visible = t.Kind == "submenu";
             if (t.Kind == "submenu") closeBox.Checked = Submenu.Closes(t.Arg);
@@ -2104,7 +2168,7 @@ namespace HoboDeck
             argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
                          : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : t.Kind == "page" ? "Go to" : t.Kind == "obs" ? "Action, scene or source" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
                          : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
-                         : weather ? "Town" : t.Kind == "calendar" ? "Show" : t.Kind == "ha" ? "Light, switch, scene or sensor" : t.Kind == "twitch" ? "Show or do"
+                         : weather ? "Town" : t.Kind == "calendar" ? "Show" : t.Kind == "ha" ? "Light, switch, scene or sensor" : t.Kind == "twitch" || t.Kind == "steam" ? "Show or do"
                          : outputs ? "Outputs to switch between" : sound ? "Sound file" : "Action";
             argBox.Text = keys || open || ping || countdown ? t.Arg : sound ? clip.File : weather ? t.Arg.Split('|')[0] : say ? t.Arg.Substring(4) : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
@@ -2149,6 +2213,15 @@ namespace HoboDeck
                 case "calendar": hint.Text = "Lights up when an event is about to start. Add your calendar's address once with Calendar setup on the Connections tab."; break;
                 case "ha": hint.Text = "Tap to switch it, or to run a scene or script. Lit while on. Sensors show their reading. Connect once with Home Assistant setup on the Connections tab, and the list fills up."; break;
                 case "twitch": hint.Text = "Clips and markers need you to be live. Sign in once with Twitch setup on the Connections tab."; if (say) hint.Text = "Sent to your own chat, as you, each time you tap the tile."; break;
+                case "steam":
+                    string does = Steam.What(t.Arg);
+                    hint.Text = does == "game" ? "Lists the games installed on this PC. Lit while you play it. Hold it to close the game: change that under When held."
+                              : does == "close" ? "Asks for a second " + (holding ? "hold" : "tap") + ", then closes the game as its X would. If it has not gone, do it again to force it. Save first."
+                              : does == "players" ? "How many people are playing it now, from Steam. Checked every minute."
+                              : does == "updates" ? "How many of your games are waiting for an update. Tap to open Steam's downloads."
+                              : does.StartsWith("recent|") ? "Shows and starts the game you played last, or one before it. Put several in a submenu for a list of recent games."
+                              : does.StartsWith("status|") ? "How your friends see you on Steam. You need to be signed in to Steam's friends list." : "Opens it in Steam on this PC.";
+                    break;
                 case "clock": case "date": hint.Text = "Uses this PC's clock."; break;
                 case "timer": hint.Text = "Tap to start, tap to pause, tap again to reset."; break;
                 case "countdown": hint.Text = "Tap to start and to cancel. It lights up and beeps when it reaches zero."; break;

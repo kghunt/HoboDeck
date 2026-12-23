@@ -161,6 +161,7 @@ namespace HoboDeck
         public readonly Calendar Calendar;
         public readonly HomeAssistant Home;
         public readonly Twitch Twitch;
+        public readonly Steam Steam = new Steam();
 
         public Services(Config config)
         {
@@ -169,11 +170,11 @@ namespace HoboDeck
             Twitch = new Twitch(config);
         }
 
-        public static bool Has(string kind) { return kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch"; }
+        public static bool Has(string kind) { return kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch" || kind == "steam"; }
 
         public static bool Tappable(TileDef t)
         {
-            return t.Kind == "playing" || (t.Kind == "ha" && HomeAssistant.Tappable(t.Arg)) || (t.Kind == "twitch" && Twitch.Tappable(t.Arg));
+            return t.Kind == "playing" || (t.Kind == "ha" && HomeAssistant.Tappable(t.Arg)) || (t.Kind == "twitch" && Twitch.Tappable(t.Arg)) || (t.Kind == "steam" && Steam.Tappable(t.Arg));
         }
 
         public TileView Describe(TileDef t)
@@ -184,6 +185,7 @@ namespace HoboDeck
                 case "weather": return Weather.Describe(t.Arg);
                 case "calendar": return Calendar.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label), DateTime.Now);
                 case "ha": return Home.Describe(t.Arg);
+                case "steam": return Steam.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
                 default: return Twitch.Describe(t.Arg);
             }
         }
