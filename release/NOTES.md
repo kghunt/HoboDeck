@@ -1,10 +1,15 @@
-**Open OBS with its replay buffer running, from one tile.**
+**Steam tiles, with no account to link.**
 
-- **New example:** set a square to **Open app, file or website**, then choose **Examples...** > **OBS, with its replay buffer running**. Enable the replay buffer in OBS first, under **Settings > Output**.
-- **Options for any program:** put quotes around the path and the options after it, such as `"C:\Games\game.exe" -windowed`. This works in a macro's `open` step too.
-- **Help:** the OBS replay instructions cover the new example.
+Set a square to **Steam** and choose what it does. HoboDeck reads the list of games Steam keeps on your PC.
 
-**New in v1.22, if you missed it:** separate pages for each deck, copying pages between decks, dragging tiles to another page, and a larger window.
+- **Play a game:** pick one of your installed games. The tile has the game's own icon, lights up while you play and shows when an update is waiting.
+- **Close a game:** hold a play tile, then hold it again within 10 seconds to confirm. This closes the game as its X would, so save first. If it has not gone, do the same again to force it. This is new and has had little testing with real games. Anti-cheat may block forcing.
+- **Recent games:** the last four you played.
+- **Updates, friends, library, downloads and Big Picture,** and showing yourself as online, away or invisible.
+- **People playing a game:** how many are on it now, across Steam.
+- **Pages for games:** **Add an app or game...** under the page list now offers your Steam games, so a page can come up while you play one.
+
+**Fixed:** GPU tiles could stay stuck until HoboDeck was restarted.
 
 **No new firmware** if your deck already has 17, which came with v1.19. HoboDeck offers the update to older decks when they connect.
 
