@@ -322,8 +322,9 @@ Plug in as many decks as you like. Each has its own pages, and its own choice of
 adding, changing or deleting a page on one leaves the others alone. Choose the deck you are working on under **Deck** at
 the top of the **Tiles** tab. One that is not plugged in is listed too, and shows your changes when it next is.
 
-A deck starts with a copy of the first deck's pages, for you to change. To copy a page to another deck later, use **Save to
-a file...**, choose the other deck, then **Open a file...**.
+A deck starts with a copy of the first deck's pages, for you to change. **Copy or move...** puts the page you are
+editing on another deck too, or instead, after the pages it has. Check its **Change page** tiles there, as the other deck
+may not have the pages they go to.
 
 Each deck also keeps its own name, start page and screen settings, under **Settings > Deck**. Untick **Change page to suit
 the app or game in use** for a deck that should stay where you put it. Decks with firmware older than 9 cannot say which

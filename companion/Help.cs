@@ -258,10 +258,10 @@ namespace HoboDeck
         public HelpPage()
         {
             Controls.Add(new Label { Text = "Search", AutoSize = true, Location = new Point(14, 15) });
-            search.SetBounds(64, 12, 156, 24);
+            search.SetBounds(64, 12, 176, 24);
             search.TextChanged += delegate { Fill(null); };
             Controls.Add(search);
-            list.SetBounds(14, 44, 206, 416);
+            list.SetBounds(14, 44, 226, 502);
             list.DrawItem += (s, e) => {
                 e.DrawBackground();
                 if (e.Index < 0) return;
@@ -271,8 +271,8 @@ namespace HoboDeck
             };
             list.SelectedIndexChanged += delegate { if (!filling) ShowPage(); };
             Controls.Add(list);
-            var frame = new Panel { Bounds = new Rectangle(232, 12, 574, 448), BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
-            page.SetBounds(16, 12, 554, 430);
+            var frame = new Panel { Bounds = new Rectangle(254, 12, 692, 534), BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+            page.SetBounds(16, 12, 672, 516);
             page.Follow = Open;
             frame.Controls.Add(page);
             none.SetBounds(16, 14, 500, 24);

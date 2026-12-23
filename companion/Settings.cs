@@ -59,42 +59,42 @@ namespace HoboDeck
         {
             this.config = config;
             this.app = app;
-            const int left = 14, right = 424, wide = 376;
+            const int left = 14, right = 494, wide = 452;
 
             Heading("Screen", left, 12);
             Caption("Which way up", left, 44);
             foreach (string n in RotationNames) rotation.Items.Add(n);
-            Place(rotation, left + 110, 40, 266, 24);
+            Place(rotation, left + 110, 40, 336, 24);
             rotation.SelectedIndexChanged += delegate { SaveScreen(); };
             level.Location = new Point(left, 80);
             Controls.Add(level);
-            Place(brightness, left + 104, 72, 278, 34);
+            Place(brightness, left + 104, 72, 348, 34);
             brightness.ValueChanged += delegate { ShowLevel(); SaveScreen(); };
             invert.Location = new Point(left + 110, 110);
             invert.CheckedChanged += delegate { SaveScreen(); };
             Controls.Add(invert);
             Caption("Colours", left, 142);
             foreach (string n in GammaNames) gamma.Items.Add(n);
-            Place(gamma, left + 110, 138, 266, 24);
+            Place(gamma, left + 110, 138, 336, 24);
             gamma.SelectedIndexChanged += delegate { SaveScreen(); };
             Note("If colours look pale or muted, try the washed-out fix, then the others. Boards that need inverted colours often need it. Each deck keeps its own screen settings.",
-                 left + 110, 168, 270, 64);
+                 left + 110, 168, 336, 64);
 
-            Heading("Sounds", left, 246);
-            Caption("Play through", left, 278);
-            Place(main, left + 110, 274, 266, 24);
+            Heading("Sounds", left, 286);
+            Caption("Play through", left, 318);
+            Place(main, left + 110, 314, 336, 24);
             main.SelectedIndexChanged += delegate { SaveSounds(); };
-            Caption("Also play through", left, 310);
-            Place(also, left + 110, 306, 266, 24);
+            Caption("Also play through", left, 350);
+            Place(also, left + 110, 346, 336, 24);
             also.SelectedIndexChanged += delegate { SaveSounds(); };
             Note("Where you hear your sound tiles, and a second output if you want one, such as speakers as well as a headset. To let friends in a call hear them, use the Call audio tab.",
-                 left + 110, 336, 270, 100);
+                 left + 110, 376, 336, 100);
 
             Heading("Deck", right, 12);
             Caption("Setting up", right, 44);
-            Place(deck, right + 90, 40, 190, 24);
+            Place(deck, right + 90, 40, 250, 24);
             deck.SelectedIndexChanged += delegate { if (!loading && deck.SelectedIndex >= 0 && deck.SelectedIndex < decks.Count) { app.ChooseDeck(decks[deck.SelectedIndex].Id); app.EditDeck(decks[deck.SelectedIndex].Id); Reload(); } };
-            Place(rename, right + 288, 39, 88, 26);
+            Place(rename, right + 348, 39, 104, 26);
             rename.Click += delegate {
                 string name = TilesForm.Ask(FindForm(), "Name for this deck:", config.ScreenOf(id).Name);
                 if (name == null) return;
@@ -102,26 +102,26 @@ namespace HoboDeck
                 Reload();
             };
             Caption("Starts on", right, 76);
-            Place(start, right + 90, 72, 190, 24);
+            Place(start, right + 90, 72, 250, 24);
             start.SelectedIndexChanged += delegate { if (!loading && start.SelectedIndex >= 0) config.ChangeDeck(id, s => s.Start = startArgs[start.SelectedIndex]); };
             follow.Location = new Point(right, 106);
             follow.CheckedChanged += delegate { if (!loading) config.ChangeDeck(id, s => s.FollowApps = follow.Checked); };
             Controls.Add(follow);
             Note("Each deck has its own pages, name and screen settings. Choose a deck on the Tiles tab to change its pages.", right, 132, wide, 36);
-            Place(gameLine, right + 200, 180, 176, 20);
+            Place(gameLine, right + 200, 180, 252, 20);
             Link("Install firmware on deck...", right, 174, 190, app.InstallFirmware);
 
-            Heading("Starting up", right, 230);
-            startup.Location = new Point(right, 260);
+            Heading("Starting up", right, 266);
+            startup.Location = new Point(right, 296);
             startup.Click += delegate { app.ToggleStartup(); ShowState(); };
             Controls.Add(startup);
-            admin.Location = new Point(right, 286);
+            admin.Location = new Point(right, 322);
             admin.Click += delegate { app.ToggleAdmin(); ShowState(); };
             Controls.Add(admin);
 
-            Heading("Updates", right, 332);
-            Place(new Label { Text = "HoboDeck v" + Updater.Version + ", firmware " + Firmware.Version + ". Checked once a day." }, right, 364, wide, 20);
-            Link("Check for updates...", right, 390, 190, app.CheckForUpdate);
+            Heading("Updates", right, 398);
+            Place(new Label { Text = "HoboDeck v" + Updater.Version + ", firmware " + Firmware.Version + ". Checked once a day." }, right, 430, wide, 20);
+            Link("Check for updates...", right, 456, 190, app.CheckForUpdate);
 
             Reload();
             var timer = new Timer { Interval = 1000, Enabled = true };

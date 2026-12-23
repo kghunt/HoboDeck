@@ -15,7 +15,7 @@ namespace HoboDeck
         public ConnectionsPage(Config config, AppActions app)
         {
             Services s = app.Services ?? new Services(config);
-            Controls.Add(new Label { Text = "All of these are optional. Passwords and tokens are stored encrypted on this PC, and never go into page files.", ForeColor = SystemColors.GrayText, Location = new Point(14, 14), Size = new Size(790, 20) });
+            Controls.Add(new Label { Text = "All of these are optional. Passwords and tokens are stored encrypted on this PC, and never go into page files.", ForeColor = SystemColors.GrayText, Location = new Point(14, 14), Size = new Size(930, 20) });
             Add("Discord", "Call volumes, whisper and your Discord mic.", app.DiscordStatus, app.DiscordSetup, () => app.ShowHelp("setting-up-discord"));
             Add("OBS", "Stream, record, switch scenes and mute sources.", app.ObsStatus, app.ObsSetup, () => app.ShowHelp("obs"));
             Add("Home Assistant", "Lights, switches, scenes, sensors and more, picked from a list.", () => s.Home.Status, () => new HomeSetup(config, s.Home).ShowDialog(FindForm()), () => app.ShowHelp("home-assistant"));
@@ -29,15 +29,15 @@ namespace HoboDeck
 
         void Add(string name, string what, Func<string> status, Action setup, Action help)
         {
-            int y = 50 + rows.Count * 82;
-            var state = new Label { AutoEllipsis = true, Location = new Point(14, y + 46), Size = new Size(600, 20) };
-            var b = new Button { Text = name + " setup...", Bounds = new Rectangle(620, y + 14, 186, 30) };
+            int y = 56 + rows.Count * 98;
+            var state = new Label { AutoEllipsis = true, Location = new Point(14, y + 48), Size = new Size(700, 20) };
+            var b = new Button { Text = name + " setup...", Bounds = new Rectangle(746, y + 14, 200, 30) };
             b.Click += delegate { setup(); ShowState(); };
             Controls.Add(new Label { Text = name, AutoSize = true, Font = new Font("Segoe UI Semibold", 11f), Location = new Point(14, y) });
-            Controls.Add(new Label { Text = what, ForeColor = SystemColors.GrayText, Location = new Point(14, y + 24), Size = new Size(600, 20) });
+            Controls.Add(new Label { Text = what, ForeColor = SystemColors.GrayText, Location = new Point(14, y + 25), Size = new Size(700, 20) });
             Controls.Add(state);
             Controls.Add(b);
-            var link = new LinkLabel { Text = "How to set it up", AutoSize = true, Location = new Point(620, y + 48) };
+            var link = new LinkLabel { Text = "How to set it up", AutoSize = true, Location = new Point(746, y + 48) };
             link.LinkClicked += delegate { help(); };
             Controls.Add(link);
             rows.Add(new Row { State = state, Status = status });

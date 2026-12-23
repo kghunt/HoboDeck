@@ -31,7 +31,7 @@ namespace HoboDeck
             this.call = call;
             this.changed = changed;
             DoubleBuffered = true;
-            const int left = 14, right = 424, wide = 376;
+            const int left = 14, right = 494, wide = 452;
 
             Heading("Call audio", left, 12);
             on.Location = new Point(left, 42);
@@ -40,14 +40,14 @@ namespace HoboDeck
             Note("HoboDeck mixes the two and Discord listens to the mix, through a virtual cable. It sets Discord's microphone for you, turns off its noise suppression and echo cancellation, and puts them back when you turn this off or exit.",
                  left, 68, wide, 64);
 
-            Heading("Microphone", left, 142);
-            Place(mic, left, 172, wide, 24);
+            Heading("Microphone", left, 164);
+            Place(mic, left, 194, wide, 24);
             mic.SelectedIndexChanged += delegate { Save(); };
-            Row(micText, micLevel, micMute, micMeter, 204);
+            Row(micText, micLevel, micMute, micMeter, 226);
 
-            Heading("Sound tiles", left, 274);
-            Row(soundText, soundLevel, soundMute, soundMeter, 304);
-            Note("How loud friends hear them. Each tile also has a volume of its own, and you hear it as before.", left, 372, wide, 34);
+            Heading("Sound tiles", left, 320);
+            Row(soundText, soundLevel, soundMute, soundMeter, 350);
+            Note("How loud friends hear them. Each tile also has a volume of its own, and you hear it as before.", left, 418, wide, 34);
 
             Heading("Going to Discord", right, 12);
             Place(outMeter, right, 44, wide, 16);
@@ -58,14 +58,14 @@ namespace HoboDeck
             monitor.CheckedChanged += delegate { if (!loading) CallMixer.Monitor = monitor.Checked; };
             Controls.Add(monitor);
 
-            Heading("Virtual cable", right, 184);
-            Place(cable, right, 214, wide, 36);
-            Place(get, right, 250, 190, 28);
+            Heading("Virtual cable", right, 208);
+            Place(cable, right, 238, wide, 36);
+            Place(get, right, 274, 190, 28);
             get.Click += delegate { System.Diagnostics.Process.Start("https://vb-audio.com/Cable/"); };
 
-            Heading("If friends cannot hear your sounds", right, 294);
+            Heading("If friends cannot hear your sounds", right, 342);
             Note("In Discord's Voice settings, turn off Krisp noise suppression. If sounds cut in and out, turn off automatic input sensitivity and move the slider to the left.\r\n\r\n" +
-                 "If they hear your voice twice, turn off Listen to this device for your microphone in Windows.", right, 324, wide, 116);
+                 "If they hear your voice twice, turn off Listen to this device for your microphone in Windows.", right, 372, wide, 116);
 
             Reload();
             var timer = new Timer { Interval = 40, Enabled = true };
@@ -89,12 +89,12 @@ namespace HoboDeck
         {
             text.Location = new Point(14, y + 6);
             Controls.Add(text);
-            Place(level, 90, y, 234, 34);
+            Place(level, 90, y, 310, 34);
             level.ValueChanged += delegate { Save(); };
-            mute.Location = new Point(334, y + 5);
+            mute.Location = new Point(410, y + 5);
             mute.CheckedChanged += delegate { Save(); };
             Controls.Add(mute);
-            Place(meter, 14, y + 38, 376, 10);
+            Place(meter, 14, y + 38, 452, 10);
         }
 
         void Reload()
