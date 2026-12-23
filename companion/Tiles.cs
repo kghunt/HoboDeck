@@ -344,13 +344,26 @@ namespace HoboDeck
         uint tempAdapter;
 
         PerformanceCounter cpu;
+        string gpuWhy;
+        DateTime gpuAgain;
         Dictionary<string, CounterSample> lastGpu = new Dictionary<string, CounterSample>();
         long vramTotal = -1;
 
         public void Sample()
         {
             try { SampleCpuRam(); } catch (Exception e) { Log.Write("stats cpu/ram: " + e.Message); }
-            try { SampleGpu(); } catch (Exception e) { Log.Write("stats gpu: " + e.Message); }
+            try { SampleGpu(); gpuWhy = null; }
+            catch (Exception e)
+            {
+                if (gpuWhy != e.Message) Log.Write("stats gpu: " + (gpuWhy = e.Message));
+                // .NET keeps the first list of readings it gets, and Windows can leave the graphics card out of it while
+                // starting up. Have it ask again.
+                if (e is InvalidOperationException && DateTime.UtcNow >= gpuAgain)
+                {
+                    gpuAgain = DateTime.UtcNow.AddSeconds(5);
+                    PerformanceCounter.CloseSharedResources();
+                }
+            }
             if (WantCpuTemp)
                 try
                 {
