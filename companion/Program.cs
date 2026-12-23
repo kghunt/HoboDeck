@@ -54,11 +54,16 @@ namespace HoboDeck
         }
     }
 
-    // One deck's screen settings.
+    // One deck's own settings.
     class ScreenSettings
     {
         public int Rotation = 1, Brightness = 100, Gamma;
         public bool Invert = true;
+        public string Name = "";           // what the user calls it
+        public string Start = "";          // the page it starts on: discord, go|<page name>, or empty for the usual one
+        public bool FollowApps = true;     // change page to suit the app or game in use
+
+        public ScreenSettings Copy() { return (ScreenSettings)MemberwiseClone(); }
     }
 
     // Saved next to the exe. Secrets are encrypted for this Windows user (DPAPI).
@@ -74,7 +79,7 @@ namespace HoboDeck
         public bool Invert = true;
         public int Brightness = 100;   // percent
         public int Gamma;              // which of the firmware's gamma modes, 0 is the standard one
-        public Dictionary<string, ScreenSettings> Screens = new Dictionary<string, ScreenSettings>();   // by deck id; the four above are for the deck in use
+        public Dictionary<string, ScreenSettings> Screens = new Dictionary<string, ScreenSettings>();   // by deck id; the four above are for a new or old one
         public string SoundOutput = "", SoundAlso = "";   // output device ids for sound tiles: "" is the default one, and none
         public bool CallOn;                               // mix the microphone and sound tiles for calls
         public string CallMic = "";                       // "" is Windows' default
@@ -84,6 +89,9 @@ namespace HoboDeck
         public int WhisperVolume = 10; // percent the Whisper button turns everyone down to
         public bool DiscordEnabled = true;
         public string ObsHost = "127.0.0.1:4455", ObsEnc;   // OBS's WebSocket server, and its password
+        public string HaHost = "", HaEnc;                   // Home Assistant's address, and the access token
+        public string TwitchId = "", TwitchAccessEnc, TwitchRefreshEnc;
+        public string CalendarEnc;                          // calendar addresses, one to a line; anyone with one can read the calendar
         public string SkipVersion = "";   // a release the user chose to skip, such as v1.8
         public List<TilePage> Pages = new List<TilePage>();
 
@@ -136,6 +144,10 @@ namespace HoboDeck
 
         [ScriptIgnore] public string ClientSecret { get { return Decrypt(SecretEnc); } }
         [ScriptIgnore] public string ObsPassword { get { return Decrypt(ObsEnc); } }
+        [ScriptIgnore] public string HaToken { get { return Decrypt(HaEnc); } }
+        [ScriptIgnore] public string TwitchAccess { get { return Decrypt(TwitchAccessEnc); } }
+        [ScriptIgnore] public string TwitchRefresh { get { return Decrypt(TwitchRefreshEnc); } }
+        [ScriptIgnore] public string Calendars { get { return Decrypt(CalendarEnc) ?? ""; } }
         [ScriptIgnore] public string AccessToken { get { return Decrypt(AccessEnc); } }
         [ScriptIgnore] public string RefreshToken { get { return Decrypt(RefreshEnc); } }
 
@@ -161,44 +173,45 @@ namespace HoboDeck
             lock (gate) { AccessEnc = Encrypt(access); RefreshEnc = Encrypt(refresh); Save(); }
         }
 
-        string deckId;   // the deck in use, or null if its firmware is too old to say
-
-        public void SetScreen(int rotation, bool invert, int brightness, int gamma)
+        // A deck's own settings. One whose firmware is too old to have an id shares the four above.
+        public ScreenSettings ScreenOf(string id)
         {
             lock (gate)
             {
-                Rotation = rotation; Invert = invert; Brightness = brightness; Gamma = gamma;
-                RememberScreen();
+                ScreenSettings s;
+                return id != null && Screens.TryGetValue(id, out s) && s != null ? s.Copy() : new ScreenSettings { Rotation = Rotation, Invert = Invert, Brightness = Brightness, Gamma = Gamma };
+            }
+        }
+
+        public void ChangeDeck(string id, Action<ScreenSettings> edit)
+        {
+            lock (gate)
+            {
+                ScreenSettings s = ScreenOf(id);
+                edit(s);
+                if (id != null) Screens[id] = s;
+                Rotation = s.Rotation; Invert = s.Invert; Brightness = s.Brightness; Gamma = s.Gamma;
                 Save();
             }
         }
 
-        void RememberScreen()
+        // A deck has said hello: CYDDECK, firmware version, id, rotation, invert, brightness, gamma. Returns its id, if it has one.
+        public string UseDeck(string[] hello)
         {
-            if (deckId != null) Screens[deckId] = new ScreenSettings { Rotation = Rotation, Invert = Invert, Brightness = Brightness, Gamma = Gamma };
-        }
-
-        // A deck has said hello: CYDDECK, firmware version, id, rotation, invert, brightness, gamma.
-        public void UseDeck(string[] hello)
-        {
+            string id = hello.Length >= 7 && hello[2] != "" ? hello[2] : null;
             lock (gate)
             {
-                deckId = hello.Length >= 7 && hello[2] != "" ? hello[2] : null;
-                if (deckId == null) return;
                 ScreenSettings s;
-                if (!Screens.TryGetValue(deckId, out s) || s == null)
-                {
-                    // A deck not seen before keeps what it remembers itself. The very first one takes the
-                    // settings saved here before decks had ids.
-                    int r, b, g;
-                    if (Screens.Count > 0 && int.TryParse(hello[3], out r) && int.TryParse(hello[5], out b) && int.TryParse(hello[6], out g))
-                    {
-                        Rotation = r & 3; Invert = hello[4] == "1"; Brightness = b; Gamma = g;
-                    }
-                    RememberScreen();
-                }
-                else { Rotation = s.Rotation; Invert = s.Invert; Brightness = s.Brightness; Gamma = s.Gamma; }
+                if (id == null || (Screens.TryGetValue(id, out s) && s != null)) return id;
+                // A deck not seen before keeps what it remembers itself. The very first one takes the
+                // settings saved here before decks had ids.
+                s = ScreenOf(null);
+                int r, b, g;
+                if (Screens.Count > 0 && int.TryParse(hello[3], out r) && int.TryParse(hello[5], out b) && int.TryParse(hello[6], out g))
+                    s = new ScreenSettings { Rotation = r & 3, Invert = hello[4] == "1", Brightness = b, Gamma = g };
+                Screens[id] = s;
                 Save();
+                return id;
             }
         }
 
@@ -211,10 +224,11 @@ namespace HoboDeck
             SoundBoard.Also = SoundAlso;
         }
 
-        // The deck's CFG command.
-        public string ScreenLine()
+        // The CFG command for a deck.
+        public string ScreenLine(string id)
         {
-            return "CFG\t" + Rotation + "\t" + (Invert ? 1 : 0) + "\t" + Brightness + "\t" + Gamma;
+            ScreenSettings s = ScreenOf(id);
+            return "CFG\t" + s.Rotation + "\t" + (s.Invert ? 1 : 0) + "\t" + s.Brightness + "\t" + s.Gamma;
         }
 
         public int SavedVolume(string id)
@@ -232,7 +246,7 @@ namespace HoboDeck
             lock (gate) { if (Volumes.ContainsKey(id)) { Volumes[id] = volume; Save(); } }
         }
 
-        static string Encrypt(string s)
+        public static string Encrypt(string s)
         {
             return s == null ? null : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser));
         }
@@ -240,154 +254,6 @@ namespace HoboDeck
         static string Decrypt(string s)
         {
             return s == null ? null : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, DataProtectionScope.CurrentUser));
-        }
-    }
-
-    // Finds the deck and keeps it linked.
-    class Deck
-    {
-        public Func<List<string>> Render;
-        public Action<string, char> Touched = delegate { };
-        public volatile string Port;
-        public volatile int Version;   // the linked deck's firmware
-        public Action<string[]> Hello = delegate { };   // the deck's introduction, before anything is sent to it
-        public Action<int> Linked = delegate { };   // passes the deck's firmware version
-
-        readonly object portGate = new object();
-        volatile bool paused;
-
-        readonly AutoResetEvent wake = new AutoResetEvent(false);
-        readonly Queue<string> outbox = new Queue<string>();
-        volatile bool dirty = true;
-
-        public void Start() { new Thread(Run) { IsBackground = true, Name = "deck" }.Start(); }
-        public void Refresh() { dirty = true; wake.Set(); }
-
-        // Runs something that needs the serial port to itself, such as installing firmware.
-        public void WithPort(Action action)
-        {
-            paused = true;
-            wake.Set();
-            try { lock (portGate) action(); }
-            finally { paused = false; }
-        }
-
-        public void Speaking(string id, bool on) { Send("SPK\t" + id + "\t" + (on ? "1" : "0")); }
-
-        // For changes too small to need a full redraw.
-        public void Send(string line)
-        {
-            lock (outbox) outbox.Enqueue(line);
-            wake.Set();
-        }
-
-        void Run()
-        {
-            while (true)
-            {
-                foreach (string name in Candidates())
-                {
-                    if (paused) break;
-                    try { lock (portGate) Link(name); }
-                    catch (Exception e)
-                    {
-                        if (Port != null) Log.Write("deck " + name + ": " + e.Message);
-                    }
-                    Port = null;
-                }
-                Thread.Sleep(2000);
-            }
-        }
-
-        // USB serial chips used on CYD boards: CH340 and CP210x.
-        public static List<string> Candidates()
-        {
-            var ports = new List<string>();
-            try
-            {
-                using (var search = new ManagementObjectSearcher("SELECT Name, DeviceID FROM Win32_PnPEntity WHERE Name LIKE '%(COM%'"))
-                    foreach (ManagementBaseObject d in search.Get())
-                    {
-                        string id = Convert.ToString(d["DeviceID"]);
-                        Match m = Regex.Match(Convert.ToString(d["Name"]), @"\((COM\d+)\)");
-                        if (m.Success && (id.Contains("VID_1A86") || id.Contains("VID_10C4"))) ports.Add(m.Groups[1].Value);
-                    }
-            }
-            catch (ManagementException e) { Log.Write("port scan: " + e.Message); }
-            return ports;
-        }
-
-        void Link(string name)
-        {
-            using (var port = new SerialPort(name, 115200))
-            {
-                // Both lines low keeps the ESP32 out of reset and bootloader mode.
-                port.DtrEnable = port.RtsEnable = false;
-                port.WriteTimeout = 2000;
-                port.Encoding = Encoding.ASCII;
-                port.Open();
-
-                // Only listen until it introduces itself, so other serial boards are never written to.
-                var pending = new StringBuilder();
-                DateTime lastSeen = DateTime.UtcNow, lastPing = DateTime.MinValue;
-                while (!paused)
-                {
-                    pending.Append(port.ReadExisting());
-                    int end;
-                    while ((end = pending.ToString().IndexOf('\n')) >= 0)
-                    {
-                        string line = pending.ToString(0, end).Trim();
-                        pending.Remove(0, end + 1);
-                        if (line.StartsWith("CYDDECK"))
-                        {
-                            bool isNew = Port == null;
-                            Port = name;
-                            int version;
-                            string[] hello = line.Split('\t');
-                            if (hello.Length < 2 || !int.TryParse(hello[1], out version)) version = 0;
-                            Version = version;
-                            if (isNew)
-                            {
-                                Log.Write("deck found on " + name + ", firmware " + version);
-                                Hello(hello);
-                                Linked(version);
-                            }
-                            dirty = true;
-                        }
-                        if (Port == null) continue;
-                        lastSeen = DateTime.UtcNow;
-                        string[] f = line.Split('\t');
-                        if (f[0] == "T" && f.Length == 3 && f[2].Length == 1) Touched(f[1], f[2][0]);
-                        else if (f[0] == "W") Touched("whisper", 'w');
-                        else if (f[0] == "TAB") Touched("tab", 'n');
-                    }
-                    if (pending.Length > 4096) pending.Clear();
-                    if ((DateTime.UtcNow - lastSeen).TotalSeconds > 5)
-                    {
-                        if (Port != null) Log.Write("deck on " + name + " stopped answering");
-                        return;
-                    }
-
-                    if (Port != null)
-                    {
-                        if (dirty)
-                        {
-                            dirty = false;
-                            lock (outbox) outbox.Clear();    // the full redraw includes who is speaking
-                            port.Write(string.Join("\n", Render()) + "\n");
-                        }
-                        string[] lines;
-                        lock (outbox) { lines = outbox.ToArray(); outbox.Clear(); }
-                        foreach (string l in lines) port.Write(l + "\n");
-                        if ((DateTime.UtcNow - lastPing).TotalSeconds > 1)
-                        {
-                            lastPing = DateTime.UtcNow;
-                            port.Write("PING\n");
-                        }
-                    }
-                    wake.WaitOne(15);
-                }
-            }
         }
     }
 
@@ -425,7 +291,9 @@ namespace HoboDeck
         readonly Obs obs;
         readonly CallAudio call;
         readonly Games games;
-        readonly Deck deck = new Deck();
+        readonly Decks decks = new Decks();
+        readonly Dictionary<string, DeckView> views = new Dictionary<string, DeckView>();   // by deck id
+        readonly Services services;
         readonly NotifyIcon icon;
         readonly List<Participant> demo;
         readonly Apps apps = new Apps();
@@ -433,9 +301,7 @@ namespace HoboDeck
         readonly Stats stats = new Stats();
         readonly Pinger pinger = new Pinger();
         readonly Extras extras = new Extras();
-        volatile string openSub;          // the id of the tile whose submenu is open, or null
-        volatile int callPage;            // which people an open call menu shows, when they do not all fit
-        volatile int activeTab;            // 0 is the Discord page when that is shown
+        volatile string chosenId;         // the deck being set up in the app window
         bool discordStarted;
         readonly Dictionary<string, KeyValuePair<string, DateTime>> notes = new Dictionary<string, KeyValuePair<string, DateTime>>();
 
@@ -444,15 +310,15 @@ namespace HoboDeck
             discord = new Discord(config);
             call = new CallAudio(config, demoMode ? null : discord);
             obs = new Obs(config, () => obsSetup != null || ObsTiles);
-            activeTab = FirstTab();
+            services = new Services(config);
             games = new Games(config);
             if (demoMode) demo = DemoPeople();
 
-            deck.Render = Render;
-            deck.Touched = OnTouch;
-            discord.Changed += deck.Refresh;
+            decks.Render = Render;
+            decks.Touched = OnTouch;
+            discord.Changed += decks.Refresh;
             discord.Changed += call.Follow;
-            discord.SpeakingChanged += deck.Speaking;
+            discord.SpeakingChanged += decks.Speaking;
 
             var menu = new ContextMenuStrip();
             updateItem = new ToolStripMenuItem { Visible = false, Font = new Font(menu.Font, FontStyle.Bold) };
@@ -481,22 +347,28 @@ namespace HoboDeck
             icon.BalloonTipClicked += delegate { balloonClick(); };
             SoundBoard.Main = config.SoundOutput ?? "";
             SoundBoard.Also = config.SoundAlso ?? "";
-            SoundBoard.Changed = deck.Refresh;
-            deck.Hello = hello => {
-                config.UseDeck(hello);
-                if (gameTab < 0) activeTab = FirstTab();
+            SoundBoard.Changed = decks.Refresh;
+            decks.Hello = hello => {
+                string id = config.UseDeck(hello);
+                DeckView v;
+                lock (views) if (!views.TryGetValue(id ?? "", out v)) views[id ?? ""] = v = new DeckView { Id = id };
+                if (v.AppTab < 0) v.Tab = FirstTab(id);
+                return v;
             };
-            deck.Linked = version => {
-                if (version < Firmware.Version)
+            decks.Linked = d => {
+                if (d.Version < Firmware.Version)
                 {
-                    balloonClick = () => ShowFlash(version >= UsbUpdate.Since);   // starts at once when there are no buttons to press
+                    bool overUsb = d.Version >= UsbUpdate.Since;   // starts at once when there are no buttons to press
+                    string port = d.Port;
+                    balloonClick = () => ShowFlash(overUsb, port);
                     icon.ShowBalloonTip(10000, "HoboDeck update available", "Click here to update the firmware on your deck.", ToolTipIcon.Info);
                 }
             };
-            if (flashNow) OnceRunning(() => ShowFlash(true));
+            if (flashNow) OnceRunning(() => ShowFlash(true, null));
 
             new Thread(PollGame) { IsBackground = true, Name = "game" }.Start();
             new Thread(PollTiles) { IsBackground = true, Name = "tiles" }.Start();
+            new Thread(PollApps) { IsBackground = true, Name = "apps" }.Start();
             ThreadPool.QueueUserWorkItem(delegate { adminStart = AdminStart.Enabled; });
             Updater.CleanUp(Application.ExecutablePath);
             ui.CreateControl();
@@ -507,7 +379,7 @@ namespace HoboDeck
                 daily.Tick += delegate { daily.Interval = 24 * 60 * 60 * 1000; CheckForUpdate(false); };
             }
             Log.Write(CpuTemp.IsAdmin ? "running as administrator" : "running without admin rights");
-            deck.Start();
+            decks.Start();
             if (demo == null) obs.Start();
             if (demo == null && config.CallOn) CallMixer.Start();
             if (DiscordNeeded) StartDiscord();
@@ -531,7 +403,30 @@ namespace HoboDeck
             if (DiscordNeeded) StartDiscord();
         }
 
-        string DeckStatus() { return deck.Port == null ? "not found" : "connected on " + deck.Port; }
+        string DeckStatus()
+        {
+            List<Deck> now = decks.Now;
+            return now.Count == 0 ? "not found" : now.Count == 1 ? "connected on " + now[0].Port : now.Count + " connected (" + string.Join(", ", now.ConvertAll(d => d.Port)) + ")";
+        }
+
+        // The deck being set up in the app window: the one picked there, otherwise the first.
+        Deck Chosen()
+        {
+            List<Deck> now = decks.Now;
+            return now.Find(d => d.View.Id != null && d.View.Id == chosenId) ?? (now.Count > 0 ? now[0] : null);
+        }
+
+        List<DeckInfo> ListDecks()
+        {
+            var list = new List<DeckInfo>();
+            foreach (Deck d in decks.Now)
+            {
+                string name = config.ScreenOf(d.View.Id).Name;
+                list.Add(new DeckInfo { Id = d.View.Id, Name = (string.IsNullOrWhiteSpace(name) ? "Deck" : name) + " on " + d.Port });
+            }
+            return list;
+        }
+
         string DiscordStatus() { return demo == null && !config.DiscordReady ? "not set up (optional)" : !DiscordOn ? "page turned off" : discord.ChannelName ?? discord.Status; }
         string GameStatus() { GameState g = games.Current; return g == null ? "none" : g.Name; }
 
@@ -543,10 +438,13 @@ namespace HoboDeck
 
         bool DiscordOn { get { return demo != null || config.DiscordShown; } }
 
-        // The page the deck starts on: the one marked in the editor, otherwise the first there is.
-        int FirstTab()
+        // The page a deck starts on: its own choice, the one marked in the editor, otherwise the first there is.
+        int FirstTab(string id)
         {
-            int page = config.PagesNow.FindIndex(p => p.First);
+            string own = config.ScreenOf(id).Start ?? "";
+            if (own == "discord" && DiscordOn) return 0;
+            int page = own.StartsWith("go|") ? config.PagesNow.FindIndex(p => "go|" + p.Name == own) : -1;
+            if (page < 0) page = config.PagesNow.FindIndex(p => p.First);
             return page < 0 ? 0 : page + (DiscordOn ? 1 : 0);
         }
 
@@ -680,23 +578,25 @@ namespace HoboDeck
                 return;
             }
             var actions = new AppActions {
-                DeckStatus = DeckStatus, DiscordStatus = DiscordStatus, ObsStatus = ObsStatus, GameStatus = GameStatus,
+                Decks = ListDecks, ChosenDeck = () => { Deck d = Chosen(); return d == null ? null : d.View.Id; }, ChooseDeck = id => chosenId = id, Services = services,
+                DiscordStatus = DiscordStatus, ObsStatus = ObsStatus, GameStatus = GameStatus,
                 StartsWithWindows = () => adminStart || File.Exists(StartupLink), StartsAsAdmin = () => adminStart,
                 ToggleStartup = ToggleStartup, ToggleAdmin = ToggleAdmin,
                 ObsSetup = ShowObsSetup, ObsScenes = () => obs.Scenes, ObsInputs = () => obs.Inputs,
-                DiscordSetup = ShowSetup, InstallFirmware = () => ShowFlash(false), CheckForUpdate = () => CheckForUpdate(true),
-                ScreenChanged = () => deck.Send(config.ScreenLine()),
+                DiscordSetup = ShowSetup, InstallFirmware = () => { Deck d = Chosen(); ShowFlash(false, d == null ? null : d.Port); }, CheckForUpdate = () => CheckForUpdate(true),
+                ScreenChanged = () => { Deck d = Chosen(); if (d != null) d.Send(config.ScreenLine(d.View.Id)); },
                 TilesSwapped = SwapState,
-                SubmenuShown = (page, square) => { openSub = square < 0 ? null : "p" + page + "s" + square; deck.Refresh(); }
+                SubmenuShown = (page, square) => { Deck d = Chosen(); if (d != null) { d.View.Sub = square < 0 ? null : "p" + page + "s" + square; d.Refresh(); } }
             };
             tilesForm = new TilesForm(config, page => {
                 if (DiscordNeeded) StartDiscord();
                 // Show the page being edited, so changes can be seen on the deck.
-                if (page >= 0) activeTab = page + (DiscordOn ? 1 : 0);
-                deck.Refresh();
+                Deck d = Chosen();
+                if (page >= 0 && d != null) d.View.Tab = page + (DiscordOn ? 1 : 0);
+                decks.Refresh();
             }, actions, call);
             tilesForm.ShowTab(tab);
-            tilesForm.CurrentGame = () => { GameState g = games.Current; return g == null || g.Path == null ? null : Path.GetFileName(g.Path); };
+            tilesForm.CurrentGame = CurrentGame;
             tilesForm.FormClosed += delegate { tilesForm = null; };
             tilesForm.Show();
             tilesForm.Activate();
@@ -706,7 +606,7 @@ namespace HoboDeck
         void SwapState(string a, string b)
         {
             bool page = !a.Contains("k");
-            if (page && (openSub == a || openSub == b)) openSub = null;
+            if (page) lock (views) foreach (DeckView v in views.Values) if (v.Sub == a || v.Sub == b) v.Sub = null;
             for (int i = -1; i < (page ? 5 : 0); i++)
             {
                 string more = i < 0 ? "" : "k" + i;
@@ -716,14 +616,14 @@ namespace HoboDeck
         }
 
         // What each of a page's six squares holds now, by tile id: p<page>s<square>, then k<button> inside a submenu.
-        KeyValuePair<string, TileDef>[] Squares(int index, TilePage page)
+        KeyValuePair<string, TileDef>[] Squares(DeckView view, int index, TilePage page)
         {
             var all = new KeyValuePair<string, TileDef>[6];
             for (int s = 0; s < 6; s++) all[s] = new KeyValuePair<string, TileDef>("p" + index + "s" + s, page.Tiles[s]);
-            int opener = Array.FindIndex(all, x => x.Key == openSub);
+            int opener = Array.FindIndex(all, x => x.Key == view.Sub);
             if (opener < 0 || !TileKinds.IsMenu(all[opener].Value.Kind)) return all;
             KeyValuePair<string, TileDef> menu = all[opener];
-            List<int> slots = Submenu.Slots(opener, menu.Value.Arg, config.Rotation % 2 == 0);
+            List<int> slots = Submenu.Slots(opener, menu.Value.Arg, Portrait(view));
             // People in a call are not tiles of the page's, so their squares are left for CallMenu.
             if (menu.Value.Kind == "callmenu") slots.ForEach(s => all[s] = new KeyValuePair<string, TileDef>("", new TileDef()));
             else for (int k = 0; k < slots.Count; k++) all[slots[k]] = new KeyValuePair<string, TileDef>(menu.Key + "k" + k, menu.Value.Sub[k]);
@@ -732,16 +632,18 @@ namespace HoboDeck
 
         // The squares of an open call menu: everyone's volume, then the mic and whisper if there is room. A person's
         // tile has their Discord id, so taps and the green speaking border work as on the Discord page.
-        List<string> CallMenu(int index, TilePage page)
+        bool Portrait(DeckView view) { return config.ScreenOf(view.Id).Rotation % 2 == 0; }
+
+        List<string> CallMenu(DeckView view, int index, TilePage page)
         {
             var lines = new List<string>();
-            int opener = page.Tiles.FindIndex(t => t.Kind == "callmenu" && openSub == "p" + index + "s" + page.Tiles.IndexOf(t));
+            int opener = page.Tiles.FindIndex(t => t.Kind == "callmenu" && view.Sub == "p" + index + "s" + page.Tiles.IndexOf(t));
             string channel = demo != null ? "Demo channel" : discord.ChannelName;
             if (opener < 0 || channel == null) return lines;
-            List<int> slots = Submenu.Slots(opener, page.Tiles[opener].Arg, config.Rotation % 2 == 0);
+            List<int> slots = Submenu.Slots(opener, page.Tiles[opener].Arg, Portrait(view));
             List<Participant> people = demo ?? discord.People();
             int each = people.Count <= slots.Count ? slots.Count : slots.Count - 1;   // the last square is for More
-            int pages = Math.Max(1, (people.Count + each - 1) / each), at = callPage % pages;
+            int pages = Math.Max(1, (people.Count + each - 1) / each), at = view.CallPage % pages;
             for (int i = 0; i < each && at * each + i < people.Count; i++)
             {
                 Participant p = people[at * each + i];
@@ -755,13 +657,13 @@ namespace HoboDeck
         }
 
         // The custom page on show, or null when that is the Discord page.
-        TilePage ActivePage(out int index)
+        TilePage ActivePage(DeckView view, out int index)
         {
             List<TilePage> pages = config.PagesNow;
             int count = pages.Count + (DiscordOn ? 1 : 0);
             index = -1;
             if (count == 0) return null;
-            int tab = activeTab % count;
+            int tab = view.Tab % count;
             index = tab - (DiscordOn ? 1 : 0);
             return index >= 0 ? pages[index] : null;
         }
@@ -774,24 +676,31 @@ namespace HoboDeck
                 Thread.Sleep(1000);
                 try
                 {
-                    int index;
-                    TilePage page = ActivePage(out index);
-                    if (page == null || deck.Port == null) continue;
-                    KeyValuePair<string, TileDef>[] shown = Squares(index, page);
-                    stats.WantCpuTemp = Array.Exists(shown, x => x.Value.Kind == "ctemp");
-                    if (Array.Exists(shown, x => TileKinds.IsStat(x.Value.Kind))) stats.Sample();
-                    if (Array.Exists(shown, x => x.Value.Kind == "net")) extras.Net.Sample();
-                    deck.Refresh();
+                    var kinds = new List<string>();
+                    var on = new List<Deck>();
+                    foreach (Deck d in decks.Now)
+                    {
+                        int index;
+                        TilePage page = ActivePage(d.View, out index);
+                        if (page == null) continue;
+                        on.Add(d);
+                        foreach (KeyValuePair<string, TileDef> x in Squares(d.View, index, page)) kinds.Add(x.Value.Kind);
+                    }
+                    if (on.Count == 0) continue;
+                    stats.WantCpuTemp = kinds.Contains("ctemp");
+                    if (kinds.Exists(TileKinds.IsStat)) stats.Sample();
+                    if (kinds.Contains("net")) extras.Net.Sample();
+                    foreach (Deck d in on) d.Refresh();
                 }
                 catch (Exception e) { Log.Write("tiles: " + e.Message); }
             }
         }
 
         // next (empty), prev, discord, or go|<page name>.
-        void GoToPage(string to)
+        void GoToPage(DeckView view, string to)
         {
             List<TilePage> pages = config.PagesNow;
-            int offset = DiscordOn ? 1 : 0, count = pages.Count + offset, at = activeTab;
+            int offset = DiscordOn ? 1 : 0, count = pages.Count + offset, at = view.Tab;
             if (count == 0) return;
             if (to == "discord") at = offset == 1 ? 0 : at;
             else if (to.StartsWith("go|"))
@@ -800,11 +709,11 @@ namespace HoboDeck
                 if (page >= 0) at = page + offset;
             }
             else at = at % count + (to == "prev" ? count - 1 : 1);
-            activeTab = at % count;
-            openSub = null;
+            view.Tab = at % count;
+            view.Sub = null;
         }
 
-        void RunTile(string id, char action)
+        void RunTile(DeckView view, string id, char action)
         {
             // Ids name the page and square, so a tap meant for a page that has just changed does nothing.
             Match m = Regex.Match(id, @"^(p(\d+)s(\d))(?:k(\d))?$");
@@ -821,8 +730,16 @@ namespace HoboDeck
                 if (Submenu.Closes(t.Arg)) menu = m.Groups[1].Value;
                 t = t.Sub[k];
             }
-            if (t.Kind == "page") { GoToPage(t.Arg); return; }
-            if (TileKinds.IsMenu(t.Kind)) { callPage = 0; openSub = openSub == id ? null : id; return; }
+            string tile = id;   // where a note is shown
+            bool held = action == 'h';
+            if (held)
+            {
+                if (t.Hold == null || !TileKinds.CanHold(t.Kind)) return;
+                t = t.Hold;
+                id += "h";
+            }
+            if (t.Kind == "page") { GoToPage(view, t.Arg); return; }
+            if (TileKinds.IsMenu(t.Kind)) { view.CallPage = 0; view.Sub = view.Sub == id ? null : id; return; }
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "gamevol") { games.Apply(action); return; }
             if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
@@ -830,17 +747,20 @@ namespace HoboDeck
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
+            bool service = Services.Has(t.Kind);
+            if (service && !Services.Tappable(t)) return;
             Log.Write("tile " + t.Kind);
-            if (menu != null && openSub == menu) openSub = null;
+            if (menu != null && view.Sub == menu) view.Sub = null;
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
+                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
+                if (note != null && held) note = note.Replace("Tap again", "Hold again");
                 lock (notes)
-                    if (note != null) notes[menu ?? id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
-                    else notes.Remove(id);   // such as "Tap again", now that it has been
+                    if (note != null) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
+                    else notes.Remove(tile);   // such as "Tap again", now that it has been
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
-                deck.Refresh();
+                decks.Refresh();
             });
         }
 
@@ -917,9 +837,10 @@ namespace HoboDeck
             return string.Join("\t", "K", slot, kind, TileKinds.DefaultLabel(new TileDef { Kind = kind }), "", detail, -1, TileKinds.DefaultColour(kind), lit ? 1 : 0);
         }
 
-        string TileLine(string id, int slot, TileDef t)
+        string TileLine(DeckView view, string id, int slot, TileDef t)
         {
-            string value = "", detail = "";
+            string value = "", detail = "", label = null;
+            IconData picture = null;
             int bar = -1;
             bool lit = false;
             bool ready = stats.Ready;
@@ -939,7 +860,7 @@ namespace HoboDeck
             if (t.Kind == "gamevol")
             {
                 GameState g = games.Current;
-                string label = g == null || !string.IsNullOrWhiteSpace(t.Label) ? TileKinds.Label(t) : g.Name;
+                label = g == null || !string.IsNullOrWhiteSpace(t.Label) ? TileKinds.Label(t) : g.Name;
                 if (g == null || g.Volume < 0)
                     return string.Join("\t", "K", slot, id, Text.Field(label, 30), "", g == null ? "No game" : "No sound yet", -1, t.Colour % 6, 0);
                 return VolumeLine(slot, id, label, new AppVolume { Volume = g.Volume, Muted = g.Muted }, t.Colour % 6);
@@ -976,7 +897,7 @@ namespace HoboDeck
                     break;
                 case "submenu":
                 case "callmenu":
-                    lit = openSub == id;
+                    lit = view.Sub == id;
                     if (t.Kind == "callmenu" && demo == null && discord.ChannelName == null) detail = "Not in a call";
                     else if (lit) detail = "Tap to close";
                     else if (t.Kind == "callmenu") detail = (demo ?? discord.People()).Count + " in call";
@@ -1008,9 +929,11 @@ namespace HoboDeck
                     lit = ms < 0 && why != null;   // stands out when the address stops answering
                     break;
             }
-            if (Extras.IsExtra(t.Kind))
+            if (Extras.IsExtra(t.Kind) || Services.Has(t.Kind))
             {
-                TileView v = extras.Describe(id, t);
+                TileView v = Extras.IsExtra(t.Kind) ? extras.Describe(id, t) : services.Describe(t);
+                label = v.Label;
+                if (t.Icon == "auto") picture = v.Icon;
                 value = v.Value;
                 detail = v.Detail;
                 bar = v.Bar;
@@ -1023,8 +946,9 @@ namespace HoboDeck
                     if (note.Value > DateTime.UtcNow) { detail = note.Key; lit = true; }
                     else notes.Remove(id);
                 }
-            return string.Join("\t", "K", slot, id, Text.Field(TileKinds.Label(t), 30), Text.Field(value, 14),
-                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0);
+            if (picture == null) picture = Icons.Get(Icons.Resolve(t));
+            return string.Join("\t", "K", slot, id, Text.Field(label ?? TileKinds.Label(t), 30), Text.Field(value, 14),
+                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, picture == null ? "" : picture.Key, t.Hold != null && TileKinds.CanHold(t.Kind) ? 1 : 0);
         }
 
         static string Gb(double gb) { return gb.ToString(gb < 10 ? "0.0" : "0", CultureInfo.InvariantCulture); }
@@ -1063,10 +987,10 @@ namespace HoboDeck
 
         FlashForm flash;
 
-        void ShowFlash(bool startNow)
+        void ShowFlash(bool startNow, string port)
         {
             if (flash != null) { flash.Activate(); return; }
-            flash = new FlashForm(deck, startNow);
+            flash = new FlashForm(decks, startNow, port);
             flash.FormClosed += delegate { flash = null; };
             flash.Show();
             flash.Activate();
@@ -1079,56 +1003,83 @@ namespace HoboDeck
                 try
                 {
                     List<AudioSession> sessions = Audio.Sessions();
-                    if (games.Poll(sessions) | apps.Poll(sessions)) deck.Refresh();
-                    FollowGame();
+                    if (games.Poll(sessions) | apps.Poll(sessions)) decks.Refresh();
                 }
                 catch (Exception e) { Log.Write("game: " + e.Message); }
                 Thread.Sleep(1500);
             }
         }
 
-        // Game profiles: shows a page while one of its games is played, then goes back to the page before.
-        string lastGame;
-        int tabBeforeGame = -1, gameTab = -1;
-
-        void FollowGame()
+        string CurrentGame()
         {
             GameState g = games.Current;
-            string exe = g == null || g.Path == null ? null : Path.GetFileName(g.Path);
-            if (string.Equals(exe, lastGame, StringComparison.OrdinalIgnoreCase)) return;
-            lastGame = exe;
-            List<TilePage> pages = config.PagesNow;
-            int page = exe == null ? -1 : pages.FindIndex(p => p.Plays(exe));
-            int offset = DiscordOn ? 1 : 0;
-            if (page >= 0)
+            return g == null || g.Path == null ? null : Path.GetFileName(g.Path);
+        }
+
+        // Pages for apps and games: shows a page while one of its programs is in front, or its game is
+        // being played, then goes back to the page before.
+        void PollApps()
+        {
+            string last = null;
+            while (true)
             {
-                if (gameTab < 0) tabBeforeGame = activeTab;
-                gameTab = activeTab = page + offset;
-                openSub = null;
-                Log.Write("game profile: page " + (page + 1));
-                deck.Refresh();
-            }
-            else if (gameTab >= 0)
-            {
-                // Back where it was, unless the page was changed by hand meanwhile.
-                if (activeTab == gameTab) activeTab = tabBeforeGame;
-                gameTab = tabBeforeGame = -1;
-                deck.Refresh();
+                Thread.Sleep(500);
+                try
+                {
+                    List<TilePage> pages = config.PagesNow;
+                    string front = null;
+                    if (pages.Exists(p => !string.IsNullOrWhiteSpace(p.Games)))
+                    {
+                        front = AppWindows.Front();
+                        // Setting HoboDeck up should not change the page being set up.
+                        if (front == null || string.Equals(front, AppWindows.Own, StringComparison.OrdinalIgnoreCase)) continue;
+                    }
+                    string game = CurrentGame();
+                    string exe = pages.Exists(p => p.Plays(front)) ? front : pages.Exists(p => p.Plays(game)) ? game : null;
+                    // Seen twice running, so that passing through the taskbar or Alt+Tab changes nothing.
+                    bool steady = string.Equals(exe, last, StringComparison.OrdinalIgnoreCase);
+                    last = exe;
+                    if (steady) foreach (Deck d in decks.Now) FollowApp(d, pages, config.ScreenOf(d.View.Id).FollowApps ? exe : null);
+                }
+                catch (Exception e) { Log.Write("apps: " + e.Message); }
             }
         }
 
-        void OnTouch(string id, char action)
+        void FollowApp(Deck deck, List<TilePage> pages, string exe)
         {
+            DeckView view = deck.View;
+            if (string.Equals(exe, view.App, StringComparison.OrdinalIgnoreCase)) return;
+            view.App = exe;
+            int page = exe == null ? -1 : pages.FindIndex(p => p.Plays(exe));
+            if (page >= 0)
+            {
+                if (view.AppTab < 0) view.TabBefore = view.Tab;
+                view.AppTab = view.Tab = page + (DiscordOn ? 1 : 0);
+                view.Sub = null;
+                Log.Write("app page " + (page + 1) + " on " + deck.Port);
+            }
+            else if (view.AppTab >= 0)
+            {
+                // Back where it was, unless the page was changed by hand meanwhile.
+                if (view.Tab == view.AppTab) { view.Tab = view.TabBefore; view.Sub = null; }
+                view.AppTab = view.TabBefore = -1;
+            }
+            deck.Refresh();
+        }
+
+        void OnTouch(Deck deck, string id, char action)
+        {
+            DeckView view = deck.View;
             Log.Write("touch " + id + " " + action);
             try
             {
                 if (id == "tab")
                 {
-                    GoToPage("");
+                    GoToPage(view, "");
                 }
-                else if (id.StartsWith("p") && id.Contains("s")) RunTile(id, action);
+                else if (id.StartsWith("p") && id.Contains("s")) RunTile(view, id, action);
                 else if (id == "app") apps.Apply("", action);
-                else if (id == "callmore") callPage++;
+                else if (id == "callmore") view.CallPage++;
                 else if (TileKinds.IsDiscord(id)) TapDiscord(id);
                 else if (id == "game") games.Apply(action);
                 else if (demo != null)
@@ -1141,32 +1092,34 @@ namespace HoboDeck
                 else discord.Apply(id, action);
             }
             catch (Exception e) { Log.Write("touch failed: " + e.Message); }
-            deck.Refresh();
+            decks.Refresh();
         }
 
-        List<string> Render()
+        List<string> Render(Deck deck)
         {
+            DeckView view = deck.View;
+            string screen = config.ScreenLine(view.Id);
             List<TilePage> pages = config.PagesNow;
             int count = pages.Count + (DiscordOn ? 1 : 0);
             if (count == 0)
-                return new List<string> { config.ScreenLine(), "BEGIN\tHoboDeck\tAdd tiles in the HoboDeck app\t0\t\tD", "END" };
+                return new List<string> { screen, "BEGIN\tHoboDeck\tAdd tiles in the HoboDeck app\t0\t\tD", "END" };
             int index;
-            TilePage page = ActivePage(out index);
+            TilePage page = ActivePage(view, out index);
             string tab = count < 2 ? "" : Text.Field(page == null ? "Discord" : page.Name, 22);
             if (page != null)
             {
-                var custom = new List<string> { config.ScreenLine(), "BEGIN\t\t\t0\t" + tab + "\tC" };
-                KeyValuePair<string, TileDef>[] shown = Squares(index, page);
+                var custom = new List<string> { screen, "BEGIN\t\t\t0\t" + tab + "\tC" };
+                KeyValuePair<string, TileDef>[] shown = Squares(view, index, page);
                 for (int s = 0; s < 6; s++)
-                    if (shown[s].Value.Kind != "") custom.Add(TileLine(shown[s].Key, s, shown[s].Value));
-                custom.AddRange(CallMenu(index, page));
+                    if (shown[s].Value.Kind != "") custom.Add(TileLine(view, shown[s].Key, s, shown[s].Value));
+                custom.AddRange(CallMenu(view, index, page));
                 custom.Add("END");
                 return custom;
             }
             string channel = demo != null ? "Demo channel" : discord.ChannelName;
             string message = channel != null ? "Nobody else is here yet" : discord.Status;
             bool whisper = demo != null ? demoWhisper : discord.Whispering;
-            var lines = new List<string> { config.ScreenLine(),
+            var lines = new List<string> { screen,
                 "BEGIN\t" + Text.Field(channel ?? "Discord", 46) + "\t" + Text.Field(message, 44) + "\t" + (whisper ? 1 : 0) + "\t" + tab + "\tD" };
             List<Participant> people = demo ?? discord.People();
             foreach (Participant p in people)
@@ -1281,10 +1234,10 @@ namespace HoboDeck
                 if (key == "" && config.SecretEnc == null) { note.Text = "The Client Secret is needed too."; return; }
                 config.SetApp(clientId, key);
                 setup.Close();
-                activeTab = 0;   // the Discord page, to see it connect
+                lock (views) foreach (DeckView v in views.Values) v.Tab = 0;   // the Discord page, to see it connect
                 StartDiscord();
                 if (tilesForm != null) tilesForm.ShowDiscord();
-                deck.Refresh();
+                decks.Refresh();
                 discord.Reauthorise();
             };
             setup.AcceptButton = ok;

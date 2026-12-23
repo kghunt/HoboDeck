@@ -15,7 +15,7 @@ namespace HoboDeck
 {
     static class Firmware
     {
-        public const int Version = 15;   // raise together with FIRMWARE_VERSION in the sketch
+        public const int Version = 16;   // raise together with FIRMWARE_VERSION in the sketch
 
         // The whole flash image from address 0.
         public static byte[] Image()
@@ -333,7 +333,7 @@ namespace HoboDeck
 
     class FlashForm : Form
     {
-        readonly Deck deck;
+        readonly Decks decks;
         readonly ComboBox ports = new ComboBox { Location = new Point(70, 15), Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
         readonly Label status = new Label { Location = new Point(16, 52), Size = new Size(390, 40) };
         readonly ProgressBar bar = new ProgressBar { Location = new Point(16, 98), Size = new Size(388, 20) };
@@ -341,7 +341,7 @@ namespace HoboDeck
         Flasher flasher;
         bool useButtons;   // an update over USB failed, so go through the bootloader next time
 
-        bool OverUsb(string port) { return !useButtons && deck.Port == port && deck.Version >= UsbUpdate.Since; }
+        bool OverUsb(string port) { Deck d = decks.On(port); return !useButtons && d != null && d.Version >= UsbUpdate.Since; }
 
         void Describe()
         {
@@ -350,17 +350,17 @@ namespace HoboDeck
                                                         : "This replaces everything on the board at the chosen port.";
         }
 
-        public FlashForm(Deck deck, bool startNow)
+        public FlashForm(Decks decks, bool startNow, string port)
         {
-            this.deck = deck;
+            this.decks = decks;
             Text = "HoboDeck - Install firmware";
             ClientSize = new Size(420, 176);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9f);
-            foreach (string p in Deck.Candidates()) ports.Items.Add(p);
-            if (deck.Port != null) ports.SelectedItem = deck.Port;
+            foreach (string p in Decks.Candidates()) ports.Items.Add(p);
+            if (port != null) ports.SelectedItem = port;
             else if (ports.Items.Count == 1) ports.SelectedIndex = 0;
             go.Enabled = ports.SelectedIndex >= 0;
             ports.SelectedIndexChanged += delegate { go.Enabled = true; Describe(); };
@@ -396,7 +396,7 @@ namespace HoboDeck
                 string result;
                 try
                 {
-                    deck.WithPort(() => flasher.Run(port, overUsb));
+                    decks.WithPort(port, () => flasher.Run(port, overUsb));
                     result = "Done. The deck is ready to use.";
                 }
                 catch (Exception e)

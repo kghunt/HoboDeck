@@ -19,6 +19,8 @@ namespace HoboDeck
         public string Value = "", Detail = "";
         public int Bar = -1;
         public bool Lit;
+        public string Label;      // instead of the tile's own, such as a song's name
+        public IconData Icon;     // instead of the usual one, such as album art
     }
 
     class Extras

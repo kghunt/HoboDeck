@@ -15,11 +15,15 @@ $image = New-Object byte[] $used
 # LibreHardwareMonitor and the DLLs it needs, packed inside the exe (see lib\THIRD-PARTY-NOTICES.txt).
 $libs = Get-ChildItem "$PSScriptRoot\lib" -Filter *.dll | ForEach-Object { "/resource:$($_.FullName),lib.$($_.Name)" }
 
+# Windows' own descriptions of its media controls, for the Now playing tile.
+$winrt = 'Media', 'Foundation', 'Storage' | ForEach-Object { "/r:$env:windir\System32\WinMetadata\Windows.$_.winmd" }
+$facade = Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL\System.Runtime\*\System.Runtime.dll" | Select-Object -First 1
+
 & 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /nologo /target:winexe /optimize+ /platform:x64 "/out:$OutDir\HoboDeck.exe" `
-    /r:System.Management.dll /r:System.Security.dll /r:System.Web.Extensions.dll `
+    $winrt "/r:$($facade.FullName)" /r:System.Management.dll /r:System.Security.dll /r:System.Web.Extensions.dll `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/r:$PSScriptRoot\lib\LibreHardwareMonitorLib.dll" $libs `
     "/resource:$build\firmware.bin,firmware.bin" "/resource:$PSScriptRoot\HoboDeck.ico,HoboDeck.ico" "/win32icon:$PSScriptRoot\HoboDeck.ico" `
-    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Theme.cs" "$PSScriptRoot\Sounds.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Obs.cs" "$PSScriptRoot\Mixer.cs" "$PSScriptRoot\CallPage.cs"
+    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Theme.cs" "$PSScriptRoot\Sounds.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Obs.cs" "$PSScriptRoot\Mixer.cs" "$PSScriptRoot\CallPage.cs" "$PSScriptRoot\Decks.cs" "$PSScriptRoot\Icons.cs" "$PSScriptRoot\Services.cs" "$PSScriptRoot\Calendar.cs" "$PSScriptRoot\Pages.cs" "$PSScriptRoot\Connections.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 "Built $OutDir\HoboDeck.exe"
 

@@ -8,12 +8,15 @@
 //                A tenth field makes it a volume tile set to <bar %>, which sends +, - and m. It adds up:
 //                1 always, 2 muted, 4 goes up to 200%, 8 speaking (SPK then works on it by id).
 //                On the Discord page K puts a tile in a square with nobody in it.
+//                An eleventh field is an icon's key, and a twelfth is 1 if holding the button does something else.
+//                ICON <key> <M = 16 strengths of white, P = palette, 0 is see-through> <16 colours, RGB565 hex>
+//                I <key> <offset> <base64>   (its pixels, two to a byte, left one high, in order; see handleLine)
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
 //                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page)
-//                T <id> p (a custom tile was tapped)
+//                T <id> p (a custom tile was tapped) | T <id> h (one was held) | ICON <key> (send this one)
 //
 // Needs TFT_eSPI configured for the CYD (User_Setup.h: pins 12-15, DC 2, BL 21, USE_HSPI_PORT).
 
@@ -23,9 +26,10 @@
 #include <Update.h>
 #include <XPT2046_Touchscreen.h>
 #include <esp_rom_crc.h>
+#include <mbedtls/base64.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 15;
+static const int FIRMWARE_VERSION = 16;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -56,6 +60,8 @@ struct Tile {
   int bar;          // percent, -1 = no bar
   uint8_t colour;   // index into PALETTE
   bool lit;         // an action that is on, such as a muted mic
+  char icon[9];     // key of its icon, empty for none
+  bool hold;        // holding it does something else
 };
 
 // Landscape is 3 columns of 2 tiles, portrait 2 columns of 3; applyScreen() sets these.
@@ -88,6 +94,42 @@ size_t lineLen = 0;
 bool pressed = false, holdFired = false;
 int pressSlot = -1, pressX = 0, pressY = 0;
 uint32_t pressAt = 0, lastTouch = 0;
+
+// Icons come from the PC, which draws them. The last few are kept, so going back to a page is instant.
+static const int ICON = 40, ICON_BYTES = ICON * ICON / 2, MAX_ICONS = 18;
+struct Icon {
+  char key[9];
+  bool mask;            // 16 strengths of white, rather than colours
+  uint16_t palette[16];
+  uint8_t pixels[ICON_BYTES];
+  int got;              // bytes so far
+  uint32_t used;
+};
+Icon icons[MAX_ICONS];
+char iconAsked[9] = "";
+uint32_t iconAskedAt = 0;
+
+Icon *findIcon(const char *key) {
+  if (!key[0]) return nullptr;
+  for (Icon &i : icons) if (!strcmp(i.key, key)) return &i;
+  return nullptr;
+}
+
+// The place for a new icon: a free one, or the one not shown for longest.
+Icon *newIcon(const char *key) {
+  Icon *best = findIcon(key);
+  if (!best) {
+    best = &icons[0];
+    for (Icon &i : icons) {
+      if (!i.key[0]) { best = &i; break; }
+      if ((int32_t)(i.used - best->used) < 0) best = &i;
+    }
+  }
+  strlcpy(best->key, key, sizeof best->key);
+  best->got = 0;
+  best->used = millis();
+  return best;
+}
 
 int pageCount() { return userCount == 0 ? 1 : (userCount + USERS_PER_PAGE - 1) / USERS_PER_PAGE; }
 
@@ -221,6 +263,20 @@ void outline(int width, uint16_t colour) {
   for (int i = 0; i < width; i++) spr.drawRoundRect(i, i, tileW - 2 * i, tileH - 2 * i, 8 - i, colour);
 }
 
+// Draws an icon on the sprite, blending its edges into the tile.
+bool drawIcon(Tile *t, int x, int y, uint16_t bg) {
+  Icon *icon = findIcon(t->icon);
+  if (!icon || icon->got < ICON_BYTES) return false;
+  icon->used = millis();
+  uint16_t shades[16];
+  for (int i = 0; i < 16; i++) shades[i] = icon->mask ? spr.alphaBlend(i * 17, TFT_WHITE, bg) : icon->palette[i];
+  for (int i = 0; i < ICON * ICON; i++) {
+    uint8_t v = i & 1 ? icon->pixels[i / 2] & 15 : icon->pixels[i / 2] >> 4;
+    if (v) spr.drawPixel(x + i % ICON, y + i / ICON, shades[v]);
+  }
+  return true;
+}
+
 void drawCustom(int slot, Tile *t) {
   bool down = pressed && pressSlot == slot;
   uint16_t accent = PALETTE[t->colour % 6];
@@ -229,13 +285,18 @@ void drawCustom(int slot, Tile *t) {
   spr.fillSprite(C_BG);
   spr.fillRoundRect(0, 0, tileW, tileH, 8, bg);
   outline(2, down && t->lit ? TFT_WHITE : accent);
+  if (t->hold) spr.fillTriangle(tileW - 14, 5, tileW - 6, 5, tileW - 6, 13, t->lit ? TFT_WHITE : accent);  // a corner: hold for more
   spr.setTextDatum(MC_DATUM);
   if (t->value[0] || t->bar >= 0) {
     // A reading: label, big figure, detail, bar.
     spr.setTextColor(TFT_WHITE, bg);
     spr.drawString(fit(spr, t->name, tileW - 12, 2), cx, tileH * 17 / 106, 2);
     spr.setTextColor(TFT_WHITE, bg);
-    spr.drawString(fit(spr, t->value, tileW - 8, 4), cx, tileH * 46 / 106, 4);
+    // With an icon the figure moves over to make room.
+    bool pictured = drawIcon(t, 6, tileH * 46 / 106 - ICON / 2, bg);
+    int room = pictured ? tileW - ICON - 14 : tileW - 8, valueX = pictured ? ICON + 8 + room / 2 : cx;
+    int font = pictured && spr.textWidth(t->value, 4) > room ? 2 : 4;
+    spr.drawString(fit(spr, t->value, room, font), valueX, tileH * 46 / 106, font);
     if (t->detail[0]) {
       spr.setTextColor(t->lit ? TFT_WHITE : C_SOFT, bg);
       spr.drawString(fit(spr, t->detail, tileW - 12, 2), cx, tileH * 70 / 106, 2);
@@ -248,6 +309,16 @@ void drawCustom(int slot, Tile *t) {
   } else {
     // A button: its label as large as fits, and an optional detail line.
     spr.setTextColor(TFT_WHITE, bg);
+    if (drawIcon(t, cx - ICON / 2, tileH * (t->detail[0] ? 9 : 16) / 106, bg)) {
+      spr.setTextColor(TFT_WHITE, bg);
+      spr.drawString(fit(spr, t->name, tileW - 12, 2), cx, tileH * (t->detail[0] ? 64 : 76) / 106, 2);
+      if (t->detail[0]) {
+        spr.setTextColor(t->lit ? TFT_WHITE : C_SOFT, bg);
+        spr.drawString(fit(spr, t->detail, tileW - 12, 2), cx, tileH * 84 / 106, 2);
+      }
+      spr.pushSprite(tileX(slot), tileY(slot));
+      return;
+    }
     int labelY = t->detail[0] ? tileH * 42 / 106 : tileH / 2;
     if (spr.textWidth(t->name, 4) <= tileW - 12) spr.drawString(t->name, cx, labelY, 4);
     else spr.drawString(fit(spr, t->name, tileW - 12, 2), cx, labelY, 2);
@@ -545,10 +616,26 @@ void receiveUpdate(uint32_t size, const char *md5) {
   drawAll();
 }
 
+// Asks for the first icon on show that is not here, one at a time.
+void askIcon() {
+  if (!linked) return;
+  for (int s = 0; s < 6; s++) {
+    Tile *t = tileAt(s);
+    if (!t || !isButton(t) || !t->icon[0]) continue;
+    Icon *icon = findIcon(t->icon);
+    if (icon && icon->got == ICON_BYTES) continue;
+    if (!strcmp(iconAsked, t->icon) && millis() - iconAskedAt < 1500) return;
+    strcpy(iconAsked, t->icon);
+    iconAskedAt = millis();
+    Serial.printf("ICON\t%s\n", t->icon);
+    return;
+  }
+}
+
 void handleLine(char *s) {
-  char *f[10] = {};
+  char *f[12] = {};
   int n = 0;
-  for (char *p = s; p && n < 10;) f[n++] = strsep(&p, "\t");
+  for (char *p = s; p && n < 12;) f[n++] = strsep(&p, "\t");
   const char *cmd = f[0];
   lastRx = millis();
 
@@ -592,6 +679,29 @@ void handleLine(char *s) {
     t.muted = volume & 2;
     t.loud = volume & 4;
     t.speaking = volume & 8;
+    copyText(t.icon, sizeof t.icon, n >= 11 ? f[10] : "");
+    t.hold = n >= 12 && f[11][0] == '1';
+  } else if (!strcmp(cmd, "ICON") && n >= 3) {
+    Icon *icon = newIcon(f[1]);
+    icon->mask = f[2][0] == 'M';
+    for (int i = 0; i < 16; i++) {
+      char hex[5] = "";
+      if (n >= 4 && strlen(f[3]) == 64) strlcpy(hex, f[3] + i * 4, sizeof hex);
+      icon->palette[i] = strtoul(hex, nullptr, 16);
+    }
+  } else if (!strcmp(cmd, "I") && n >= 4) {
+    Icon *icon = findIcon(f[1]);
+    size_t len = 0;
+    if (!icon || atoi(f[2]) != icon->got) return;  // a piece is missing: it is asked for again
+    if (mbedtls_base64_decode(icon->pixels + icon->got, ICON_BYTES - icon->got, &len, (const uint8_t *)f[3], strlen(f[3]))) return;
+    icon->got += len;
+    if (icon->got < ICON_BYTES) return;
+    iconAsked[0] = 0;
+    for (int s = 0; s < 6; s++) {
+      Tile *t = tileAt(s);
+      if (linked && t && isButton(t) && !strcmp(t->icon, icon->key)) drawTile(s);
+    }
+    askIcon();
   } else if (!strcmp(cmd, "END")) {
     // A custom page that only changed its readings redraws just the tiles that changed.
     bool sameView = linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab);
@@ -612,10 +722,12 @@ void handleLine(char *s) {
     strcpy(message, incomingMessage);
     whisper = incomingWhisper;
     page = min(page, pageCount() - 1);
-    if (sameView) return;
-    linked = true;
-    if (!awake) setAwake(true);
-    drawAll();
+    if (!sameView) {
+      linked = true;
+      if (!awake) setAwake(true);
+      drawAll();
+    }
+    askIcon();
   } else if (!strcmp(cmd, "SPK") && n >= 3) {
     for (int i = 0; i < userCount; i++) {
       if (strcmp(users[i].id, f[1])) continue;
@@ -705,6 +817,14 @@ void readTouch() {
     } else if (linked && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
+    } else if (linked && !holdFired && pressSlot >= 0 && isButton(tileAt(pressSlot)) && tileAt(pressSlot)->hold && now - pressAt > HOLD_MS) {
+      holdFired = true;
+      Serial.printf("T\t%s\th\n", tileAt(pressSlot)->id);
+      // Let go of it on screen, to show that the hold has been felt.
+      int slot = pressSlot;
+      pressSlot = -4;
+      drawTile(slot);
+      pressSlot = slot;
     }
     return;
   }
@@ -774,6 +894,7 @@ void loop() {
   readSerial();
   readTouch();
   now = millis();
+  if (iconAsked[0] && now - iconAskedAt > 1500) askIcon();
   // Save once the slider stops, to spare the flash memory.
   if (brightnessChanged && now - brightnessChanged > 2000) {
     brightnessChanged = 0;

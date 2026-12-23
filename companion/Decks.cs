@@ -1,0 +1,227 @@
+// Finds HoboDecks on the USB ports and keeps each one linked, showing its own page.
+using System;
+using System.Collections.Generic;
+using System.IO.Ports;
+using System.Management;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace HoboDeck
+{
+    // What one deck is showing. Kept while it is unplugged.
+    class DeckView
+    {
+        public string Id;                 // the deck's own id, or null if its firmware is too old to say
+        public volatile int Tab;          // 0 is the Discord page when that is shown
+        public volatile string Sub;       // the id of the tile whose submenu is open, or null
+        public volatile int CallPage;     // which people an open call menu shows, when they do not all fit
+        public string App;                // the program whose page is on show, and the pages to go back to
+        public volatile int TabBefore = -1, AppTab = -1;
+    }
+
+    // The link to one deck, from its first hello until it is unplugged.
+    class Deck
+    {
+        readonly Decks owner;
+        public readonly string Name;      // the port, such as COM5
+        public volatile string Port;      // the same, once a deck has answered on it
+        public volatile int Version;      // the deck's firmware
+        public volatile DeckView View;
+        public volatile bool Stop;
+        public Thread Thread;
+
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        readonly Queue<string> outbox = new Queue<string>();
+        volatile bool dirty = true;
+
+        public Deck(Decks owner, string name) { this.owner = owner; Name = name; }
+
+        public void Refresh() { dirty = true; wake.Set(); }
+
+        // For changes too small to need a full redraw.
+        public void Send(string line)
+        {
+            lock (outbox) outbox.Enqueue(line);
+            wake.Set();
+        }
+
+        public void Close() { Stop = true; wake.Set(); }
+
+        public void Link()
+        {
+            using (var port = new SerialPort(Name, 115200))
+            {
+                // Both lines low keeps the ESP32 out of reset and bootloader mode.
+                port.DtrEnable = port.RtsEnable = false;
+                port.WriteTimeout = 2000;
+                port.Encoding = Encoding.ASCII;
+                port.Open();
+
+                // Only listen until it introduces itself, so other serial boards are never written to.
+                var pending = new StringBuilder();
+                DateTime lastSeen = DateTime.UtcNow, lastPing = DateTime.MinValue;
+                while (!Stop)
+                {
+                    pending.Append(port.ReadExisting());
+                    int end;
+                    while ((end = pending.ToString().IndexOf('\n')) >= 0)
+                    {
+                        string line = pending.ToString(0, end).Trim();
+                        pending.Remove(0, end + 1);
+                        string[] f = line.Split('\t');
+                        if (line.StartsWith("CYDDECK"))
+                        {
+                            int version;
+                            if (f.Length < 2 || !int.TryParse(f[1], out version)) version = 0;
+                            Version = version;
+                            if (Port == null)
+                            {
+                                Log.Write("deck found on " + Name + ", firmware " + version);
+                                View = owner.Hello(f);
+                                Port = Name;
+                                owner.Linked(this);
+                            }
+                            dirty = true;
+                        }
+                        if (Port == null) continue;
+                        lastSeen = DateTime.UtcNow;
+                        if (f[0] == "T" && f.Length == 3 && f[2].Length == 1) owner.Touched(this, f[1], f[2][0]);
+                        else if (f[0] == "W") owner.Touched(this, "whisper", 'w');
+                        else if (f[0] == "TAB") owner.Touched(this, "tab", 'n');
+                        else if (f[0] == "ICON" && f.Length == 2)
+                        {
+                            IconData icon = Icons.ByKey(f[1]);
+                            if (icon != null) port.Write(string.Join("\n", icon.Lines()) + "\n");
+                        }
+                    }
+                    if (pending.Length > 4096) pending.Clear();
+                    if ((DateTime.UtcNow - lastSeen).TotalSeconds > 5)
+                    {
+                        if (Port != null) Log.Write("deck on " + Name + " stopped answering");
+                        return;
+                    }
+
+                    if (Port != null)
+                    {
+                        if (dirty)
+                        {
+                            dirty = false;
+                            lock (outbox) outbox.Clear();    // the full redraw includes who is speaking
+                            port.Write(string.Join("\n", owner.Render(this)) + "\n");
+                        }
+                        string[] lines;
+                        lock (outbox) { lines = outbox.ToArray(); outbox.Clear(); }
+                        foreach (string l in lines) port.Write(l + "\n");
+                        if ((DateTime.UtcNow - lastPing).TotalSeconds > 1)
+                        {
+                            lastPing = DateTime.UtcNow;
+                            port.Write("PING\n");
+                        }
+                    }
+                    wake.WaitOne(15);
+                }
+            }
+        }
+    }
+
+    class Decks
+    {
+        public Func<Deck, List<string>> Render;
+        public Func<string[], DeckView> Hello;                       // a deck's introduction, before anything is sent to it
+        public Action<Deck, string, char> Touched = delegate { };
+        public Action<Deck> Linked = delegate { };
+
+        readonly object gate = new object();
+        readonly Dictionary<string, Deck> links = new Dictionary<string, Deck>();   // by port, deck or not
+        readonly HashSet<string> paused = new HashSet<string>();
+
+        public void Start() { new Thread(Run) { IsBackground = true, Name = "decks" }.Start(); }
+
+        // The decks connected now, in the order of their ports.
+        public List<Deck> Now
+        {
+            get
+            {
+                var now = new List<Deck>();
+                lock (gate) foreach (Deck d in links.Values) if (d.Port != null) now.Add(d);
+                now.Sort((a, b) => a.Name.Length != b.Name.Length ? a.Name.Length - b.Name.Length : string.CompareOrdinal(a.Name, b.Name));
+                return now;
+            }
+        }
+
+        public Deck On(string port) { return port == null ? null : Now.Find(d => d.Port == port); }
+        public Deck ById(string id) { return Now.Find(d => d.View.Id == id); }
+        public void Refresh() { foreach (Deck d in Now) d.Refresh(); }
+        public void Speaking(string id, bool on) { foreach (Deck d in Now) d.Send("SPK\t" + id + "\t" + (on ? "1" : "0")); }
+
+        // Runs something that needs a serial port to itself, such as installing firmware. Other decks carry on.
+        public void WithPort(string port, Action action)
+        {
+            Deck d;
+            lock (gate) { paused.Add(port); links.TryGetValue(port, out d); }
+            try
+            {
+                if (d != null) { d.Close(); d.Thread.Join(10000); }
+                action();
+            }
+            finally { lock (gate) paused.Remove(port); }
+        }
+
+        void Run()
+        {
+            string before = null;
+            var found = new List<string>();
+            DateTime changed = DateTime.MinValue;
+            while (true)
+            {
+                try
+                {
+                    // Asking Windows what each port is takes a moment, so only do it when there may be something new.
+                    string[] names = SerialPort.GetPortNames();
+                    Array.Sort(names);
+                    string all = string.Join(" ", names);
+                    if (all != before) { before = all; changed = DateTime.UtcNow; }
+                    if ((DateTime.UtcNow - changed).TotalSeconds < 15 || Now.Count == 0) found = Candidates();
+                    foreach (string name in found) Begin(name);
+                }
+                catch (Exception e) { Log.Write("decks: " + e.Message); }
+                Thread.Sleep(2000);
+            }
+        }
+
+        void Begin(string name)
+        {
+            Deck d;
+            lock (gate)
+            {
+                if (links.ContainsKey(name) || paused.Contains(name)) return;
+                links[name] = d = new Deck(this, name);
+                d.Thread = new Thread(() => {
+                    try { d.Link(); }
+                    catch (Exception e) { if (d.Port != null) Log.Write("deck " + name + ": " + e.Message); }
+                    finally { lock (gate) links.Remove(name); }
+                }) { IsBackground = true, Name = "deck " + name };
+            }
+            d.Thread.Start();
+        }
+
+        // USB serial chips used on CYD boards: CH340 and CP210x.
+        public static List<string> Candidates()
+        {
+            var ports = new List<string>();
+            try
+            {
+                using (var search = new ManagementObjectSearcher("SELECT Name, DeviceID FROM Win32_PnPEntity WHERE Name LIKE '%(COM%'"))
+                    foreach (ManagementBaseObject d in search.Get())
+                    {
+                        string id = Convert.ToString(d["DeviceID"]);
+                        Match m = Regex.Match(Convert.ToString(d["Name"]), @"\((COM\d+)\)");
+                        if (m.Success && (id.Contains("VID_1A86") || id.Contains("VID_10C4"))) ports.Add(m.Groups[1].Value);
+                    }
+            }
+            catch (ManagementException e) { Log.Write("port scan: " + e.Message); }
+            return ports;
+        }
+    }
+}

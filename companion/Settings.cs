@@ -1,4 +1,4 @@
-// The Settings tab: the deck's screen, sounds, firmware, Discord, starting up and updates.
+// The Settings tab: each deck and its screen, sounds, firmware, starting up and updates.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -6,10 +6,16 @@ using System.Windows.Forms;
 
 namespace HoboDeck
 {
+    class DeckInfo { public string Id, Name; }
+
     // What the app window needs from the tray, which owns the deck and Discord.
     class AppActions
     {
-        public Func<string> DeckStatus = () => "", DiscordStatus = () => "", ObsStatus = () => "", GameStatus = () => "";
+        public Func<List<DeckInfo>> Decks = () => new List<DeckInfo>();   // the ones connected
+        public Func<string> ChosenDeck = () => null;                      // the id of the one being set up
+        public Action<string> ChooseDeck = delegate { };
+        public Services Services;
+        public Func<string> DiscordStatus = () => "", ObsStatus = () => "", GameStatus = () => "";
         public Func<bool> StartsWithWindows = () => false, StartsAsAdmin = () => false;
         public Action ToggleStartup = delegate { }, ToggleAdmin = delegate { };
         public Action DiscordSetup = delegate { }, InstallFirmware = delegate { }, CheckForUpdate = delegate { };
@@ -31,11 +37,15 @@ namespace HoboDeck
         readonly AppActions app;
         bool loading;
 
-        readonly ComboBox rotation = List(), gamma = List(), main = List(), also = List();
+        readonly ComboBox rotation = List(), gamma = List(), main = List(), also = List(), deck = List(), start = List();
         readonly CheckBox invert = new CheckBox { Text = "Invert colours (if black shows as white)", AutoSize = true };
         readonly TrackBar brightness = new TrackBar { Minimum = 1, Maximum = 20, TickFrequency = 5, AutoSize = false, AccessibleName = "Brightness" };
         readonly Label level = new Label { AutoSize = true };
-        readonly Label deckLine = new Label { AutoEllipsis = true }, discordLine = new Label { AutoEllipsis = true }, obsLine = new Label { AutoEllipsis = true }, gameLine = new Label { AutoEllipsis = true };
+        readonly Button rename = new Button { Text = "Rename..." };
+        readonly CheckBox follow = new CheckBox { Text = "Change page to suit the app or game in use", AutoSize = true };
+        readonly List<string> startArgs = new List<string>();
+        string id;   // the deck on show
+        readonly Label gameLine = new Label { AutoEllipsis = true };
         // Clicks go to the tray, which may ask or refuse, so the ticks follow what really happened.
         readonly CheckBox startup = new CheckBox { Text = "Start with Windows", AutoSize = true, AutoCheck = false };
         readonly CheckBox admin = new CheckBox { Text = "Start as administrator (for CPU temp and fans)", AutoSize = true, AutoCheck = false };
@@ -79,28 +89,37 @@ namespace HoboDeck
                  left + 110, 336, 270, 100);
 
             Heading("Deck", right, 12);
-            Place(deckLine, right, 44, wide, 20);
-            Place(gameLine, right, 66, wide, 20);
-            Link("Install firmware on deck...", right, 92, 190, app.InstallFirmware);
+            Caption("Setting up", right, 44);
+            Place(deck, right + 90, 40, 190, 24);
+            deck.SelectedIndexChanged += delegate { if (!loading && deck.SelectedIndex >= 0 && deck.SelectedIndex < decks.Count) { app.ChooseDeck(decks[deck.SelectedIndex].Id); Reload(); } };
+            Place(rename, right + 288, 39, 88, 26);
+            rename.Click += delegate {
+                string name = TilesForm.Ask(FindForm(), "Name for this deck:", config.ScreenOf(id).Name);
+                if (name == null) return;
+                config.ChangeDeck(id, s => s.Name = name);
+                Reload();
+            };
+            Caption("Starts on", right, 76);
+            Place(start, right + 90, 72, 190, 24);
+            start.SelectedIndexChanged += delegate { if (!loading && start.SelectedIndex >= 0) config.ChangeDeck(id, s => s.Start = startArgs[start.SelectedIndex]); };
+            follow.Location = new Point(right, 106);
+            follow.CheckedChanged += delegate { if (!loading) config.ChangeDeck(id, s => s.FollowApps = follow.Checked); };
+            Controls.Add(follow);
+            Note("With several decks, each has its own page, screen settings and name. The Tiles tab shows its pages on the one chosen here.", right, 132, wide, 36);
+            Place(gameLine, right + 200, 180, 176, 20);
+            Link("Install firmware on deck...", right, 174, 190, app.InstallFirmware);
 
-            Heading("Discord", right, 140);
-            Place(discordLine, right, 172, 184, 20);
-            Link("Discord setup...", right, 198, 178, app.DiscordSetup);
-            Heading("OBS", right + 192, 140);
-            Place(obsLine, right + 192, 172, 184, 20);
-            Link("OBS setup...", right + 192, 198, 178, app.ObsSetup);
-
-            Heading("Starting up", right, 246);
-            startup.Location = new Point(right, 276);
+            Heading("Starting up", right, 230);
+            startup.Location = new Point(right, 260);
             startup.Click += delegate { app.ToggleStartup(); ShowState(); };
             Controls.Add(startup);
-            admin.Location = new Point(right, 302);
+            admin.Location = new Point(right, 286);
             admin.Click += delegate { app.ToggleAdmin(); ShowState(); };
             Controls.Add(admin);
 
-            Heading("Updates", right, 340);
-            Place(new Label { Text = "HoboDeck v" + Updater.Version + ", firmware " + Firmware.Version + ". Checked once a day." }, right, 372, wide, 20);
-            Link("Check for updates...", right, 398, 190, app.CheckForUpdate);
+            Heading("Updates", right, 332);
+            Place(new Label { Text = "HoboDeck v" + Updater.Version + ", firmware " + Firmware.Version + ". Checked once a day." }, right, 364, wide, 20);
+            Link("Check for updates...", right, 390, 190, app.CheckForUpdate);
 
             Reload();
             var timer = new Timer { Interval = 1000, Enabled = true };
@@ -124,16 +143,36 @@ namespace HoboDeck
 
         void ShowLevel() { level.Text = "Brightness " + brightness.Value * 5 + "%"; }
 
-        string shown;   // the screen settings on show, to notice when another deck brings its own
+        List<DeckInfo> decks = new List<DeckInfo>();
+        string shown;   // the decks and screen settings on show, to notice when that changes
+
+        string Now() { return string.Join("\n", app.Decks().ConvertAll(d => d.Id + d.Name)) + "\n" + app.ChosenDeck() + "\n" + config.ScreenLine(app.ChosenDeck()); }
 
         void Reload()
         {
             loading = true;
-            shown = config.ScreenLine();
-            rotation.SelectedIndex = Math.Max(0, Array.IndexOf(Rotations, config.Rotation));
-            brightness.Value = Math.Max(1, Math.Min(20, config.Brightness / 5));
-            invert.Checked = config.Invert;
-            gamma.SelectedIndex = Math.Max(0, Math.Min(GammaNames.Length - 1, config.Gamma));
+            shown = Now();
+            id = app.ChosenDeck();
+            decks = app.Decks();
+            deck.Items.Clear();
+            foreach (DeckInfo d in decks) deck.Items.Add(d.Name);
+            if (decks.Count == 0) deck.Items.Add("No deck found");
+            deck.SelectedIndex = Math.Max(0, decks.FindIndex(d => d.Id == id));
+            ScreenSettings s = config.ScreenOf(id);
+            // A deck with firmware too old to say which one it is cannot have settings of its own.
+            rename.Enabled = start.Enabled = follow.Enabled = id != null;
+            start.Items.Clear();
+            startArgs.Clear();
+            start.Items.Add("The usual page");
+            startArgs.Add("");
+            if (config.DiscordShown) { start.Items.Add("Discord"); startArgs.Add("discord"); }
+            foreach (TilePage p in config.PagesNow) if (!startArgs.Contains("go|" + p.Name)) { start.Items.Add(p.Name); startArgs.Add("go|" + p.Name); }
+            start.SelectedIndex = Math.Max(0, startArgs.IndexOf(s.Start ?? ""));
+            follow.Checked = s.FollowApps;
+            rotation.SelectedIndex = Math.Max(0, Array.IndexOf(Rotations, s.Rotation));
+            brightness.Value = Math.Max(1, Math.Min(20, s.Brightness / 5));
+            invert.Checked = s.Invert;
+            gamma.SelectedIndex = Math.Max(0, Math.Min(GammaNames.Length - 1, s.Gamma));
             ShowLevel();
             ListOutputs(main, mainIds, "Windows' default output", config.SoundOutput);
             ListOutputs(also, alsoIds, "Nothing else", config.SoundAlso);
@@ -143,11 +182,8 @@ namespace HoboDeck
 
         void ShowState()
         {
-            if (shown != config.ScreenLine()) { Reload(); return; }
-            Set(deckLine, "Deck: " + app.DeckStatus());
+            if (shown != Now()) { Reload(); return; }
             Set(gameLine, "Game: " + app.GameStatus());
-            Set(discordLine, "Status: " + app.DiscordStatus());
-            Set(obsLine, "Status: " + app.ObsStatus());
             startup.Checked = app.StartsWithWindows();
             admin.Checked = app.StartsAsAdmin();
         }
@@ -157,8 +193,8 @@ namespace HoboDeck
         void SaveScreen()
         {
             if (loading) return;
-            config.SetScreen(Rotations[rotation.SelectedIndex], invert.Checked, brightness.Value * 5, gamma.SelectedIndex);
-            shown = config.ScreenLine();
+            config.ChangeDeck(id, s => { s.Rotation = Rotations[rotation.SelectedIndex]; s.Invert = invert.Checked; s.Brightness = brightness.Value * 5; s.Gamma = gamma.SelectedIndex; });
+            shown = Now();
             app.ScreenChanged();
         }
 

@@ -3,8 +3,8 @@
 **A programmable touchscreen control panel for your PC, built on a cheap ESP32 display.**
 
 Set up pages of tiles that show live readings from your PC and run anything at a tap: shortcuts, media keys,
-mute, screenshots, apps, timers, macros, toggles and webhooks, or values from the web and your own files. Pages
-can switch by themselves when a game starts, and a Discord page sets the volume of everyone in your call and of
+mute, screenshots, apps, timers, macros, toggles and webhooks, the song playing, the weather, your next event and
+your smart lights. Pages can switch by themselves to suit the app or game in use, and a Discord page sets the volume of everyone in your call and of
 the game you are playing. It runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows
 tray app, and needs no account or subscription.
 
@@ -23,8 +23,14 @@ tray app, and needs no account or subscription.
 - **Buttons:** keyboard shortcuts (including Game Bar and AMD clip saving), media keys, PC and microphone mute,
   screenshots, opening apps and links, stopwatch and countdown, and switching audio output.
 - **Soundboard:** your own sound files, on any output, with a volume for each, and into your calls.
-- **Automation:** multi-step macros, on/off toggles and webhooks for Home Assistant, IFTTT, Discord and more.
-- **Game profiles** that jump to a page when a game starts.
+- **Icons:** 80 built in, or your own pictures. **Hold** a tile for a second action.
+- **Now playing** with album art, **weather**, and your **next calendar event**.
+- **Home Assistant:** lights, switches, scenes and sensors, picked from a list.
+- **Twitch:** viewers, followers, clips, stream markers and chat messages.
+- **Automation:** multi-step macros, on/off toggles and webhooks for IFTTT, Discord and more.
+- **Pages for apps and games** that show themselves when one is in use.
+- **Page files** to back up your pages, move to another PC or share one with a friend.
+- **Several decks** at once, each on its own page.
 - **OBS:** stream, record, save replays, switch scenes and mute sources, with live status.
 - **Discord:** call volumes, mute and a one-tap **Whisper**, plus the current game's volume, with your volumes
   remembered per person.
@@ -47,7 +53,7 @@ tray app, and needs no account or subscription.
 2. **Install the firmware.** Plug in the deck, open **Settings** and choose **Install firmware on deck...**, then click
    **Install**. If it asks, hold BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on
    the board. Only the first install needs the buttons: from firmware 13, the deck updates itself over USB.
-3. **Connect Discord** (optional). Open **Settings > Discord setup...**, or tick **Show the Discord page**. Register a free app in the Discord
+3. **Connect Discord** (optional). Open **Connections > Discord setup...**, or tick **Show the Discord page**. Register a free app in the Discord
    Developer Portal, add the redirect `http://localhost` on its OAuth2 page, then paste in its Client ID and
    Client Secret and click **Connect**. Discord only allows this for an app of your own, so each person does it
    once. Until then the deck simply has no Discord page.
@@ -60,14 +66,15 @@ right-click menu also shows the deck's port, Discord's state and the current gam
 release is out, and **Exit** (Discord puts its own volumes back while HoboDeck is not running).
 
 The **Tiles** tab sets up [your tiles](#your-own-tiles). The **Call audio** tab [sends
-sound tiles into calls](#call-audio). The **Settings** tab has:
+sound tiles into calls](#call-audio). The **Connections** tab sets up Discord, [OBS](#obs), [Home
+Assistant](#home-assistant), [Twitch](#twitch) and your [calendar](#calendar), and shows how each is doing. The
+**Settings** tab has:
 
 | Section | What it does |
 | --- | --- |
 | **Screen** | Landscape or portrait, either way up, brightness, **Invert colours** and a fix for pale colours (see [Screen](#screen)). |
 | **Sounds** | Which output [sound tiles](#sounds) play through, and a second one if you want it. |
-| **Deck** | **Install firmware on deck...** puts the firmware that came with this version on the deck. |
-| **Discord** | **Discord setup...** holds your Discord app's Client ID and Secret. |
+| **Deck** | Which deck you are setting up, its name, the page it starts on and whether it follows your apps (see [Several decks](#several-decks)). **Install firmware on deck...** puts the firmware that came with this version on it. |
 | **Starting up** | **Start with Windows**, and **Start as administrator**, needed for CPU temperature and fan tiles (see [below](#cpu-temperature-and-fans)). |
 | **Updates** | The version you have, and **Check for updates...** to ask GitHub straight away. |
 
@@ -106,9 +113,15 @@ Open the **Tiles** tab. Changes go to the deck straight away.
 - **Discord in a submenu:** **Submenu: Discord call volumes** opens everyone in your call the same way, with **Mic** and
   **Whisper** in spare squares and **More** when they do not all fit. It works with the Discord page turned off.
 - **Page to start on:** the page the deck shows when HoboDeck starts or the deck is plugged in. A
-  [game profile](#game-profiles) still takes over while its game is running.
-- **Squares:** click one of the six squares, then choose what it is under **Square**. Drag one onto another to swap them. Each square also has a
-  **Label** (blank uses the default) and a **Colour**. In portrait, the squares run two to a row.
+  [page for an app](#pages-for-apps-and-games) still takes over while that app is in use.
+- **Squares:** click one of the six squares, then choose what it does when tapped. Drag one onto another to swap them. Each square also has a
+  **Label** (blank uses the default), a **Colour** and an **Icon**. In portrait, the squares run two to a row.
+- **Icons:** new squares get the usual icon for what they do. Click the **Icon** button for another, for none, or for
+  a picture of your own, which is shrunk to 40 x 40 in 15 colours. **Add usual icons** gives them to every square of a
+  page made before there were icons. Volume tiles have no room for one.
+- **Hold:** click **When held** to choose a second thing for a tile to do when you hold it for a moment, such as **Next
+  track** on **Now playing**. The deck marks those tiles in the corner. Volume tiles already mute when held.
+- Icons and hold need firmware 16, which this version offers to install.
 - **Examples...:** webhook, macro, toggle, value, open and ping squares have a link above their box with
   ready-made settings (Home Assistant, Discord channel webhooks, IFTTT, ntfy, weather, game chat macros and
   more). Replace the words in capitals, such as `YOUR_TOKEN`, with your own.
@@ -127,6 +140,8 @@ zero).
 | **Ping** | The time to an address you choose (such as `1.1.1.1`, your router or a game server), every 2 seconds, or Timeout. |
 | **Network speed** | Download and upload, download only or upload only, in megabits per second. |
 | **Clock**, **Date** | 24-hour or 12-hour clock. |
+| **Weather** | The temperature now, and today's high and low. Type a town, click **Find place** and pick it. In Celsius or Fahrenheit, from [Open-Meteo](https://open-meteo.com), with no account. |
+| **Calendar** | Your next event and when it starts, lit when it is about to. See [Calendar](#calendar). |
 | **Value from a web address or file** | Line 1: an `https://` address or a file path. Line 2: the JSON path of the value, such as `current.temperature_2m` or `players[0].score`. Line 3 (optional): one for the line under it. With no paths it shows the first line of the text. Web addresses are fetched every 10 seconds, files read every 2. |
 
 ### Buttons
@@ -135,10 +150,13 @@ zero).
 | --- | --- |
 | **Keyboard shortcut** | Click the box, then press the shortcut (Backspace clears it). It goes to the window in front, so it works in games. The list under it has common ones Windows will not let you record by pressing them: Xbox Game Bar's **Record that** (Win+Alt+G, the last 30 s), recording and screenshots, AMD **Save Instant Replay** (Ctrl+Shift+S), the Steam overlay, Alt+Tab, Task Manager, clipboard history and more. |
 | **Media control** | Play/pause, next, previous, stop, volume up or down. |
+| **Now playing** | The song or video from Spotify, YouTube and most other players and browsers, with its picture. Tap to pause or play. |
 | **Mute PC sound**, **Mute microphone** | Lit while muted. |
 | **App volume** | One app's volume: tap the top half for louder, the bottom for quieter, hold to mute. Choose an app, or let it follow whichever browser or music app is playing. A browser has one volume for all its tabs. |
 | **Game volume** | The game you are playing, as on the Discord page: tap the top half for louder, the bottom for quieter, hold to mute. |
 | **OBS** | Streaming, recording, pause, replay buffer, virtual camera, a scene or an audio source's mute. See [OBS](#obs). |
+| **Home Assistant** | A light, switch, scene, script or sensor. See [Home Assistant](#home-assistant). |
+| **Twitch** | Viewers, followers, a clip, a marker or a chat message. See [Twitch](#twitch). |
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
@@ -157,7 +175,7 @@ whoever started it. No plugin is needed.
 
 1. In OBS, open **Tools > WebSocket Server Settings**, tick **Enable WebSocket server** and click **Apply**.
 2. Click **Show Connect Info** and copy the **Server Password**.
-3. In HoboDeck, open **Settings > OBS setup...**, paste it and click **Connect**.
+3. In HoboDeck, open **Connections > OBS setup...**, paste it and click **Connect**.
 4. Set a square to **OBS** and choose what it does. Your scenes and audio sources are listed while OBS is open.
 
 - **Start / stop streaming** needs a second tap within 3 seconds, and shows the time on air.
@@ -166,6 +184,33 @@ whoever started it. No plugin is needed.
 - **Scene** tiles light up for the scene on show, and **Mute** tiles while the source is muted.
 
 If you rename a scene or source in OBS, choose it again in the tile.
+
+### Home Assistant
+
+1. In Home Assistant, click your name, then **Security**, and create a **long-lived access token**.
+2. In HoboDeck, open **Connections > Home Assistant setup...**, paste it with your address and click **Connect**.
+3. Set a square to **Home Assistant** and pick from the list.
+
+Lights, switches, fans, covers and players are lit while on, and a tap switches them. Scenes, scripts, buttons and
+automations run. Sensors show their reading. Locks can be locked from the deck but, to be safe, not unlocked.
+
+### Twitch
+
+Twitch needs an app registered to you, which is free, but your account must have two-factor sign-in turned on.
+
+1. In the [Developer Console](https://dev.twitch.tv/console/apps), register an application with the redirect
+   `http://localhost` and the client type **Public**, and copy its **Client ID**.
+2. In HoboDeck, open **Connections > Twitch setup...**, paste it and click **Connect**. Twitch opens in your browser;
+   check the code matches and approve it. HoboDeck never sees your password.
+3. Set a square to **Twitch** and choose viewers, followers, a clip, a stream marker or a message for your chat.
+
+Clips and markers need you to be live. Messages are sent as you, only when you tap the tile.
+
+### Calendar
+
+Open **Connections > Calendar setup...** and paste your calendar's private iCal address; the window says where Google,
+Outlook.com and iCloud keep it. Add several, one to a line, to see them together. The calendar is fetched every five
+minutes, though Google can take a few hours to put new events in that address.
 
 ### Sounds
 
@@ -205,11 +250,28 @@ microphone yourself.
   you hold the key.
 - If friends hear your voice twice, turn off **Listen to this device** for your microphone in Windows.
 
-### Game profiles
+### Pages for apps and games
 
-Under the page list, **Show this page while playing** takes programs such as `SnowRunner.exe`, separated by
-commas, or click **Add the current game** while it runs. The deck jumps to that page when one of them starts and
-goes back to the page you were on when it closes (unless you changed page in the meantime).
+Under the page list, **Show with these apps** takes programs such as `photoshop.exe` or `SnowRunner.exe`, separated by
+commas, or click **Add an open app...** and pick one. The deck shows that page while the app is in front, or while its
+game is being played, then goes back to the page you were on (unless you changed page in the meantime).
+
+### Backup and sharing
+
+- **Save to a file...** saves the page you are editing, to give to a friend.
+- **Back up...** saves all your pages. **Open a file...** adds the pages in a file after yours or, for a backup, puts
+  them in their place.
+
+Your Discord, OBS, Home Assistant, Twitch and calendar details never go into these files. Webhook, value, macro and toggle
+settings can hold tokens you typed, so HoboDeck asks whether to leave them out. Sound files and programs are not
+included, only where they are. When you open a file, HoboDeck lists any tiles that open programs, press keys or send
+web requests: only add pages from someone you trust.
+
+### Several decks
+
+Plug in as many decks as you like. Each shows its own page, and keeps its own name, start page and screen settings.
+**Settings > Deck** chooses the one you are setting up, which is also the one that shows the page you are editing. Untick
+**Change page to suit the app or game in use** for a deck that should stay where you put it.
 
 ### CPU temperature and fans
 
@@ -233,7 +295,7 @@ offers that next. If anything goes wrong, the version you had stays, and it offe
 ## Screen
 
 **Settings > Screen** switches between landscape and portrait, either way up, and sets the brightness. Each deck
-keeps its own screen settings, on the deck and on the PC, so you can swap between two.
+keeps its own screen settings, on the deck and on the PC.
 
 The HoboDeck logo shows when the deck switches on, and stays until the PC app connects. With no PC, the screen
 turns off after a minute; tap it to wake it.
@@ -268,12 +330,15 @@ To correct it, exit the tray app and edit `hobodeck.json`: add exe names without
 ## Privacy
 
 Everything stays on your PC, in `hobodeck.json` beside the exe: your settings, tiles, the volumes you set, and
-your Discord Client Secret and OBS password (encrypted for your Windows account). Headers in webhook tiles, such as tokens, are
+your Discord Client Secret, OBS password, Home Assistant and Twitch tokens and calendar addresses (encrypted for your
+Windows account). Headers in webhook tiles, such as tokens, are
 saved as you typed them. With call audio on, your microphone
 goes only to the virtual cable; nothing is recorded. HoboDeck only goes online for:
 
 - Discord, through the Discord app on your PC;
 - OBS, at the address in OBS setup, which is this PC unless you change it;
+- Home Assistant and Twitch, if you set them up, and the calendar addresses you give it;
+- [Open-Meteo](https://open-meteo.com), for weather tiles: it is sent the town you search for and its position;
 - the update check, an ordinary request for this repository's latest release;
 - the addresses you put in ping, value and webhook tiles.
 
@@ -311,5 +376,5 @@ other firmware over it.
 
 MIT, see `LICENSE.txt`. The firmware also includes the Arduino core for ESP32 (LGPL 2.1), TFT_eSPI and
 XPT2046_Touchscreen, under their own licences; the tray app includes LibreHardwareMonitor and the libraries it
-uses, listed in `companion/lib/THIRD-PARTY-NOTICES.txt`. HoboDeck is not affiliated with Discord, AMD, Microsoft
-or Valve.
+uses, listed in `companion/lib/THIRD-PARTY-NOTICES.txt`. HoboDeck is not affiliated with Discord, Twitch, Home
+Assistant, AMD, Microsoft or Valve.
