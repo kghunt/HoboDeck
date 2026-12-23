@@ -1,24 +1,16 @@
-**The biggest update yet: ten new features.**
+**Help, built in.**
 
-- **Icons** on tiles: 80 built in, or a picture of your own. New tiles get one by themselves; click **Add usual icons** to give them to a page you already have.
-- **Hold for a second action.** Click **When held** in the tile editor, and one tile does two things.
-- **Now playing:** the song or video from Spotify, YouTube and most other players, with its picture. Tap to pause.
-- **Weather** for any town, with no account needed.
-- **Calendar:** your next event, from Google, Outlook.com, iCloud or any other iCal address.
-- **Home Assistant:** pick lights, switches, scenes and sensors from a list.
-- **Twitch:** viewers, followers, clips, stream markers and chat messages.
-- **Pages for any app**, not just games: the deck shows a page while its app is in front, then goes back.
-- **Backup and sharing:** save your pages to a file, move them to another PC, or give one to a friend.
-- **Several decks at once**, each with its own page, name and screen settings.
+- **A Help tab** explains every feature and how to set it up, with a search box. It works offline.
+- **Help with this tile (F1)** in the tile editor opens the part about that tile, and each service on the **Connections** tab has a **How to set it up** link.
+- **Saving replays with OBS:** new step-by-step instructions, including what to do if the picture is black and how to have the replay buffer start with OBS.
+- **Setting up Discord** has its own numbered steps.
 
-Discord, OBS, Home Assistant, Twitch and calendar setup are now together on a new **Connections** tab. Passwords and tokens are stored encrypted, and never go into page files.
-
-Home Assistant, Twitch, calendars and several decks are new and have had little use outside tests, so please open an issue if something is not right.
-
-**New firmware:** icons and hold need firmware 16. HoboDeck offers it when your deck connects. Decks with firmware 13 or later update over USB with no buttons to press.
+**No new firmware** if your deck already has firmware 16, from v1.17. Otherwise HoboDeck offers it when your deck connects, and decks with firmware 13 or later update over USB with no buttons to press.
 
 **To update:** HoboDeck v1.7 and later offer this update themselves. From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it.
 
-**New to HoboDeck?** Unzip it into a folder of its own, run `HoboDeck.exe`, and follow the README.
+**New in v1.17:** icons, a second action when you hold a tile, now playing, weather, calendar, Home Assistant, Twitch, pages for any app, backup and sharing, and several decks at once.
+
+**New to HoboDeck?** Unzip it into a folder of its own, run `HoboDeck.exe`, and follow the README or the Help tab.
 
 Needs 64-bit Windows. The Discord page and tiles need the Discord desktop app. The exe is not signed, so Windows may warn about an unknown publisher. `THIRD-PARTY-NOTICES.txt` lists the licences of the built-in libraries.
