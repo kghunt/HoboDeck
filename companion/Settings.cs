@@ -14,6 +14,7 @@ namespace HoboDeck
         public Func<List<DeckInfo>> Decks = () => new List<DeckInfo>();   // the ones connected
         public Func<string> ChosenDeck = () => null;                      // the id of the one being set up
         public Action<string> ChooseDeck = delegate { };
+        public Action<string> EditDeck = delegate { };                    // shows a deck's pages on the Tiles tab
         public Services Services;
         public Action<string> ShowHelp = delegate { };                    // opens the Help tab at a topic
         public Func<string> DiscordStatus = () => "", ObsStatus = () => "", GameStatus = () => "";
@@ -92,7 +93,7 @@ namespace HoboDeck
             Heading("Deck", right, 12);
             Caption("Setting up", right, 44);
             Place(deck, right + 90, 40, 190, 24);
-            deck.SelectedIndexChanged += delegate { if (!loading && deck.SelectedIndex >= 0 && deck.SelectedIndex < decks.Count) { app.ChooseDeck(decks[deck.SelectedIndex].Id); Reload(); } };
+            deck.SelectedIndexChanged += delegate { if (!loading && deck.SelectedIndex >= 0 && deck.SelectedIndex < decks.Count) { app.ChooseDeck(decks[deck.SelectedIndex].Id); app.EditDeck(decks[deck.SelectedIndex].Id); Reload(); } };
             Place(rename, right + 288, 39, 88, 26);
             rename.Click += delegate {
                 string name = TilesForm.Ask(FindForm(), "Name for this deck:", config.ScreenOf(id).Name);
@@ -106,7 +107,7 @@ namespace HoboDeck
             follow.Location = new Point(right, 106);
             follow.CheckedChanged += delegate { if (!loading) config.ChangeDeck(id, s => s.FollowApps = follow.Checked); };
             Controls.Add(follow);
-            Note("With several decks, each has its own page, screen settings and name. The Tiles tab shows its pages on the one chosen here.", right, 132, wide, 36);
+            Note("Each deck has its own pages, name and screen settings. Choose a deck on the Tiles tab to change its pages.", right, 132, wide, 36);
             Place(gameLine, right + 200, 180, 176, 20);
             Link("Install firmware on deck...", right, 174, 190, app.InstallFirmware);
 
@@ -166,8 +167,9 @@ namespace HoboDeck
             startArgs.Clear();
             start.Items.Add("The usual page");
             startArgs.Add("");
-            if (config.DiscordShown) { start.Items.Add("Discord"); startArgs.Add("discord"); }
-            foreach (TilePage p in config.PagesNow) if (!startArgs.Contains("go|" + p.Name)) { start.Items.Add(p.Name); startArgs.Add("go|" + p.Name); }
+            string pages = config.ProfileOf(id);
+            if (config.DiscordIn(pages)) { start.Items.Add("Discord"); startArgs.Add("discord"); }
+            foreach (TilePage p in config.PagesCopy(pages)) if (!startArgs.Contains("go|" + p.Name)) { start.Items.Add(p.Name); startArgs.Add("go|" + p.Name); }
             start.SelectedIndex = Math.Max(0, startArgs.IndexOf(s.Start ?? ""));
             follow.Checked = s.FollowApps;
             rotation.SelectedIndex = Math.Max(0, Array.IndexOf(Rotations, s.Rotation));

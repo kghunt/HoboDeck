@@ -90,6 +90,7 @@ namespace HoboDeck
         public string Name = "Tiles";
         public List<TileDef> Tiles = new List<TileDef>();
         public bool First;          // the deck starts on this page
+        public string Profile = ""; // which deck's it is: see DeckProfile
         public string Games = "";   // exe names, comma separated: the deck shows this page while one is in front or being played
 
         public bool Plays(string exe)
@@ -102,7 +103,7 @@ namespace HoboDeck
 
         public TilePage Copy()
         {
-            var p = new TilePage { Name = Name, Games = Games ?? "", First = First };
+            var p = new TilePage { Name = Name, Games = Games ?? "", First = First, Profile = Profile };
             foreach (TileDef t in Tiles) p.Tiles.Add(t == null ? new TileDef() : t.Copy());
             return p;
         }
@@ -852,6 +853,8 @@ namespace HoboDeck
         readonly CheckBox closeBox = new CheckBox { Text = "Close once a button is pressed", AutoSize = true };
         readonly Button editSub = new Button { Text = "Edit its buttons..." };
         readonly Action<int> changed;   // passes the page being edited, so the deck can show it
+        string deckId;                    // the deck being edited, or null when none is known
+        string profile;                   // its set of pages
         List<TilePage> pages;
         int pageIndex, slot;
         int subOf = -1;                   // the square whose submenu is being edited, or -1 for the page itself
@@ -907,6 +910,7 @@ namespace HoboDeck
         {
             tiles.Visible = tab == 0;
             settings.Visible = tab == 1;
+            if (tab == 0) { ListDecks(); ShowUse(); }
             callPage.Visible = tab == 2;
             connections.Visible = tab == 3;
             help.Visible = tab == 4;
@@ -939,8 +943,11 @@ namespace HoboDeck
             this.changed = changed;
             swapped = actions.TilesSwapped;
             submenuShown = actions.SubmenuShown;
-            FormClosed += delegate { if (subOf >= 0) submenuShown(pageIndex, -1); };
-            pages = config.PagesCopy();
+            FormClosed += delegate { if (subOf >= 0) submenuShown(Place, -1); };
+            List<DeckInfo> known = DeckChoices();
+            deckId = actions.ChosenDeck() ?? (known.Count > 0 ? known[0].Id : null);
+            profile = config.ProfileOf(deckId);
+            pages = config.PagesCopy(profile);
             if (pages.Count == 0) pages.Add(StarterPage());
 
             Text = "HoboDeck";
@@ -968,20 +975,31 @@ namespace HoboDeck
             }
             tiles.Paint += DrawRing;
 
-            discordBox.Location = new Point(14, 12);
+            tiles.Controls.Add(new Label { Text = "Deck", AutoSize = true, Location = new Point(14, 13) });
+            deckBox.SetBounds(52, 9, 208, 24);
+            deckBox.DropDown += delegate { ListDecks(); };   // one may have been plugged in
+            deckBox.SelectedIndexChanged += delegate {
+                if (loading || deckBox.SelectedIndex < 0) return;
+                app.ChooseDeck(deckIds[deckBox.SelectedIndex]);
+                EditDeck(deckIds[deckBox.SelectedIndex]);
+            };
+            tiles.Controls.Add(deckBox);
+            actions.EditDeck = EditDeck;
+            ListDecks();
+            discordBox.Location = new Point(590, 6);
             discordBox.Click += delegate {
                 // It needs setting up first; the box is ticked once that is done.
-                if (!config.DiscordReady) { actions.DiscordSetup(); return; }
-                config.SetDiscordEnabled(!config.DiscordEnabled);
+                if (!config.DiscordReady) { config.SetDiscord(profile, true); actions.DiscordSetup(); return; }
+                config.SetDiscord(profile, !config.DiscordIn(profile));
                 ShowDiscord();
                 changed(-1);
             };
             tiles.Controls.Add(discordBox);
-            tiles.Controls.Add(new Label { Text = "Page to start on", AutoSize = true, Location = new Point(184, 13) });
-            firstBox.SetBounds(284, 9, 156, 24);
+            tiles.Controls.Add(new Label { Text = "Page to start on", AutoSize = true, Location = new Point(284, 13) });
+            firstBox.SetBounds(384, 9, 184, 24);
             firstBox.SelectedIndexChanged += delegate {
                 if (loading || firstBox.SelectedIndex < 0) return;
-                int first = firstBox.SelectedIndex - (config.DiscordShown ? 1 : 0);
+                int first = firstBox.SelectedIndex - (config.DiscordIn(profile) ? 1 : 0);
                 for (int i = 0; i < pages.Count; i++) pages[i].First = i == first;
                 Commit();
             };
@@ -1017,7 +1035,7 @@ namespace HoboDeck
                 ShowPages(pageIndex);
             };
             remove.Click += delegate {
-                if (MessageBox.Show(this, "Delete the page \"" + pages[pageIndex].Name + "\" and its tiles?", "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                if (MessageBox.Show(this, "Delete the page \"" + pages[pageIndex].Name + "\" and its tiles?" + (DeckChoices().Count > 1 ? "\n\nOther decks keep theirs." : ""), "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                 pages.RemoveAt(pageIndex);
                 if (pages.Count == 0) { var p = new TilePage(); p.Normalise(); pages.Add(p); }
                 pageIndex = Math.Min(pageIndex, pages.Count - 1);   // the last page may have gone
@@ -1069,14 +1087,12 @@ namespace HoboDeck
                 squares[i] = b;
                 tiles.Controls.Add(b);
             }
-            tiles.Controls.Add(new Label {
-                Text = "Changes go to the deck straight away. The squares are shown as in landscape; in portrait they run two to a row.",
-                Location = new Point(184, 272), Size = new Size(386, 40), ForeColor = SystemColors.GrayText
-            });
+            usedBy.SetBounds(184, 272, 386, 40);
+            tiles.Controls.Add(usedBy);
             tiles.Controls.Add(new Label { Text = "This page", AutoSize = true, Location = new Point(184, 324) });
             Small("Save to a file...", 184, 346, 124, () => SavePages(false));
             Small("Add usual icons", 314, 346, 124, AddIcons);
-            tiles.Controls.Add(new Label { Text = "All pages", AutoSize = true, Location = new Point(184, 384) });
+            tiles.Controls.Add(new Label { Text = "All this deck's pages", AutoSize = true, Location = new Point(184, 384) });
             Small("Back up...", 184, 406, 124, () => SavePages(true));
             Small("Open a file...", 314, 406, 124, OpenPages);
             tiles.Controls.Add(new Label {
@@ -1397,7 +1413,7 @@ namespace HoboDeck
                 if (r == DialogResult.Cancel) return;
                 leaveOut = r == DialogResult.Yes;
             }
-            using (var d = new SaveFileDialog { Title = all ? "Back up all pages" : "Save this page", Filter = PageFile.Filter, FileName = all ? "HoboDeck pages " + DateTime.Now.ToString("yyyy-MM-dd") : FileName(pages[pageIndex].Name), DefaultExt = "hobodeck" })
+            using (var d = new SaveFileDialog { Title = all ? "Back up this deck's pages" : "Save this page", Filter = PageFile.Filter, FileName = all ? "HoboDeck pages " + DateTime.Now.ToString("yyyy-MM-dd") : FileName(pages[pageIndex].Name), DefaultExt = "hobodeck" })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 try { PageFile.Save(d.FileName, which, leaveOut); }
@@ -1418,7 +1434,7 @@ namespace HoboDeck
             if (acts.Count > 0 && MessageBox.Show(this, "Tiles in this file open programs, press keys or send web requests when tapped:\n\n" + Listed(acts) + "\n\nOnly add pages from someone you trust. Add them?",
                                                   "HoboDeck", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
             DialogResult how = got.Count == 1 ? DialogResult.No : MessageBox.Show(this, "This file has " + got.Count + " pages: " + string.Join(", ", got.ConvertAll(p => p.Name)) +
-                                                  ".\n\nPut them in place of the pages you have now? Choose No to add them after yours.", "HoboDeck", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                                                  ".\n\nPut them in place of the pages this deck has now? Choose No to add them after those.", "HoboDeck", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (how == DialogResult.Cancel) return;
             UsePages(got, how == DialogResult.Yes);
         }
@@ -1492,14 +1508,14 @@ namespace HoboDeck
         }
 
         // As the deck names it.
-        string IdOf(int s) { return subOf < 0 ? "p" + pageIndex + "s" + s : "p" + pageIndex + "s" + subOf + "k" + SubSlots.IndexOf(s); }
+        string IdOf(int s) { return subOf < 0 ? "p" + Place + "s" + s : "p" + Place + "s" + subOf + "k" + SubSlots.IndexOf(s); }
 
         void ClickSquare(int s)
         {
             if (Inside(s)) { SelectSquare(s); return; }
             // The button that opened the submenu closes it, as on the deck; so does any square outside it.
             subOf = -1;
-            submenuShown(pageIndex, -1);
+            submenuShown(Place, -1);
             SelectSquare(s);
         }
 
@@ -1508,14 +1524,15 @@ namespace HoboDeck
             if (subOf >= 0 || Current.Kind != "submenu") return;
             Current.Normalise();
             subOf = slot;
-            submenuShown(pageIndex, subOf);
+            submenuShown(Place, subOf);
             SelectSquare(SubSlots[0]);
         }
 
         // Follows Discord being set up, or its page turned on or off.
         public void ShowDiscord()
         {
-            discordBox.Checked = config.DiscordShown;
+            discordBox.Checked = config.DiscordIn(profile);
+            ShowUse();
             ListFirst();
         }
 
@@ -1524,10 +1541,10 @@ namespace HoboDeck
             bool was = loading;
             loading = true;
             firstBox.Items.Clear();
-            if (config.DiscordShown) firstBox.Items.Add("Discord");
+            if (config.DiscordIn(profile)) firstBox.Items.Add("Discord");
             foreach (TilePage p in pages) firstBox.Items.Add(p.Name);
             int marked = pages.FindIndex(p => p.First);
-            firstBox.SelectedIndex = marked < 0 ? 0 : marked + (config.DiscordShown ? 1 : 0);
+            firstBox.SelectedIndex = marked < 0 ? 0 : marked + (config.DiscordIn(profile) ? 1 : 0);
             loading = was;
         }
 
@@ -1537,6 +1554,61 @@ namespace HoboDeck
             foreach (string k in new[] { "cpu", "gpu", "screenshot", "ram", "vram", "mic" })
                 p.Tiles.Add(new TileDef { Kind = k, Colour = TileKinds.DefaultColour(k), Icon = "auto" });
             return p;
+        }
+
+        readonly ComboBox deckBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Deck" };
+        readonly List<string> deckIds = new List<string>();
+        readonly Label usedBy = new Label { ForeColor = SystemColors.GrayText };
+
+        // This page's place among every deck's, which its tiles' ids are made from.
+        int Place { get { return config.PlaceOf(profile, pageIndex); } }
+
+        // The decks plugged in, then others seen before, whose pages can be changed ready for next time.
+        List<DeckInfo> DeckChoices()
+        {
+            List<DeckInfo> all = app.Decks();
+            foreach (DeckInfo d in config.KnownDecks())
+                if (!all.Exists(x => x.Id == d.Id)) all.Add(new DeckInfo { Id = d.Id, Name = (string.IsNullOrWhiteSpace(d.Name) ? "Deck" : d.Name) + " (not plugged in)" });
+            return all;
+        }
+
+        void ListDecks()
+        {
+            bool was = loading;
+            loading = true;
+            List<DeckInfo> all = DeckChoices();
+            deckBox.Items.Clear();
+            deckIds.Clear();
+            foreach (DeckInfo d in all) { deckBox.Items.Add(d.Name); deckIds.Add(d.Id); }
+            // The first deck ever may have been plugged in since; it took the pages being edited.
+            if (deckId == null && all.Count > 0 && config.ProfileOf(all[0].Id) == profile) deckId = all[0].Id;
+            if (all.Count == 0) { deckBox.Items.Add("No deck found yet"); deckIds.Add(null); }
+            deckBox.SelectedIndex = Math.Max(0, deckIds.IndexOf(deckId));
+            loading = was;
+        }
+
+        void ShowUse()
+        {
+            bool here = app.Decks().Exists(d => d.Id == deckId);
+            usedBy.Text = here || deckId == null ? "Changes go to the deck straight away. The squares are shown as in landscape; in portrait they run two to a row."
+                                                 : "This deck is not plugged in, so it will show your changes when it next is.";
+        }
+
+        void EditDeck(string id)
+        {
+            string now = config.ProfileOf(id);
+            if (id == deckId && now == profile) return;
+            if (subOf >= 0) submenuShown(Place, -1);
+            deckId = id;
+            profile = now;
+            pages = config.PagesCopy(profile);
+            pageIndex = slot = 0;
+            subOf = -1;
+            holding = false;
+            if (pages.Count == 0) { var p = new TilePage { Name = "Page 1" }; p.Normalise(); pages.Add(p); }
+            Commit();
+            ListDecks();
+            ShowPages(0);
         }
 
         void ShowPages(int select)
@@ -1555,11 +1627,11 @@ namespace HoboDeck
             pageIndex = index;
             subOf = -1;
             holding = false;
-            submenuShown(index, -1);
+            submenuShown(Place, -1);
             loading = true;
             gamesBox.Text = pages[index].Games ?? "";
             loading = false;
-            changed(index);
+            changed(Place);
             DrawSquares();
             SelectSquare(slot);
         }
@@ -1727,7 +1799,7 @@ namespace HoboDeck
             {
                 var to = new List<string> { "Next page", "Previous page" };
                 var args = new List<string> { "", "prev" };
-                if (config.DiscordShown || t.Arg == "discord") { to.Add("Discord"); args.Add("discord"); }
+                if (config.DiscordIn(profile) || t.Arg == "discord") { to.Add("Discord"); args.Add("discord"); }
                 foreach (TilePage p in pages) if (!args.Contains("go|" + p.Name)) { to.Add("Page: " + p.Name); args.Add("go|" + p.Name); }
                 if (!args.Contains(t.Arg ?? "")) { to.Add(TileKinds.DefaultLabel(t) + " (page not found)"); args.Add(t.Arg); }
                 names = to.ToArray();
@@ -2017,9 +2089,9 @@ namespace HoboDeck
 
         void Commit()
         {
-            config.SetPages(pages);
+            config.SetPages(profile, pages);
             DrawSquares();
-            changed(pageIndex);
+            changed(Place);
         }
 
         string Ask(string question, string start) { return Ask(this, question, start); }

@@ -62,8 +62,28 @@ namespace HoboDeck
         public string Name = "";           // what the user calls it
         public string Start = "";          // the page it starts on: discord, go|<page name>, or empty for the usual one
         public bool FollowApps = true;     // change page to suit the app or game in use
+        public string Profile = "";        // which set of pages is its own
 
         public ScreenSettings Copy() { return (ScreenSettings)MemberwiseClone(); }
+    }
+
+    // One deck's set of pages. The pages themselves are in Config.Pages, each with its profile's name. The names are
+    // only used in the file: people choose a deck, not a profile.
+    class DeckProfile
+    {
+        public string Name = "Default";
+        public bool Discord = true;        // starts with the Discord page, once Discord is set up
+    }
+
+    // What one deck can show: its own pages, by their place in the whole list, after the Discord page if that is on.
+    class DeckPages
+    {
+        public List<TilePage> All;
+        public List<int> At = new List<int>();
+        public int Offset;                 // 1 with the Discord page, otherwise 0
+        public int Count { get { return At.Count + Offset; } }
+        public TilePage this[int i] { get { return All[At[i]]; } }
+        public int Find(Predicate<TilePage> test) { return At.FindIndex(i => test(All[i])); }
     }
 
     // Saved next to the exe. Secrets are encrypted for this Windows user (DPAPI).
@@ -93,7 +113,8 @@ namespace HoboDeck
         public string TwitchId = "", TwitchAccessEnc, TwitchRefreshEnc;
         public string CalendarEnc;                          // calendar addresses, one to a line; anyone with one can read the calendar
         public string SkipVersion = "";   // a release the user chose to skip, such as v1.8
-        public List<TilePage> Pages = new List<TilePage>();
+        public List<DeckProfile> Profiles = new List<DeckProfile>();
+        public List<TilePage> Pages = new List<TilePage>();   // of every deck
 
         static readonly string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "hobodeck.json");
         readonly object gate = new object();
@@ -106,41 +127,102 @@ namespace HoboDeck
             if (c.Pages == null) c.Pages = new List<TilePage>();
             c.Pages.RemoveAll(p => p == null);
             foreach (TilePage p in c.Pages) p.Normalise();
+            if (c.Profiles == null) c.Profiles = new List<DeckProfile>();
+            c.Profiles.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Name));
+            if (c.Profiles.Count == 0) c.Profiles.Add(new DeckProfile { Discord = c.DiscordEnabled });   // from before there were profiles
+            foreach (TilePage p in c.Pages) if (!c.Profiles.Exists(x => x.Name == p.Profile)) p.Profile = c.Profiles[0].Name;
             c.IsNew = isNew;
             // Without Discord there would be nothing on the deck, so begin with a page of PC readings.
-            if (c.Pages.Count == 0 && !c.DiscordShown) c.SetPages(new List<TilePage> { TilesForm.StarterPage() });
+            if (c.Pages.Count == 0 && !c.DiscordShown) c.SetPages(c.Profiles[0].Name, new List<TilePage> { TilesForm.StarterPage() });
             return c;
         }
 
         [ScriptIgnore] public bool IsNew { get; private set; }   // no settings file yet: the first time on this PC
         [ScriptIgnore] public bool DiscordReady { get { return !string.IsNullOrEmpty(ClientId); } }   // it has been set up
-        [ScriptIgnore] public bool DiscordShown { get { return DiscordEnabled && DiscordReady; } }
+        [ScriptIgnore] public bool DiscordShown { get { lock (gate) return DiscordReady && Profiles.Exists(p => p.Discord); } }   // on any deck
 
         // The list is replaced, never changed in place, so readers can keep the one they got.
         public List<TilePage> PagesNow { get { lock (gate) return Pages; } }
 
-        public List<TilePage> PagesCopy() { lock (gate) return Pages.ConvertAll(p => p.Copy()); }
+        public List<TilePage> PagesCopy(string profile) { lock (gate) return Pages.FindAll(p => p.Profile == profile).ConvertAll(p => p.Copy()); }
 
-        public void SetPages(List<TilePage> pages)
+        // Pages keep their places in the whole list, as the tiles' ids on the deck are made from those.
+        public void SetPages(string profile, List<TilePage> pages)
         {
             lock (gate)
             {
-                Pages = pages.ConvertAll(p => { TilePage c = p.Copy(); c.Normalise(); return c; });
+                var fresh = new Queue<TilePage>(pages.ConvertAll(p => { TilePage c = p.Copy(); c.Normalise(); c.Profile = profile; return c; }));
+                var all = new List<TilePage>();
+                foreach (TilePage p in Pages)
+                    if (p.Profile != profile) all.Add(p);
+                    else if (fresh.Count > 0) all.Add(fresh.Dequeue());
+                all.AddRange(fresh);
+                Pages = all;
                 Save();
             }
         }
+
+        // Where a profile's page is in the whole list, or -1.
+        public int PlaceOf(string profile, int page)
+        {
+            lock (gate)
+            {
+                for (int i = 0; i < Pages.Count; i++) if (Pages[i].Profile == profile && page-- == 0) return i;
+                return -1;
+            }
+        }
+
+        // Every deck that has been plugged in, with the name the user gave it.
+        public List<DeckInfo> KnownDecks()
+        {
+            var all = new List<DeckInfo>();
+            lock (gate) foreach (KeyValuePair<string, ScreenSettings> s in Screens) if (s.Value != null) all.Add(new DeckInfo { Id = s.Key, Name = s.Value.Name });
+            return all;
+        }
+
+        DeckProfile Profile(string name) { return Profiles.Find(p => p.Name == name) ?? Profiles[0]; }
+
+        // The set of pages a deck has. One too old to say which it is shares the first deck's.
+        public string ProfileOf(string id) { lock (gate) return Profile(ScreenOf(id).Profile).Name; }
+
+        public DeckPages PagesOf(string id, bool alwaysDiscord)
+        {
+            lock (gate)
+            {
+                DeckProfile p = Profile(ScreenOf(id).Profile);
+                var d = new DeckPages { All = Pages, Offset = alwaysDiscord || (DiscordReady && p.Discord) ? 1 : 0 };
+                for (int i = 0; i < Pages.Count; i++) if (Pages[i].Profile == p.Name) d.At.Add(i);
+                return d;
+            }
+        }
+
+        public bool DiscordIn(string profile) { lock (gate) return DiscordReady && Profile(profile).Discord; }
+
+        public void SetDiscord(string profile, bool on) { lock (gate) { Profile(profile).Discord = on; Save(); } }
 
         public void SetSkipVersion(string tag)
         {
             lock (gate) { SkipVersion = tag ?? ""; Save(); }
         }
 
-        public void SetDiscordEnabled(bool on)
+        // Gives a deck pages of its own: the ones already here for the first deck, and a copy of those for any other.
+        void OwnPages(string id, ScreenSettings s)
         {
-            lock (gate) { DiscordEnabled = on; Save(); }
+            if (Profiles.Exists(p => p.Name == s.Profile)) return;
+            DeckProfile first = Profiles[0];
+            bool taken = false;
+            foreach (ScreenSettings other in Screens.Values) if (other != null && other.Profile == first.Name) taken = true;
+            s.Profile = taken ? id : first.Name;
+            if (!taken) return;
+            Profiles.Add(new DeckProfile { Name = id, Discord = first.Discord });
+            SetPages(id, PagesCopy(first.Name));
         }
 
-        void Save() { File.WriteAllText(path, new JavaScriptSerializer().Serialize(this)); }
+        void Save()
+        {
+            if (Profiles.Count > 0) DiscordEnabled = Profiles.Exists(p => p.Discord);   // for versions without profiles
+            File.WriteAllText(path, new JavaScriptSerializer().Serialize(this));
+        }
 
         [ScriptIgnore] public string ClientSecret { get { return Decrypt(SecretEnc); } }
         [ScriptIgnore] public string ObsPassword { get { return Decrypt(ObsEnc); } }
@@ -156,7 +238,7 @@ namespace HoboDeck
             lock (gate)
             {
                 ClientId = id;
-                DiscordEnabled = true;
+                if (!Profiles.Exists(p => p.Discord)) Profiles[0].Discord = true;
                 if (secret != "") SecretEnc = Encrypt(secret);
                 AccessEnc = RefreshEnc = null;
                 Save();
@@ -202,14 +284,23 @@ namespace HoboDeck
             lock (gate)
             {
                 ScreenSettings s;
-                if (id == null || (Screens.TryGetValue(id, out s) && s != null)) return id;
+                if (id == null) return id;
+                if (Screens.TryGetValue(id, out s) && s != null)
+                {
+                    string had = s.Profile;
+                    OwnPages(id, s);
+                    if (s.Profile != had) Save();
+                    return id;
+                }
                 // A deck not seen before keeps what it remembers itself. The very first one takes the
                 // settings saved here before decks had ids.
                 s = ScreenOf(null);
                 int r, b, g;
                 if (Screens.Count > 0 && int.TryParse(hello[3], out r) && int.TryParse(hello[5], out b) && int.TryParse(hello[6], out g))
                     s = new ScreenSettings { Rotation = r & 3, Invert = hello[4] == "1", Brightness = b, Gamma = g };
+                s.Profile = "";
                 Screens[id] = s;
+                OwnPages(id, s);
                 Save();
                 return id;
             }
@@ -439,14 +530,26 @@ namespace HoboDeck
 
         bool DiscordOn { get { return demo != null || config.DiscordShown; } }
 
+        DeckPages PagesOf(DeckView view) { return config.PagesOf(view.Id, demo != null); }
+
+        // The deck to show a page on while it is edited: the one it belongs to, or null while that is
+        // not plugged in.
+        Deck DeckFor(int page)
+        {
+            Deck chosen = Chosen();
+            if (chosen != null && PagesOf(chosen.View).At.Contains(page)) return chosen;
+            return decks.Now.Find(d => PagesOf(d.View).At.Contains(page));
+        }
+
         // The page a deck starts on: its own choice, the one marked in the editor, otherwise the first there is.
         int FirstTab(string id)
         {
             string own = config.ScreenOf(id).Start ?? "";
-            if (own == "discord" && DiscordOn) return 0;
-            int page = own.StartsWith("go|") ? config.PagesNow.FindIndex(p => "go|" + p.Name == own) : -1;
-            if (page < 0) page = config.PagesNow.FindIndex(p => p.First);
-            return page < 0 ? 0 : page + (DiscordOn ? 1 : 0);
+            DeckPages pages = config.PagesOf(id, demo != null);
+            if (own == "discord" && pages.Offset == 1) return 0;
+            int page = own.StartsWith("go|") ? pages.Find(p => "go|" + p.Name == own) : -1;
+            if (page < 0) page = pages.Find(p => p.First);
+            return page < 0 ? 0 : page + pages.Offset;
         }
 
         // Whisper and Discord mic tiles work with the Discord page turned off too.
@@ -587,13 +690,13 @@ namespace HoboDeck
                 DiscordSetup = ShowSetup, InstallFirmware = () => { Deck d = Chosen(); ShowFlash(false, d == null ? null : d.Port); }, CheckForUpdate = () => CheckForUpdate(true),
                 ScreenChanged = () => { Deck d = Chosen(); if (d != null) d.Send(config.ScreenLine(d.View.Id)); },
                 TilesSwapped = SwapState,
-                SubmenuShown = (page, square) => { Deck d = Chosen(); if (d != null) { d.View.Sub = square < 0 ? null : "p" + page + "s" + square; d.Refresh(); } }
+                SubmenuShown = (page, square) => { Deck d = DeckFor(page); if (d != null) { d.View.Sub = square < 0 ? null : "p" + page + "s" + square; d.Refresh(); } }
             };
             tilesForm = new TilesForm(config, page => {
                 if (DiscordNeeded) StartDiscord();
                 // Show the page being edited, so changes can be seen on the deck.
-                Deck d = Chosen();
-                if (page >= 0 && d != null) d.View.Tab = page + (DiscordOn ? 1 : 0);
+                Deck d = page < 0 ? null : DeckFor(page);
+                if (d != null) { DeckPages p = PagesOf(d.View); d.View.Tab = p.At.IndexOf(page) + p.Offset; }
                 decks.Refresh();
             }, actions, call);
             tilesForm.ShowTab(tab);
@@ -657,16 +760,16 @@ namespace HoboDeck
             return lines;
         }
 
-        // The custom page on show, or null when that is the Discord page.
+        // The custom page on show, with its place in the whole list, or null when that is the Discord page.
         TilePage ActivePage(DeckView view, out int index)
         {
-            List<TilePage> pages = config.PagesNow;
-            int count = pages.Count + (DiscordOn ? 1 : 0);
+            DeckPages pages = PagesOf(view);
             index = -1;
-            if (count == 0) return null;
-            int tab = view.Tab % count;
-            index = tab - (DiscordOn ? 1 : 0);
-            return index >= 0 ? pages[index] : null;
+            if (pages.Count == 0) return null;
+            int at = view.Tab % pages.Count - pages.Offset;
+            if (at < 0) return null;
+            index = pages.At[at];
+            return pages.All[index];
         }
 
         // Keeps custom pages current: readings every second, and lit buttons such as the mic.
@@ -700,13 +803,13 @@ namespace HoboDeck
         // next (empty), prev, discord, or go|<page name>.
         void GoToPage(DeckView view, string to)
         {
-            List<TilePage> pages = config.PagesNow;
-            int offset = DiscordOn ? 1 : 0, count = pages.Count + offset, at = view.Tab;
+            DeckPages pages = PagesOf(view);
+            int offset = pages.Offset, count = pages.Count, at = view.Tab;
             if (count == 0) return;
             if (to == "discord") at = offset == 1 ? 0 : at;
             else if (to.StartsWith("go|"))
             {
-                int page = pages.FindIndex(p => p.Name == to.Substring(3));
+                int page = pages.Find(p => p.Name == to.Substring(3));
                 if (page >= 0) at = page + offset;
             }
             else at = at % count + (to == "prev" ? count - 1 : 1);
@@ -1021,7 +1124,6 @@ namespace HoboDeck
         // being played, then goes back to the page before.
         void PollApps()
         {
-            string last = null;
             while (true)
             {
                 Thread.Sleep(500);
@@ -1036,26 +1138,32 @@ namespace HoboDeck
                         if (front == null || string.Equals(front, AppWindows.Own, StringComparison.OrdinalIgnoreCase)) continue;
                     }
                     string game = CurrentGame();
-                    string exe = pages.Exists(p => p.Plays(front)) ? front : pages.Exists(p => p.Plays(game)) ? game : null;
-                    // Seen twice running, so that passing through the taskbar or Alt+Tab changes nothing.
-                    bool steady = string.Equals(exe, last, StringComparison.OrdinalIgnoreCase);
-                    last = exe;
-                    if (steady) foreach (Deck d in decks.Now) FollowApp(d, pages, config.ScreenOf(d.View.Id).FollowApps ? exe : null);
+                    foreach (Deck d in decks.Now)
+                    {
+                        DeckView v = d.View;
+                        DeckPages own = PagesOf(v);
+                        string exe = !config.ScreenOf(v.Id).FollowApps ? null : own.Find(p => p.Plays(front)) >= 0 ? front : own.Find(p => p.Plays(game)) >= 0 ? game : null;
+                        // Seen twice running, so that passing through the taskbar or Alt+Tab changes nothing.
+                        bool steady = string.Equals(exe, v.AppSeen, StringComparison.OrdinalIgnoreCase);
+                        v.AppSeen = exe;
+                        if (steady) FollowApp(d, exe);
+                    }
                 }
                 catch (Exception e) { Log.Write("apps: " + e.Message); }
             }
         }
 
-        void FollowApp(Deck deck, List<TilePage> pages, string exe)
+        void FollowApp(Deck deck, string exe)
         {
             DeckView view = deck.View;
             if (string.Equals(exe, view.App, StringComparison.OrdinalIgnoreCase)) return;
             view.App = exe;
-            int page = exe == null ? -1 : pages.FindIndex(p => p.Plays(exe));
+            DeckPages pages = PagesOf(view);
+            int page = exe == null ? -1 : pages.Find(p => p.Plays(exe));
             if (page >= 0)
             {
                 if (view.AppTab < 0) view.TabBefore = view.Tab;
-                view.AppTab = view.Tab = page + (DiscordOn ? 1 : 0);
+                view.AppTab = view.Tab = page + pages.Offset;
                 view.Sub = null;
                 Log.Write("app page " + (page + 1) + " on " + deck.Port);
             }
@@ -1100,14 +1208,14 @@ namespace HoboDeck
         {
             DeckView view = deck.View;
             string screen = config.ScreenLine(view.Id);
-            List<TilePage> pages = config.PagesNow;
-            int count = pages.Count + (DiscordOn ? 1 : 0);
+            DeckPages pages = PagesOf(view);
+            int count = pages.Count;
             if (count == 0)
                 return new List<string> { screen, "BEGIN\tHoboDeck\tAdd tiles in the HoboDeck app\t0\t\tD", "END" };
             int index;
             TilePage page = ActivePage(view, out index);
             // The pages before and after are named on the deck's back and forward buttons.
-            Func<int, string> name = i => { int p = (i + count) % count - (DiscordOn ? 1 : 0); return Text.Field(p < 0 ? "Discord" : pages[p].Name, 22); };
+            Func<int, string> name = i => { int p = (i + count) % count - pages.Offset; return Text.Field(p < 0 ? "Discord" : pages[p].Name, 22); };
             int here = view.Tab % count;
             string tab = count < 2 ? "" : name(here), around = count < 2 ? "\t\t" : "\t" + name(here - 1) + "\t" + name(here + 1);
             if (page != null)

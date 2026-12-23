@@ -16,6 +16,7 @@ namespace HoboDeck
         public volatile int Tab;          // 0 is the Discord page when that is shown
         public volatile string Sub;       // the id of the tile whose submenu is open, or null
         public volatile int CallPage;     // which people an open call menu shows, when they do not all fit
+        public string AppSeen;            // the program last seen, which is acted on once seen twice
         public string App;                // the program whose page is on show, and the pages to go back to
         public volatile int TabBefore = -1, AppTab = -1;
     }

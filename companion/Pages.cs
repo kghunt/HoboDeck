@@ -34,7 +34,7 @@ namespace HoboDeck
 
         public static void Save(string path, List<TilePage> pages, bool leaveOutPrivate)
         {
-            List<TilePage> copy = pages.ConvertAll(p => { TilePage c = p.Copy(); c.Normalise(); return c; });
+            List<TilePage> copy = pages.ConvertAll(p => { TilePage c = p.Copy(); c.Normalise(); c.Profile = ""; return c; });
             if (leaveOutPrivate) foreach (TileDef t in PrivateTiles(copy)) t.Arg = "";
             File.WriteAllText(path, new JavaScriptSerializer { MaxJsonLength = 16 << 20 }.Serialize(new PageFile { HoboDeck = Updater.Version, Pages = copy }));
         }

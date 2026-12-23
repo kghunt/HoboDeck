@@ -30,7 +30,7 @@ tray app, and needs no account or subscription.
 - **Automation:** multi-step macros, on/off toggles and webhooks for IFTTT, Discord and more.
 - **Pages for apps and games** that show themselves when one is in use.
 - **Page files** to back up your pages, move to another PC or share one with a friend.
-- **Several decks** at once, each on its own page.
+- **Several decks** at once, each with its own pages.
 - **OBS:** stream, record, save replays, switch scenes and mute sources, with live status.
 - **Discord:** call volumes, mute and a one-tap **Whisper**, plus the current game's volume, with your volumes
   remembered per person.
@@ -116,7 +116,8 @@ Untick **Show the Discord page** on the **Tiles** tab to hide the page. Whisper,
 
 ## Your own tiles
 
-Open the **Tiles** tab. Changes go to the deck straight away.
+Open the **Tiles** tab. Changes go to the deck straight away. With more than one deck, choose which one you are working
+on under **Deck** at the top; each has [its own pages](#several-decks).
 
 - **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. The buttons at
   the top left and right of the deck go back and forward a page and name the page they go to, with the page you are on
@@ -307,7 +308,7 @@ game is being played, then goes back to the page you were on (unless you changed
 ### Backup and sharing
 
 - **Save to a file...** saves the page you are editing, to give to a friend.
-- **Back up...** saves all your pages. **Open a file...** adds the pages in a file after yours or, for a backup, puts
+- **Back up...** saves all the pages of the deck you are working on. **Open a file...** adds the pages in a file after yours or, for a backup, puts
   them in their place.
 
 Your Discord, OBS, Home Assistant, Twitch and calendar details never go into these files. Webhook, value, macro and toggle
@@ -317,9 +318,16 @@ web requests: only add pages from someone you trust.
 
 ### Several decks
 
-Plug in as many decks as you like. Each shows its own page, and keeps its own name, start page and screen settings.
-**Settings > Deck** chooses the one you are setting up, which is also the one that shows the page you are editing. Untick
-**Change page to suit the app or game in use** for a deck that should stay where you put it.
+Plug in as many decks as you like. Each has its own pages, and its own choice of whether to show the Discord page, so
+adding, changing or deleting a page on one leaves the others alone. Choose the deck you are working on under **Deck** at
+the top of the **Tiles** tab. One that is not plugged in is listed too, and shows your changes when it next is.
+
+A deck starts with a copy of the first deck's pages, for you to change. To copy a page to another deck later, use **Save to
+a file...**, choose the other deck, then **Open a file...**.
+
+Each deck also keeps its own name, start page and screen settings, under **Settings > Deck**. Untick **Change page to suit
+the app or game in use** for a deck that should stay where you put it. Decks with firmware older than 9 cannot say which
+one they are, so they share the first deck's pages until updated.
 
 ### CPU temperature and fans
 
