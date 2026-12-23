@@ -179,7 +179,7 @@ zero).
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
-| **Open app, file or website** | A program, file, folder, web address or link such as `steam://rungameid/...` or `ms-settings:sound`. |
+| **Open app, file or website** | A program, file, folder, web address or link such as `steam://rungameid/...` or `ms-settings:sound`. To start a program with options, put quotes around its path and the options after: `"C:\Games\game.exe" -windowed`. |
 | **Stopwatch** | Tap to start, pause and reset. |
 | **Countdown timer** | Set a length such as `5:00`, `90` or `10m`. Tap to start or cancel; it lights up and beeps at zero. |
 | **Switch audio output** | Each tap moves Windows to the next of the outputs you tick, such as headset and speakers. Shows the one in use. |
@@ -220,8 +220,12 @@ OBS can keep the last few seconds in memory, so one tap saves what has just happ
 5. **Use it.** Tap **Replay buffer on / off** once, then **Save replay** whenever something good happens. Replays go in the
    same folder as your recordings.
 
-OBS has to stay open with the buffer running. It can be minimised, but closing it loses what is in memory. To have it
-always ready:
+OBS has to stay open with the buffer running. It can be minimised, but closing it loses what is in memory.
+
+**One tile to open OBS with the buffer running:** set a square to **Open app, file or website**, then choose **Examples...** >
+**OBS, with its replay buffer running**. Do step 1 first. If OBS is already open, use **Replay buffer on / off** instead.
+
+To have it ready whenever Windows starts:
 
 1. Copy your OBS shortcut, right-click the copy and choose **Properties**.
 2. Add a space and `--startreplaybuffer --minimize-to-tray` to the end of **Target**, after the closing quote.

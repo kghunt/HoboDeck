@@ -184,6 +184,7 @@ namespace HoboDeck
                     new[] { "First line of a text file", "C:\\Users\\Public\\hobodeck.txt", "Note" },
                     new[] { "Values from a JSON file (item 0 of a list)", "C:\\Users\\Public\\stats.json\nplayers[0].score\nplayers[0].name", "Score" } };
                 case "open": return new[] {
+                    new[] { "OBS, with its replay buffer running", "\"" + Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "obs-studio\\bin\\64bit\\obs64.exe") + "\" --startreplaybuffer --minimize-to-tray", "OBS" },
                     new[] { "A Steam game (use its app id)", "steam://rungameid/1465360", "SnowRunner" },
                     new[] { "Windows sound settings", "ms-settings:sound", "Sound" },
                     new[] { "Task Manager", "taskmgr", "Tasks" },
@@ -287,7 +288,9 @@ namespace HoboDeck
                     if (string.IsNullOrEmpty(t.Arg)) return "Open";
                     Uri uri;
                     if (Uri.TryCreate(t.Arg, UriKind.Absolute, out uri) && !uri.IsFile) return uri.Host.Replace("www.", "");
-                    return Path.GetFileNameWithoutExtension(t.Arg.Trim('"'));
+                    string opens, options;
+                    TileActions.SplitOpen(t.Arg, out opens, out options);
+                    try { return Path.GetFileNameWithoutExtension(opens); } catch (ArgumentException) { return "Open"; }   // characters no file name has
             }
             return "";
         }
@@ -562,6 +565,15 @@ namespace HoboDeck
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots"); }
         }
 
+        // What an open tile starts, and any options for it. Only a path in quotes can have options, as paths have spaces too.
+        public static void SplitOpen(string arg, out string target, out string options)
+        {
+            string a = (arg ?? "").Trim();
+            int end = a.StartsWith("\"") ? a.IndexOf('"', 1) : -1;
+            target = end > 0 ? a.Substring(1, end - 1) : a.Trim('"');
+            options = end > 0 ? a.Substring(end + 1).Trim() : "";
+        }
+
         // Returns a short note for the tile to show for a moment, or null.
         public static string Run(TileDef t)
         {
@@ -575,10 +587,11 @@ namespace HoboDeck
                 case "mic": AudioEndpoint.ToggleMute(true); return null;
                 case "open":
                     if (string.IsNullOrWhiteSpace(t.Arg)) return null;
-                    string target = t.Arg.Trim().Trim('"');
-                    var start = new ProcessStartInfo(target) { UseShellExecute = true };
+                    string target, options;
+                    SplitOpen(t.Arg, out target, out options);
+                    var start = new ProcessStartInfo(target, options) { UseShellExecute = true };
                     // As Explorer does: some programs, such as OBS, only find their files from their own folder.
-                    if (Path.IsPathRooted(target) && File.Exists(target)) start.WorkingDirectory = Path.GetDirectoryName(target);
+                    if (File.Exists(target) && Path.IsPathRooted(target)) start.WorkingDirectory = Path.GetDirectoryName(target);
                     Process.Start(start);
                     return null;
             }
@@ -2117,7 +2130,7 @@ namespace HoboDeck
                 case "whisper": hint.Text = "Turns everyone in your Discord call down so you can concentrate; tap again to put them back. Needs Discord set up on the Connections tab."; break;
                 case "dmic": hint.Text = "Mutes you in Discord, so your call sees it. It follows Discord's own mute button too. Needs Discord set up on the Connections tab."; break;
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
-                case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com"; break;
+                case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com. To add options, put quotes around the path: \"C:\\Games\\game.exe\" -windowed"; break;
                 case "ping": hint.Text = "A name or IP address, such as 1.1.1.1, your router or a game server. Pinged every 2 seconds while the page is on the deck."; break;
                 case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
                 case "fan":
