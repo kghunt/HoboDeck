@@ -1,0 +1,249 @@
+"""Settings, in ~/.config/hobodeck/hobodeck.json, with the same names as the Windows app's. Passwords and tokens go
+in the desktop's keyring; where there is none, in a file only this user can read."""
+import copy
+import json
+import os
+import threading
+
+from . import tiles
+from .util import CONFIG_DIR, log
+
+SCREEN = {"Rotation": 1, "Brightness": 100, "Gamma": 0, "Invert": True, "Name": "", "Start": "", "FollowApps": True, "Profile": ""}
+DEFAULTS = {
+    "ClientId": "", "Volumes": {}, "Games": [], "NotGames": [], "Screens": {}, "SoundOutput": "", "SoundAlso": "",
+    "CallOn": False, "CallMic": "", "CallMicLevel": 100, "CallSoundLevel": 100, "CallMicMuted": False, "CallSoundsMuted": False,
+    "WhisperVolume": 10, "ObsHost": "127.0.0.1:4455", "HaHost": "", "TwitchId": "", "Profiles": [], "Pages": [], "Secrets": [],
+}
+
+
+class Secrets:
+    """discord, discord-access, discord-refresh, obs, ha, twitch-access, twitch-refresh and calendar."""
+
+    def __init__(self, folder):
+        self.path = os.path.join(folder, "secrets.json")
+        self.cache = {}
+        self.keyring = None
+        if os.environ.get("HOBODECK_NO_KEYRING"):
+            return
+        try:
+            import gi
+            gi.require_version("Secret", "1")
+            from gi.repository import Secret
+            self.keyring = Secret
+            self.schema = Secret.Schema.new("io.github.kghunt.HoboDeck", Secret.SchemaFlags.NONE, {"name": Secret.SchemaAttributeType.STRING})
+        except (ImportError, ValueError):
+            pass
+
+    def _file(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def get(self, name):
+        if name not in self.cache:
+            value = self._file().get(name)
+            if value is None and self.keyring:
+                try:
+                    value = self.keyring.password_lookup_sync(self.schema, {"name": name}, None)
+                except Exception as e:
+                    log("keyring: %s" % e)
+                    return ""   # perhaps only locked, so ask again next time
+            self.cache[name] = value or ""
+        return self.cache[name]
+
+    def set(self, name, value):
+        self.cache[name] = value or ""
+        kept = False
+        if self.keyring:
+            try:
+                if value:
+                    kept = self.keyring.password_store_sync(self.schema, {"name": name}, None, "HoboDeck " + name, value, None)
+                else:
+                    self.keyring.password_clear_sync(self.schema, {"name": name}, None)
+            except Exception as e:
+                log("keyring: %s" % e)
+        all_ = self._file()
+        if (all_.pop(name, None) is None and not value) or (kept and not os.path.exists(self.path)):
+            return
+        if value and not kept:
+            all_[name] = value
+        write_private(self.path, all_)
+
+
+def write_private(path, data):
+    """Written whole or not at all, and only for this user to read."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fresh = path + ".new"
+    with open(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(fresh, path)
+
+
+class Config:
+    def __init__(self, folder=CONFIG_DIR):
+        self.path = os.path.join(folder, "hobodeck.json")
+        self.gate = threading.RLock()
+        self.saving = None
+        self.secrets = Secrets(folder)
+        self.is_new = not os.path.exists(self.path)
+        self.d = copy.deepcopy(DEFAULTS)
+        if not self.is_new:
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    got = json.load(f)
+                for k, v in DEFAULTS.items():
+                    if isinstance(got.get(k), type(v)):
+                        self.d[k] = got[k]
+            except (OSError, ValueError, AttributeError) as e:
+                # Never write over settings that could not be read.
+                log("settings: %s" % e)
+                os.replace(self.path, self.path + ".unreadable")
+        d = self.d
+        d["Pages"] = [tiles.normalise_page(p) for p in d["Pages"]]
+        d["Profiles"] = [{"Name": p["Name"], "Discord": p.get("Discord", True) is True} for p in d["Profiles"] if isinstance(p, dict) and p.get("Name")]
+        d["Screens"] = {k: {**SCREEN, **{n: v for n, v in s.items() if type(v) is type(SCREEN.get(n))}} for k, s in d["Screens"].items() if isinstance(s, dict)}
+        if not d["Profiles"]:
+            d["Profiles"] = [{"Name": "Default", "Discord": True}]
+        names = [p["Name"] for p in d["Profiles"]]
+        for p in d["Pages"]:
+            if p["Profile"] not in names:
+                p["Profile"] = names[0]
+        if not d["Pages"] and not d["ClientId"]:
+            self.set_pages(names[0], [tiles.starter_page()])
+
+    def __getitem__(self, name):
+        with self.gate:
+            return self.d[name]
+
+    def set(self, **values):
+        with self.gate:
+            self.d.update(values)
+            self.save()
+
+    # ---- Saving. Sliders change things many times a second, so the file is written once they pause. ----
+
+    def save(self):
+        with self.gate:
+            if self.saving:
+                self.saving.cancel()
+            self.saving = threading.Timer(0.4, self.flush)
+            self.saving.daemon = True
+            self.saving.start()
+
+    def flush(self):
+        with self.gate:
+            if self.saving:
+                self.saving.cancel()
+                self.saving = None
+            try:
+                write_private(self.path, self.d)
+            except OSError as e:
+                log("settings not saved: %s" % e)
+
+    # ---- Secrets ----
+
+    def secret(self, name):
+        return self.secrets.get(name) if self.has(name) else ""
+
+    def has(self, name):
+        return name in self["Secrets"]
+
+    def set_secret(self, name, value):
+        self.secrets.set(name, value)
+        with self.gate:
+            self.set(Secrets=sorted(set(self.d["Secrets"]) - {name} | ({name} if value else set())))
+
+    # ---- Pages. The list is replaced, never changed in place, so readers can keep the one they got. ----
+
+    @property
+    def discord_ready(self):
+        return bool(self["ClientId"])
+
+    def pages_copy(self, profile):
+        with self.gate:
+            return copy.deepcopy([p for p in self.d["Pages"] if p["Profile"] == profile])
+
+    def set_pages(self, profile, pages):
+        """Pages keep their places in the whole list, as the tiles' ids on the deck are made from those."""
+        with self.gate:
+            fresh = [{**tiles.normalise_page(p), "Profile": profile} for p in pages]
+            out = []
+            for p in self.d["Pages"]:
+                if p["Profile"] != profile:
+                    out.append(p)
+                elif fresh:
+                    out.append(fresh.pop(0))
+            self.set(Pages=out + fresh)
+
+    def _profile(self, name):
+        return next((p for p in self.d["Profiles"] if p["Name"] == name), self.d["Profiles"][0])
+
+    def profile_of(self, deck):
+        with self.gate:
+            return self._profile(self.screen(deck)["Profile"])["Name"]
+
+    def pages_of(self, deck, always_discord=False):
+        """What a deck can show: (1 with the Discord page otherwise 0, [(place in the whole list, page)...])."""
+        with self.gate:
+            p = self._profile(self.screen(deck)["Profile"])
+            offset = 1 if always_discord or (self.discord_ready and p["Discord"]) else 0
+            return offset, [(i, page) for i, page in enumerate(self.d["Pages"]) if page["Profile"] == p["Name"]]
+
+    def discord_in(self, profile):
+        return self._profile(profile)["Discord"]
+
+    def set_discord_in(self, profile, on):
+        with self.gate:
+            self._profile(profile)["Discord"] = on
+            self.save()
+
+    # ---- Decks ----
+
+    def screen(self, deck):
+        with self.gate:
+            return dict(self.d["Screens"].get(deck) or SCREEN)
+
+    def change_screen(self, deck, **values):
+        with self.gate:
+            if deck:
+                self.d["Screens"][deck] = {**self.screen(deck), **values}
+                self.save()
+
+    def screen_line(self, deck):
+        s = self.screen(deck)
+        return "CFG\t%d\t%d\t%d\t%d" % (s["Rotation"], s["Invert"], s["Brightness"], s["Gamma"])
+
+    def use_deck(self, hello):
+        """A deck has said hello: CYDDECK, firmware version, id, rotation, invert, brightness, gamma. Returns its id."""
+        if len(hello) < 7 or not hello[2]:
+            return None
+        deck = hello[2]
+        with self.gate:
+            if deck not in self.d["Screens"]:
+                s = dict(SCREEN)   # one not seen before keeps what it remembers itself
+                try:
+                    s.update(Rotation=int(hello[3]) & 3, Invert=hello[4] == "1", Brightness=min(100, max(5, int(hello[5]))), Gamma=int(hello[6]))
+                except ValueError:
+                    pass
+                self.d["Screens"][deck] = s
+            s = self.d["Screens"][deck]
+            if not any(p["Name"] == s["Profile"] for p in self.d["Profiles"]):
+                # The first deck has the pages already here, and any other starts with a copy of those.
+                first = self.d["Profiles"][0]
+                taken = any(o["Profile"] == first["Name"] for o in self.d["Screens"].values())
+                s["Profile"] = deck if taken else first["Name"]
+                if taken:
+                    self.d["Profiles"].append({"Name": deck, "Discord": first["Discord"]})
+                    self.set_pages(deck, self.pages_copy(first["Name"]))
+                self.save()
+            return deck
+
+    def save_volume(self, person, volume, only_if_saved=False):
+        with self.gate:
+            if not only_if_saved or person in self.d["Volumes"]:
+                self.d["Volumes"][person] = volume
+                self.save()

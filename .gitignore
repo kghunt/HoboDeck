@@ -6,3 +6,7 @@ hobodeck.json*
 build/
 backup/
 *.exe
+__pycache__/
+linux/hobodeck/firmware.bin
+linux/hobodeck/firmware.json
+linux/packaging/dist/

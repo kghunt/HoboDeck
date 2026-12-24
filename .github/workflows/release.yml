@@ -1,4 +1,4 @@
-# Pushing a tag such as v1.2 publishes release/HoboDeck.zip with release/NOTES.md as its notes.
+# Pushing a tag such as v1.2 publishes release/HoboDeck.zip and the Linux packages, with release/NOTES.md as the notes.
 name: Release
 on:
   push:
@@ -10,6 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: gh release create "$GITHUB_REF_NAME" release/HoboDeck.zip --verify-tag --title "HoboDeck $GITHUB_REF_NAME" --notes-file release/NOTES.md
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: sudo apt-get install -y python3-pil unzip
+      - run: linux/packaging/build.sh "${GITHUB_REF_NAME#v}"
+        env:
+          PYTHON: /usr/bin/python3   # the one that apt gave Pillow
+      - run: gh release create "$GITHUB_REF_NAME" release/HoboDeck.zip linux/packaging/dist/* --verify-tag --title "HoboDeck $GITHUB_REF_NAME" --notes-file release/NOTES.md
         env:
           GH_TOKEN: ${{ github.token }}

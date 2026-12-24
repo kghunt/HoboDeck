@@ -1,0 +1,6 @@
+# uaccess gives these to whoever is signed in at the screen, and to nobody else.
+# HoboDeck: the deck itself (CH340 and CP210x USB serial chips)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+# HoboDeck: pressing keys, for keyboard shortcut and macro tiles
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

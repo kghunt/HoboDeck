@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=HoboDeck
+Comment=Set up your touchscreen deck
+Exec=hobodeck
+Icon=io.github.kghunt.HoboDeck
+Categories=Utility;
+StartupNotify=true

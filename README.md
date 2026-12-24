@@ -6,7 +6,7 @@ Set up pages of tiles that show live readings from your PC and run anything at a
 mute, screenshots, apps, timers, macros, toggles and webhooks, the song playing, the weather, your next event and
 your smart lights. Pages can switch by themselves to suit the app or game in use, and a Discord page sets the volume of everyone in your call and of
 the game you are playing. It runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows
-tray app, and needs no account or subscription.
+tray app or a [Linux app](linux/README.md), and needs no account or subscription.
 
 <p>
   <img src="docs/main-page.jpg" width="49%" alt="A Main page of icon tiles that open other pages, with a back button named Discord and a forward button named Stats at the top">
@@ -43,9 +43,11 @@ tray app, and needs no account or subscription.
   an ESP32 on the back. For example, [this USB-C one on Amazon UK](https://www.amazon.co.uk/dp/B0F24X83FC), the board HoboDeck was
   built and tested on, which fits the printed [case](#case). The case is made for the **USB-C** version.
 - A USB cable that carries data, not just power.
-- A Windows 10 or 11 PC (64-bit).
+- A Windows 10 or 11 PC (64-bit), or a Linux PC (see [HoboDeck on Linux](linux/README.md)).
 
 ## Setting up
+
+This is for Windows. On Linux, follow [HoboDeck on Linux](linux/README.md) instead.
 
 1. Download `HoboDeck.zip` from the [latest release](../../releases/latest) and unzip it into a folder of its own.
    HoboDeck keeps its settings beside the exe. Run `HoboDeck.exe`; it lives in the tray, by the clock.

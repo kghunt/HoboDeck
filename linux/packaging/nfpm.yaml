@@ -1,0 +1,48 @@
+# One description for .deb, .rpm and Arch packages. build.sh fills build/ and runs nfpm on this.
+name: hobodeck
+arch: all
+version: ${VERSION}
+release: "1"
+section: utils
+priority: optional
+maintainer: kghunt <kghunt@users.noreply.github.com>
+description: |
+  Touchscreen control panel on a cheap ESP32 display
+  Sets up pages of tiles on an ESP32 touchscreen deck: live readings,
+  shortcuts, sounds, macros, OBS, Discord call volumes and more.
+homepage: https://github.com/kghunt/HoboDeck
+license: MIT
+scripts:
+  postinstall: postinstall.sh
+  preremove: preremove.sh
+contents:
+  - {dst: /usr/lib/hobodeck, type: dir}
+  - {dst: /usr/lib/hobodeck/hobodeck, type: dir}
+  - {src: build/app/__main__.py, dst: /usr/lib/hobodeck/__main__.py, file_info: {mode: 0644}}
+  - {src: build/app/hobodeck/*, dst: /usr/lib/hobodeck/hobodeck/, file_info: {mode: 0644}}
+  - {src: hobodeck, dst: /usr/bin/hobodeck, file_info: {mode: 0755}}
+  - {src: io.github.kghunt.HoboDeck.desktop, dst: /usr/share/applications/io.github.kghunt.HoboDeck.desktop, file_info: {mode: 0644}}
+  - {src: io.github.kghunt.HoboDeck.metainfo.xml, dst: /usr/share/metainfo/io.github.kghunt.HoboDeck.metainfo.xml, file_info: {mode: 0644}}
+  - {src: build/icon.png, dst: /usr/share/icons/hicolor/256x256/apps/io.github.kghunt.HoboDeck.png, file_info: {mode: 0644}}
+  - {src: 70-hobodeck.rules, dst: /usr/lib/udev/rules.d/70-hobodeck.rules, file_info: {mode: 0644}}
+  - {src: hobodeck.conf, dst: /usr/lib/modules-load.d/hobodeck.conf, file_info: {mode: 0644}}
+  - {src: ../../LICENSE.txt, dst: /usr/share/doc/hobodeck/copyright, file_info: {mode: 0644}}
+  - {src: build/THIRD-PARTY-NOTICES.txt, dst: /usr/share/doc/hobodeck/THIRD-PARTY-NOTICES.txt, file_info: {mode: 0644}}
+overrides:
+  deb:
+    depends: [python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.2), gir1.2-gstreamer-1.0, gstreamer1.0-plugins-good, python3-serial,
+              python3-pil, python3-websocket, python3-dateutil, pulseaudio-utils, libxkbcommon0, xdg-utils, adwaita-icon-theme, librsvg2-common]
+    recommends: [gir1.2-secret-1, esptool, iputils-ping]
+  rpm:     # for Fedora and openSUSE, whose names for some of these differ
+    depends: [python3 >= 3.10, python3-gobject, python3-pyserial, python3-websocket-client, (python3-pillow or python3-Pillow),
+              (python3-dateutil or python3-python-dateutil), gtk4, libadwaita, (gstreamer1-plugins-good or gstreamer-plugins-good),
+              (libxkbcommon or libxkbcommon0), pulseaudio-utils, xdg-utils, adwaita-icon-theme, (gdk-pixbuf-loader-rsvg if libzypp),
+              (typelib-1_0-Gtk-4_0 if libzypp), (typelib-1_0-Adw-1 if libzypp), (typelib-1_0-Gst-1_0 if libzypp), (typelib-1_0-Secret-1 if libzypp)]
+    recommends: [libsecret, (esptool or python3-esptool), iputils]
+  archlinux:
+    depends: [python, python-gobject, gtk4, "libadwaita>=1.2", gst-plugins-base, gst-plugins-good, esptool, python-pyserial, python-pillow, python-websocket-client, python-dateutil,
+              libpulse, libxkbcommon, xdg-utils, libsecret, iputils, adwaita-icon-theme, librsvg]
+rpm:
+  group: Applications/System
+archlinux:
+  packager: kghunt <kghunt@users.noreply.github.com>
