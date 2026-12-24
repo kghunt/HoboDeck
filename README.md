@@ -172,7 +172,7 @@ zero).
 | **Keyboard shortcut** | Click the box, then press the shortcut (Backspace clears it). It goes to the window in front, so it works in games. The list under it has common ones Windows will not let you record by pressing them: Xbox Game Bar's **Record that** (Win+Alt+G, the last 30 s), recording and screenshots, AMD **Save Instant Replay** (Ctrl+Shift+S), the Steam overlay, Alt+Tab, Task Manager, clipboard history and more. |
 | **Media control** | Play/pause, next, previous, stop, volume up or down. |
 | **Now playing** | The song or video from Spotify, YouTube and most other players and browsers, with its picture. Tap to pause or play. |
-| **Mute PC sound**, **Mute microphone** | Lit while muted. |
+| **Mute PC sound**, **Mute microphone** | Lit while muted, and the usual icon is then crossed out. |
 | **App volume** | One app's volume: tap the top half for louder, the bottom for quieter, hold to mute. Choose an app, or let it follow whichever browser or music app is playing. A browser has one volume for all its tabs. |
 | **Game volume** | The game you are playing, as on the Discord page: tap the top half for louder, the bottom for quieter, hold to mute. |
 | **OBS** | Streaming, recording, pause, replay buffer, virtual camera, a scene or an audio source's mute. See [OBS](#obs). |

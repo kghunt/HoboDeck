@@ -114,7 +114,7 @@ namespace HoboDeck
                 case "keys": return "g:E765";
                 case "media":
                     return arg == "Next" ? "g:E893" : arg == "Previous" ? "g:E892" : arg == "Stop" ? "g:E71A" : arg.StartsWith("Volume") ? "g:E767" : "g:E768";
-                case "mute": return "g:E74F";
+                case "mute": return "g:E767";
                 case "mic": case "dmic": return "g:E720";
                 case "open": return arg.StartsWith("http") ? "g:E774" : arg.StartsWith("steam:") ? "g:E7FC" : "g:E8E5";
                 case "audioout": return "g:E7F6";
@@ -132,7 +132,7 @@ namespace HoboDeck
                 case "weather": return "s:2601";
                 case "obs":
                     return arg == "record" ? "g:E7C8" : arg == "pause" ? "g:E769" : arg == "replay" ? "g:E74E" : arg == "buffer" ? "g:E72C" : arg == "cam" ? "g:E722"
-                         : arg.StartsWith("mute|") ? "g:E74F" : arg.StartsWith("scene|") ? "g:E7F4" : "g:E714";
+                         : arg.StartsWith("mute|") ? "g:E767" : arg.StartsWith("scene|") ? "g:E7F4" : "g:E714";
                 case "playing": return "g:EC4F";
                 case "steam": return Steam.IconFor(arg);
                 case "ha":
@@ -140,6 +140,13 @@ namespace HoboDeck
                 case "twitch": return arg == "clip" ? "g:E8B2" : arg == "marker" ? "g:E7C1" : arg.StartsWith("say|") ? "g:E8BD" : "";
                 default: return "";
             }
+        }
+
+        // The icon of a tile that mutes, while what it mutes is muted. Null for tiles that do something else.
+        public static string Muted(TileDef t)
+        {
+            if (t.Kind == "mic" || t.Kind == "dmic") return "g:F781";
+            return t.Kind == "mute" || (t.Kind == "obs" && (t.Arg ?? "").StartsWith("mute|")) ? "g:E74F" : null;
         }
 
         public static string Resolve(TileDef t) { return t.Icon == "auto" ? For(t) : t.Icon ?? ""; }

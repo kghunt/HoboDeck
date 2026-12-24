@@ -1033,6 +1033,7 @@ namespace HoboDeck
                     lit = ms < 0 && why != null;   // stands out when the address stops answering
                     break;
             }
+            if (lit && t.Icon == "auto") picture = Icons.Get(Icons.Muted(t));
             if (Extras.IsExtra(t.Kind) || Services.Has(t.Kind))
             {
                 TileView v = Extras.IsExtra(t.Kind) ? extras.Describe(id, t) : services.Describe(t);
