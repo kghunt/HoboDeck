@@ -66,6 +66,7 @@ namespace HoboDeck
                 case "ha": return "home-assistant";
                 case "twitch": return "twitch";
                 case "steam": return "steam";
+                case "epic": return "epic-games";
                 case "obs": return "obs";
                 case "sound": case "soundstop": return "sounds";
                 case "calllive": case "callmic": case "callsnd": return "call-audio";

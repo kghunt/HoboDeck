@@ -1,22 +1,16 @@
-**Pictures that fill a whole tile.**
+**Epic Games tiles, on Windows.**
 
-**On both**
+Set a square to **Epic Games** and choose what it does. There is no account to link: HoboDeck reads the list of games Epic's launcher keeps on your PC.
 
-- **A picture can now cover the whole tile,** with no label and no space around it. Click a tile's **Icon** button and choose **Fill the tile...**. The middle of the picture is used, so nearly square ones work best.
-- A tile that shows a reading, such as a clock, keeps it in a strip along the bottom.
-- The deck keeps the pictures itself, so after the first time they appear without being sent again.
+- **Play a game** you pick from a list. The tile has the game's own icon and lights up while you play.
+- **Close a game:** hold its play tile, and hold it again if it needs forcing. It closes the game straight away, so save first.
+- **Last game played,** and the two before it. Epic does not keep this, so HoboDeck remembers the games it sees you play from now on.
+- **Open the library or the store** in Epic's launcher.
+- **A page can appear while you play an Epic game:** use **Add...** beside **Show with these apps**.
 
-**This needs new deck firmware, 18.** HoboDeck offers it when the deck connects, or use **Install firmware on deck...** in Settings. From firmware 13 there are no buttons to press. Until then the deck shows a small picture and the label.
+**Please tell us how it goes.** These tiles have only been tested with made-up games so far, not with a real one from Epic. If something is wrong, please [say](https://github.com/kghunt/HoboDeck/issues), with the name of the game and what the tile said.
 
-**On Windows**
-
-- If the deck's firmware is too old when you choose a picture, HoboDeck offers to update it there and then.
-
-**On Linux**
-
-- **Hold a game's Steam tile once to close it,** as on Windows. If the game is still open after a few seconds, hold it again to force it. It closes the game straight away, so save first.
-- **Copy or move a page to another deck,** with the new button under the list of pages.
-- These changes have only been partly tested on Linux, and not yet with its real window, a real deck or a game. Please [say](https://github.com/kghunt/HoboDeck/issues) if something is wrong.
+The deck needs no new firmware if it already has 18, from v1.27. The Linux app has no changes in this version, and shows Epic tiles from a shared page as empty squares.
 
 **To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 

@@ -186,6 +186,7 @@ zero).
 | **Home Assistant** | A light, switch, scene, script or sensor. See [Home Assistant](#home-assistant). |
 | **Twitch** | Viewers, followers, a clip, a marker or a chat message. See [Twitch](#twitch). |
 | **Steam** | Plays or closes a game you pick from a list, and shows your last games, updates, friends and more. See [Steam](#steam). |
+| **Epic Games** | Plays or closes an Epic game you pick from a list, or starts the last one you played. Windows only. See [Epic Games](#epic-games). |
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
@@ -281,6 +282,19 @@ what it does.
 - **Updates** counts the games waiting for one. Tap it for Steam's downloads.
 - **Friends, library, downloads and Big Picture** open in Steam, and three more show you as online, away or invisible.
 
+### Epic Games
+
+On Windows only. There is nothing to connect: HoboDeck reads the list of games Epic's launcher keeps on this PC. Set a square to **Epic Games** and
+choose what it does.
+
+- **Play a game:** pick one of your installed games. The tile has the game's own icon, and lights up while you play it.
+- **Close a game:** a play tile does this when you hold it, unless you had set **When held** already. It works as it does
+  for [Steam](#steam) games: save first, and hold it again if the tile says **Hold to force it**.
+- **Last game played,** and the two before it. Epic does not keep this, so HoboDeck remembers the games it sees you play.
+- **Library and store** open in Epic's launcher.
+
+Epic does not share friends, player counts or waiting updates with other apps, so there are no tiles for those.
+
 To bring up a page while you play a game, see [Pages for apps and games](#pages-for-apps-and-games).
 
 ### Calendar
@@ -335,7 +349,7 @@ microphone yourself.
 
 Under the squares, **Show with these apps** takes programs such as `photoshop.exe` or `SnowRunner.exe`, separated by
 commas, or click **Add...** and pick an open app or one of your
-Steam games. The deck shows that page while the app is in front, or while its
+Steam or Epic games. The deck shows that page while the app is in front, or while its
 game is being played, then goes back to the page you were on (unless you changed page in the meantime).
 
 ### Backup and sharing

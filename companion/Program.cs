@@ -112,6 +112,7 @@ namespace HoboDeck
         public string HaHost = "", HaEnc;                   // Home Assistant's address, and the access token
         public string TwitchId = "", TwitchAccessEnc, TwitchRefreshEnc;
         public string CalendarEnc;                          // calendar addresses, one to a line; anyone with one can read the calendar
+        public List<string> EpicPlayed = new List<string>();   // ids of Epic games, the last one played first
         public string SkipVersion = "";   // a release the user chose to skip, such as v1.8
         public List<DeckProfile> Profiles = new List<DeckProfile>();
         public List<TilePage> Pages = new List<TilePage>();   // of every deck
@@ -127,6 +128,7 @@ namespace HoboDeck
             if (c.Pages == null) c.Pages = new List<TilePage>();
             c.Pages.RemoveAll(p => p == null);
             foreach (TilePage p in c.Pages) p.Normalise();
+            if (c.EpicPlayed == null) c.EpicPlayed = new List<string>();
             if (c.Profiles == null) c.Profiles = new List<DeckProfile>();
             c.Profiles.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Name));
             if (c.Profiles.Count == 0) c.Profiles.Add(new DeckProfile { Discord = c.DiscordEnabled });   // from before there were profiles
@@ -140,6 +142,19 @@ namespace HoboDeck
         [ScriptIgnore] public bool IsNew { get; private set; }   // no settings file yet: the first time on this PC
         [ScriptIgnore] public bool DiscordReady { get { return !string.IsNullOrEmpty(ClientId); } }   // it has been set up
         [ScriptIgnore] public bool DiscordShown { get { lock (gate) return DiscordReady && Profiles.Exists(p => p.Discord); } }   // on any deck
+
+        public List<string> EpicNow { get { lock (gate) return new List<string>(EpicPlayed); } }
+        public void PlayedEpic(string id)
+        {
+            lock (gate)
+            {
+                if (EpicPlayed.Count > 0 && EpicPlayed[0] == id) return;
+                EpicPlayed.Remove(id);
+                EpicPlayed.Insert(0, id);
+                if (EpicPlayed.Count > 20) EpicPlayed.RemoveRange(20, EpicPlayed.Count - 20);
+                Save();
+            }
+        }
 
         // The list is replaced, never changed in place, so readers can keep the one they got.
         public List<TilePage> PagesNow { get { lock (gate) return Pages; } }
@@ -878,7 +893,7 @@ namespace HoboDeck
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "gamevol") { games.Apply(action); return; }
             if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
-            if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg, held))) menu = null;   // stay open for the second tap
+            if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg, held)) || (t.Kind == "epic" && services.Epic.Asks(id, t.Arg, held))) menu = null;   // stay open for the second tap
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
@@ -886,22 +901,24 @@ namespace HoboDeck
             if (service && !Services.Tappable(t)) return;
             Log.Write("tile " + t.Kind);
             if (menu != null && view.Sub == menu) view.Sub = null;
+            bool game = t.Kind == "steam" || t.Kind == "epic";
+            Func<bool> stillOpen = () => t.Kind == "epic" ? services.Epic.StillOpen() : services.Steam.StillOpen();
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
+                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : t.Kind == "epic" ? services.Epic.Tap(id, t.Arg, held) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 if (note != null && held) note = note.Replace("Tap again", "Hold again");
                 lock (notes)
-                    if (note != null) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(t.Kind == "steam" && note.Contains(" again to ") ? Steam.AskFor : 2));
+                    if (note != null) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(game && note.Contains(" again to ") ? GameCloser.AskFor : 2));
                     else notes.Remove(tile);   // such as "Tap again", now that it has been
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
                 decks.Refresh();
-                if (t.Kind != "steam" || note != "Closing") return;
+                if (!game || note != "Closing") return;
                 // Some games take their time, and some ask or ignore it: say so, as the next try forces them.
-                for (int i = 0; i < 16 && services.Steam.StillOpen(); i++) Thread.Sleep(500);
-                bool open = services.Steam.StillOpen();
-                Log.Write("steam: the game " + (open ? "is still open" : "has closed"));
-                lock (notes) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(!open ? "Closed" : held ? "Hold to force it" : "Tap to force it", DateTime.UtcNow.AddSeconds(open ? Steam.ForceFor - 10 : 2));
+                for (int i = 0; i < 16 && stillOpen(); i++) Thread.Sleep(500);
+                bool open = stillOpen();
+                Log.Write(t.Kind + ": the game " + (open ? "is still open" : "has closed"));
+                lock (notes) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(!open ? "Closed" : held ? "Hold to force it" : "Tap to force it", DateTime.UtcNow.AddSeconds(open ? GameCloser.ForceFor - 10 : 2));
                 decks.Refresh();
             });
         }
@@ -1165,6 +1182,8 @@ namespace HoboDeck
                 {
                     List<AudioSession> sessions = Audio.Sessions();
                     if (games.Poll(sessions) | apps.Poll(sessions)) decks.Refresh();
+                    GameState playing = games.Current;
+                    services.Epic.Saw(playing == null ? null : playing.Path);
                 }
                 catch (Exception e) { Log.Write("game: " + e.Message); }
                 Thread.Sleep(1500);
@@ -1194,12 +1213,12 @@ namespace HoboDeck
                         // Setting HoboDeck up should not change the page being set up.
                         if (front == null || string.Equals(front, AppWindows.Own, StringComparison.OrdinalIgnoreCase)) continue;
                     }
-                    string game = CurrentGame(), steam = Steam.InPages(pages) ? services.Steam.NowPlaying() : null;
+                    string game = CurrentGame(), steam = Steam.InPages(pages) ? services.Steam.NowPlaying() : null, epic = Epic.InPages(pages) ? services.Epic.NowPlaying() : null;
                     foreach (Deck d in decks.Now)
                     {
                         DeckView v = d.View;
                         DeckPages own = PagesOf(v);
-                        string exe = !config.ScreenOf(v.Id).FollowApps ? null : own.Find(p => p.Plays(front)) >= 0 ? front : own.Find(p => p.Plays(game)) >= 0 ? game : own.Find(p => p.Plays(steam)) >= 0 ? steam : null;
+                        string exe = !config.ScreenOf(v.Id).FollowApps ? null : own.Find(p => p.Plays(front)) >= 0 ? front : own.Find(p => p.Plays(game)) >= 0 ? game : own.Find(p => p.Plays(steam)) >= 0 ? steam : own.Find(p => p.Plays(epic)) >= 0 ? epic : null;
                         // Seen twice running, so that passing through the taskbar or Alt+Tab changes nothing.
                         bool steady = string.Equals(exe, v.AppSeen, StringComparison.OrdinalIgnoreCase);
                         v.AppSeen = exe;

@@ -2,7 +2,6 @@
 // in to. Only the number of people playing a game is asked for online, which Steam gives to anyone.
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -281,37 +280,11 @@ namespace HoboDeck
 
         // ---- Taps ----
 
-        // Holding a tile is deliberate, so it closes the game at once. A tap could be a slip, so it needs a second one.
-        public const int AskFor = 30;    // seconds to tap again in
-        public const int ForceFor = 90;  // seconds in which the next try forces a game that did not go when asked
-        string askedBy;                // the tile waiting for a second tap
-        DateTime askedUntil;
-        readonly HashSet<int> told = new HashSet<int>();   // programs already asked to close
-        DateTime toldAt = DateTime.MinValue;
+        readonly GameCloser closer = new GameCloser("steam");
 
         // Would this tap only ask for a second one?
-        public bool Asks(string tile, string arg, bool held)
-        {
-            return !held && What(arg) == "close" && ToClose(arg) != null && !StillOpen() && (askedBy != tile || DateTime.UtcNow > askedUntil);
-        }
-
-        // Is a game that was asked to close a moment ago still here?
-        public bool StillOpen()
-        {
-            int[] ids;
-            lock (told)
-            {
-                if (DateTime.UtcNow - toldAt > TimeSpan.FromSeconds(ForceFor)) return false;
-                ids = new int[told.Count];
-                told.CopyTo(ids);
-            }
-            return Array.Exists(ids, id => {
-                try { using (Process p = Process.GetProcessById(id)) return !p.HasExited; }
-                catch (ArgumentException) { return false; }                              // gone
-                catch (System.ComponentModel.Win32Exception) { return true; }            // there, but not ours to look at
-                catch (InvalidOperationException) { return false; }
-            });
-        }
+        public bool Asks(string tile, string arg, bool held) { return What(arg) == "close" && ToClose(arg) != null && closer.Asks(tile, held); }
+        public bool StillOpen() { return closer.StillOpen(); }
 
         static string ToClose(string arg)
         {
@@ -347,52 +320,12 @@ namespace HoboDeck
             return "Starting";
         }
 
-        // Asks the game to close, as its X would. One that has not gone by the next time is made to.
         string Close(string tile, string arg, bool held)
         {
             string id = ToClose(arg);
             if (id == null) return "Not running";
             SteamGame game = Read().Find(g => g.Id == id);
-            if (game == null || game.Folder == null) { Log.Write("steam: the game's folder is not known"); return "Cannot close it"; }
-            List<Process> open = InFolder(game.Folder);
-            try
-            {
-                if (open.Count == 0) { Log.Write("steam: found none of the game's programs"); return "Cannot find it"; }
-                bool force = StillOpen();
-                if (Asks(tile, arg, held))
-                {
-                    askedBy = tile;
-                    askedUntil = DateTime.UtcNow.AddSeconds(AskFor);
-                    return "Tap again to close";
-                }
-                askedBy = null;
-                int sent = 0;
-                lock (told) told.Clear();
-                foreach (Process p in open)
-                    try
-                    {
-                        if (force) { p.Kill(); lock (told) told.Add(p.Id); sent++; }
-                        else if (p.CloseMainWindow()) { lock (told) told.Add(p.Id); sent++; }
-                    }
-                    catch (InvalidOperationException) { }          // it has just gone
-                    catch (System.ComponentModel.Win32Exception e) { Log.Write("steam: " + e.Message); }
-                lock (told) toldAt = DateTime.UtcNow;
-                Log.Write("steam: " + (force ? "forced " : "asked ") + sent + " of " + open.Count + " programs to close");
-                return sent > 0 ? "Closing" : force ? "It will not close" : "No window to close";
-            }
-            finally { foreach (Process p in open) p.Dispose(); }
-        }
-
-        static List<Process> InFolder(string folder)
-        {
-            var found = new List<Process>();
-            foreach (Process p in Process.GetProcesses())
-            {
-                string path = p.Id <= 4 ? null : HoboDeck.Games.PathOf((uint)p.Id);
-                if (path != null && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) found.Add(p);
-                else p.Dispose();
-            }
-            return found;
+            return closer.Close(tile, game == null ? null : game.Folder, held);
         }
 
         // ---- Pages for games ----

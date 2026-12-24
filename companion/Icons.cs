@@ -117,7 +117,7 @@ namespace HoboDeck
                     return arg == "Next" ? "g:E893" : arg == "Previous" ? "g:E892" : arg == "Stop" ? "g:E71A" : arg.StartsWith("Volume") ? "g:E767" : "g:E768";
                 case "mute": return "g:E767";
                 case "mic": case "dmic": return "g:E720";
-                case "open": return arg.StartsWith("http") ? "g:E774" : arg.StartsWith("steam:") ? "g:E7FC" : "g:E8E5";
+                case "open": return arg.StartsWith("http") ? "g:E774" : arg.StartsWith("steam:") || arg.StartsWith("com.epicgames.launcher:") ? "g:E7FC" : "g:E8E5";
                 case "audioout": return "g:E7F6";
                 case "macro": return "g:E945";
                 case "toggle": return "g:E7E8";
@@ -136,6 +136,7 @@ namespace HoboDeck
                          : arg.StartsWith("mute|") ? "g:E767" : arg.StartsWith("scene|") ? "g:E7F4" : "g:E714";
                 case "playing": return "g:EC4F";
                 case "steam": return Steam.IconFor(arg);
+                case "epic": return Epic.IconFor(arg);
                 case "ha":
                     return arg.StartsWith("light.") ? "g:EA80" : arg.StartsWith("lock.") ? "g:E72E" : arg.StartsWith("scene.") || arg.StartsWith("script.") ? "g:E945" : arg.Contains("sensor.") ? "" : "g:E7E8";
                 case "twitch": return arg == "clip" ? "g:E8B2" : arg == "marker" ? "g:E7C1" : arg.StartsWith("say|") ? "g:E8BD" : "";
@@ -244,6 +245,22 @@ namespace HoboDeck
             {
                 b.Save(m, ImageFormat.Png);
                 return "i:" + Convert.ToBase64String(m.ToArray());
+            }
+        }
+
+        // A program's own icon, as a setting. Null when it has none.
+        public static string FromProgram(string path)
+        {
+            using (Icon i = Icon.ExtractAssociatedIcon(path))
+            {
+                if (i == null) return null;
+                using (Bitmap whole = i.ToBitmap())
+                using (Bitmap b = Fit(whole, IconData.Size))
+                using (var m = new MemoryStream())
+                {
+                    b.Save(m, ImageFormat.Png);
+                    return "i:" + Convert.ToBase64String(m.ToArray());
+                }
             }
         }
 
