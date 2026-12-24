@@ -53,6 +53,9 @@ class TrayIcon(unittest.TestCase):
         self.assertEqual(len(bytes(data)), w * h * 4)
         self.assertGreater(max(bytes(data)[::4]), 200)      # there is something to see
 
+        self.assertEqual(p["ToolTip"][1], p["IconPixmap"])
+        self.assertEqual(tray.pixmap("").unpack(), [])      # as for an installed icon, which goes by its name
+
         first, (root, props, kids) = self.ask(tray.MENU, MENU, "GetLayout", GLib.Variant("(iias)", (0, -1, [])))
         self.assertEqual([k[1].get("label", "-") for k in kids], ["No deck connected", "-", "Tiles__1...", "Quit"])
         self.assertEqual([k[1].get("enabled") for k in kids], [False, None, True, True])

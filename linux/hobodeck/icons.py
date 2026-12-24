@@ -46,7 +46,8 @@ SYMBOLS = [
 ]
 WEATHER = {"2601": "weather-overcast", "2600": "weather-clear", "1F319": "weather-clear-night", "1F32B": "weather-fog",
            "26A1": "weather-storm", "2744": "weather-snow", "1F327": "weather-showers"}
-THEMES = {**{code: names.split() for code, title, names in SYMBOLS}, **{c: [n, "weather-overcast"] for c, n in WEATHER.items()}}
+THEMES = {**{code: names.split() for code, title, names in SYMBOLS}, **{c: [n, "weather-overcast"] for c, n in WEATHER.items()},
+          "F781": ["microphone-disabled", "microphone-sensitivity-muted"]}     # only for a muted microphone
 
 _gate = threading.RLock()
 _made = {}                 # by setting
@@ -181,10 +182,15 @@ def from_file(path):
     return "i:" + base64.b64encode(out.getvalue()).decode()
 
 
+def muted(kind, on):
+    """The icon of a tile that mutes, when what it mutes is muted; otherwise None, for its usual one."""
+    return get("g:F781" if kind in ("mic", "dmic") else "g:E74F") if on else None
+
+
 def usual(t):
     """The usual icon for what a tile does."""
     kind, arg = t["Kind"], t["Arg"]
-    fixed = {"screenshot": "E722", "snip": "E7A8", "keys": "E765", "mute": "E74F", "mic": "E720", "dmic": "E720", "audioout": "E7F6",
+    fixed = {"screenshot": "E722", "snip": "E7A8", "keys": "E765", "mute": "E767", "mic": "E720", "dmic": "E720", "audioout": "E7F6",
              "macro": "E945", "toggle": "E7E8", "webhook": "E71B", "sound": "EC4F", "soundstop": "E71A", "whisper": "E767", "submenu": "E8B7",
              "callmenu": "E716", "calllive": "E717", "calendar": "E787", "playing": "EC4F"}
     if kind == "weather":
@@ -197,7 +203,7 @@ def usual(t):
         code = {"prev": "E76B", "discord": "E8BD", "": "E76C"}.get(arg, "E8AB")
     elif kind == "obs":
         code = {"record": "E7C8", "pause": "E769", "replay": "E74E", "buffer": "E72C", "cam": "E722"}.get(arg) or \
-               ("E74F" if arg.startswith("mute|") else "E7F4" if arg.startswith("scene|") else "E714")
+               ("E767" if arg.startswith("mute|") else "E7F4" if arg.startswith("scene|") else "E714")
     elif kind == "steam":
         from . import steam
         what, own = tiles.steam_what(arg), steam.picture(tiles.steam_id(arg))

@@ -10,12 +10,14 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
-from . import audio, deck, extras, firmware, icons, keys, services, sounds, steam, system, tiles, tray
+from . import audio, deck, extras, firmware, icons, keys, services, sounds, steam, system, tiles, tray, update
 from .util import Trouble, log, spawn, why
 
 APP_ID = "io.github.kghunt.HoboDeck"
 HELP = "https://github.com/kghunt/HoboDeck/blob/main/linux/README.md"
-AUTOSTART = os.path.join(GLib.get_user_config_dir(), "autostart", "hobodeck.desktop")
+AUTOSTART = os.path.join(GLib.get_user_config_dir(), "autostart", APP_ID + ".desktop")   # so named, or the desktop does not know whose it is
+OLD_AUTOSTART = os.path.join(os.path.dirname(AUTOSTART), "hobodeck.desktop")
+DAY = 24 * 60 * 60
 CSS = """
 .tile { border-radius: 10px; padding: 8px; background: #1b1d28; color: white; border: 2px solid transparent; min-width: 118px; min-height: 92px; }
 .tile:hover { background: #262937; }
@@ -182,6 +184,11 @@ def launcher():
         return "hobodeck"
     here = os.path.expanduser("~/.local/bin/hobodeck")
     return '"%s"' % here if os.path.exists(here) else 'env "PYTHONPATH=%s" "%s" -m hobodeck' % (os.path.dirname(os.path.dirname(os.path.abspath(__file__))), sys.executable)
+
+
+def move_autostart():
+    if os.path.exists(OLD_AUTOSTART):
+        os.replace(OLD_AUTOSTART, AUTOSTART)
 
 
 def set_autostart(on):
@@ -899,7 +906,7 @@ class Window(Adw.ApplicationWindow):
                     self._draw_squares()
                     self._draw_editor()
                     self._on_deck()
-                g.add(row("Buttons", button("Edit...", lambda: GLib.idle_add(edit), "suggested-action")))
+                g.add(row("Buttons", button("Edit...", lambda: GLib.idle_add(edit, priority=GLib.PRIORITY_HIGH_IDLE), "suggested-action")))
             elif not self.config.discord_ready:
                 note("Set up Discord on the Connections page first.")
         elif kind == "page":
@@ -982,7 +989,7 @@ class Window(Adw.ApplicationWindow):
     # ---- Settings ----
 
     def _settings(self):
-        page, c, e, i = Adw.PreferencesPage(), self.config, self.engine, self.deck
+        page, c, e, i, app = Adw.PreferencesPage(), self.config, self.engine, self.deck, self.get_application()
         if i:
             s = c.screen(i)
 
@@ -1040,6 +1047,15 @@ class Window(Adw.ApplicationWindow):
             except OSError as x:
                 self.toast(str(x))
         page.add(group("Starting up", switch("Start when I sign in", os.path.exists(AUTOSTART), start, "In the background, with no window.")))
+        press = button("Check now", lambda: app.get_update() if app.newer else app.look_for_update(True))
+        news = row("HoboDeck v" + update.VERSION if update.VERSION else "HoboDeck", press)
+
+        def tell_update():
+            press.set_label("Get it..." if app.newer else "Check now")
+            news.set_subtitle("%s is available." % app.newer[0] if app.newer else "Looks for a new version once a day.")
+        tell_update()
+        page.add(group("Updates", news))
+        self.tell_update = tell_update
         self.tell_firmware = tell
         return page
 
@@ -1266,6 +1282,7 @@ class App(Adw.Application):
         self.add_main_option("background", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE, "Start without a window", None)
         self.add_main_option("demo", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE, "Show a pretend Discord call", None)
         self.told = set()
+        self.newer = None        # (tag, page) of a newer version
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -1275,7 +1292,7 @@ class App(Adw.Application):
         else:
             css.load_from_data(CSS.encode())
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        for name, work in (("quit", self.quit), ("help", lambda: Gtk.show_uri(self.window, HELP, Gdk.CURRENT_TIME)), ("update", self._update)):
+        for name, work in (("quit", self.quit), ("help", lambda: Gtk.show_uri(self.window, HELP, Gdk.CURRENT_TIME)), ("update", self._update), ("get-update", self.get_update)):
             a = Gio.SimpleAction.new(name, None)
             a.connect("activate", lambda *_, w=work: w())
             self.add_action(a)
@@ -1290,6 +1307,34 @@ class App(Adw.Application):
         self.tray = tray.Tray(APP_ID, "HoboDeck", Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).has_icon(APP_ID),
                               os.path.join(here, "../../companion/HoboDeck.ico"), self._tray_items, self.activate)
         GLib.timeout_add_seconds(3, lambda: self.tray.refresh() or True)
+        try:
+            move_autostart()
+        except OSError as e:
+            log("autostart: %s" % e)
+        if not self.engine.demo:
+            GLib.timeout_add_seconds(20, lambda: self.look_for_update() and False)
+            GLib.timeout_add_seconds(DAY, lambda: self.look_for_update() or True)
+
+    def look_for_update(self, asked=False):
+        def done(found, error):
+            if not error:
+                self.newer = found
+                self.tray.refresh()
+            if self.window:
+                self.window.tell_update()
+                if asked:
+                    self.window.toast("GitHub could not be reached: " + error if error else "%s is available" % found[0] if found else "You have the latest version")
+            c = self.engine.config
+            if found and not asked and c["UpdateTold"] != found[0]:      # once for each version
+                c.set(UpdateTold=found[0])
+                n = Gio.Notification.new("HoboDeck %s is available" % found[0])
+                n.set_body("Click to see what is new and download it.")
+                n.set_default_action("app.get-update")
+                self.send_notification("update", n)
+        in_background(update.look, done)
+
+    def get_update(self):
+        Gtk.show_uri(self.window, self.newer[1] if self.newer else update.PAGES + "latest", Gdk.CURRENT_TIME)
 
     def _tray_items(self):
         """What is going on, then what can be done, as in the Windows app's tray menu."""
@@ -1308,6 +1353,8 @@ class App(Adw.Application):
             yield name + "...", lambda n=name.lower(): self._show(n)
         if any(d.version < firmware.load()[0] for d in decks):
             yield "Update the deck's firmware...", self._update
+        if self.newer:
+            yield "Get HoboDeck %s..." % self.newer[0], self.get_update
         yield None
         yield "Quit", self.quit
 

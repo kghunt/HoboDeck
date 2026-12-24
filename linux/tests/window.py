@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import traceback
+from unittest import mock
 
 os.environ.update(HOBODECK_NO_KEYRING="1", XDG_STATE_HOME=tempfile.mkdtemp(), XDG_CONFIG_HOME=tempfile.mkdtemp())
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +57,14 @@ def steps(w):
     w.pages[0]["Tiles"][0] = tiles.new_tile("cpu")
     w.changed()
     w._choose_page(0)
+    app.newer = ("v9.9", ui.update.PAGES + "latest")
+    w.tell_update()
+    assert any(i and "v9.9" in i[0] for i in app._tray_items())
+    with mock.patch.object(ui.update, "look", return_value=None):
+        app.look_for_update(True)
+        while app.newer:
+            yield
+    w.tell_update()
     for name in ("settings", "connections", "tiles"):
         w.stack.set_visible_child_name(name)
         yield

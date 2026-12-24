@@ -19,7 +19,7 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 from dateutil import tz
 from fakedeck import FakeDeck
 
-from hobodeck import audio, config, deck, engine, extras, firmware, icons, ics, keys, obs, services, steam, system, tiles
+from hobodeck import audio, config, deck, engine, extras, firmware, icons, ics, keys, obs, services, steam, system, tiles, update
 
 T = tiles.new_tile
 
@@ -128,6 +128,20 @@ class Linking(WithDeck):
         self.assertEqual(self.tile()["detail"], "Tap to start")
         self.deck.touch("p0s0")
         until(lambda: self.tile()["detail"] == "Tap to pause" and self.tile()["lit"])
+
+    def test_mute_icons_follow_what_they_mute(self):
+        key = lambda code: icons.get("g:" + code).key
+        own = {**T("mic"), "Icon": "g:E735"}
+        self.begin(page("One", T("mute"), T("mic"), own, {**T("mute"), "Icon": ""}))
+        shown = lambda: [self.tile(i)["icon"] for i in range(4)]
+        self.assertEqual(shown(), [key("E767"), key("E720"), key("E735"), ""])
+        self.deck.touch("p0s0")
+        self.deck.touch("p0s1")
+        until(lambda: shown() == [key("E74F"), key("F781"), key("E735"), ""])      # one the user chose stays, as does none
+        until(lambda: len(self.deck.icons.get(key("F781"), {}).get("pixels", b"")) == 800)
+        self.deck.touch("p0s0")
+        self.deck.touch("p0s1")
+        until(lambda: shown()[:2] == [key("E767"), key("E720")])
 
     def test_macro_shortcut_and_missing_permission(self):
         with mock.patch.object(keys, "press") as press, mock.patch.object(keys, "prepare"):
@@ -323,6 +337,19 @@ class WithWeb(WithDeck):
 
 
 class Parts(unittest.TestCase):
+    def test_looking_for_a_new_version(self):
+        def answer(tag, *names, page=update.PAGES + "tag/x"):
+            return mock.patch.object(update.util, "http", return_value=json.dumps({"tag_name": tag, "html_url": page, "assets": [{"name": n} for n in names]}).encode())
+        self.assertTrue(update.parse(update.VERSION))
+        with mock.patch.object(update, "VERSION", "1.24"):
+            for tag, names in (("v1.24", ["a.deb"]), ("v1.24.0", ["a.deb"]), ("v1.9", ["a.deb"]), ("v1.25", ["HoboDeck.zip"]), ("v1.25-test", ["a.deb"]), (None, ["a.deb"])):
+                with answer(tag, *names):
+                    self.assertIsNone(update.look(), tag)
+            with answer("v1.100", "HoboDeck.zip", "a.rpm"):
+                self.assertEqual(update.look(), ("v1.100", update.PAGES + "tag/x"))
+            with answer("v2", "a.deb", page="https://elsewhere.test/"):
+                self.assertEqual(update.look(), ("v2", update.PAGES + "latest"))
+
     def test_pages_survive_anything(self):
         for bad in (None, 3, {}, {"Tiles": 7}, {"Tiles": [None, 3, {"Kind": "future"}, {"Kind": [], "Colour": "x", "Hold": 9}]}):
             p = tiles.normalise_page(bad)
@@ -552,6 +579,7 @@ class ObsServer(unittest.TestCase):
         self.assertEqual((o.scenes, o.inputs), (["Live", "B"], ["Mic"]))
         self.assertEqual([o.describe(a) for a in ("record", "scene|Live", "mute|Mic", "replay", "stream")],
                          [("REC 0:01:05", True), ("Showing", True), ("Muted", True), ("Buffer is off", False), ("Off air", False)])
+        self.assertEqual(icons.muted("obs", True).key, icons.get("g:E74F").key)
         self.assertEqual(o.tap("t", "stream"), "Tap again to go live")
         self.assertNotIn(("ToggleStream", {}), asked)
         self.assertIsNone(o.tap("t", "stream"))

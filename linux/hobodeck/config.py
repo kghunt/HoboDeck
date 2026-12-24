@@ -12,7 +12,7 @@ SCREEN = {"Rotation": 1, "Brightness": 100, "Gamma": 0, "Invert": True, "Name": 
 DEFAULTS = {
     "ClientId": "", "Volumes": {}, "Games": [], "NotGames": [], "Screens": {}, "SoundOutput": "", "SoundAlso": "",
     "CallOn": False, "CallMic": "", "CallMicLevel": 100, "CallSoundLevel": 100, "CallMicMuted": False, "CallSoundsMuted": False,
-    "WhisperVolume": 10, "ObsHost": "127.0.0.1:4455", "HaHost": "", "TwitchId": "", "Profiles": [], "Pages": [], "Secrets": [],
+    "WhisperVolume": 10, "ObsHost": "127.0.0.1:4455", "HaHost": "", "TwitchId": "", "Profiles": [], "Pages": [], "Secrets": [], "UpdateTold": "",
 }
 
 

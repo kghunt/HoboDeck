@@ -61,8 +61,16 @@ def middle(w):
             dx, dy = native.get_surface_transform()
             s = native.get_surface()
             x, y = x + dx + s.get_position_x(), y + dy + s.get_position_y()
-        return x, y
-    return on_main(find)
+        return round(x), round(y), w.get_width() > 0
+    # What was drawn a moment ago may not have its place yet, so wait until it has stayed in one.
+    seen, end = [on_main(find)], time.monotonic() + 5
+    while len(seen) < 4 or len(set(seen[-4:])) > 1 or not seen[-1][2]:
+        assert time.monotonic() < end, "it never settled: %s" % seen[-4:]
+        time.sleep(0.05)
+        seen.append(on_main(find))
+    if seen[0] != seen[-1]:
+        print("moved from %s to %s" % (seen[0], seen[-1]), flush=True)
+    return seen[-1][:2]
 
 
 def script(p):
@@ -105,7 +113,10 @@ def script(p):
     click(w.squares[0])
     edit = on_main(lambda: find_button(w.editor, "Edit..."))
     click(edit)
-    expect("edit a submenu's buttons", w.inside and w.inner == 0)
+    start = time.monotonic()
+    while not w.inside and time.monotonic() < start + 3:
+        time.sleep(0.01)
+    expect("edit a submenu's buttons (%.2f s late)" % (time.monotonic() - start), w.inside and w.inner == 0)
     click(w.squares[3])
     expect("click a button in the submenu", w.inner == 1)
     click(w.squares[0])

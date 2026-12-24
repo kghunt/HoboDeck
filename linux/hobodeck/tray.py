@@ -37,12 +37,17 @@ XML = """<node>
 def pixmap(path):
     """A picture in the protocol's format, for when the icon is not installed: ARGB, highest byte first."""
     from PIL import Image
+    found = []
     try:
-        im = Image.open(path).convert("RGBA").resize((48, 48))
+        with open(path, "rb") as f, Image.open(f) as im:
+            r, g, b, a = im.convert("RGBA").resize((48, 48)).split()
+        data = Image.merge("RGBA", (a, r, g, b)).tobytes()
+        # Handed over whole, as making a value of each byte takes a tenth of a second, and trays ask often.
+        whole = GLib.Variant.new_from_bytes(GLib.VariantType("ay"), GLib.Bytes.new(data), True)
+        found = [GLib.Variant.new_tuple(GLib.Variant("i", 48), GLib.Variant("i", 48), whole)]
     except OSError:
-        return []
-    raw = im.tobytes()
-    return [(im.width, im.height, b"".join(raw[i + 3:i + 4] + raw[i:i + 3] for i in range(0, len(raw), 4)))]
+        pass
+    return GLib.Variant.new_array(GLib.VariantType("(iiay)"), found)
 
 
 class Tray:
@@ -51,7 +56,7 @@ class Tray:
     def __init__(self, app_id, title, icon_installed, picture, items, open_window):
         self.id, self.title, self.items, self.open = app_id, title, items, open_window
         self.icon = app_id if icon_installed else ""
-        self.pixmap = [] if icon_installed else pixmap(picture)
+        self.pixmap = pixmap("" if icon_installed else picture)
         self.shown, self.revision, self.tip = [], 1, ""
         self.registered = False        # something is showing it
         try:
@@ -96,8 +101,9 @@ class Tray:
     def _item_get(self, bus, sender, path, interface, name):
         return {"Category": GLib.Variant("s", "Hardware"), "Id": GLib.Variant("s", self.id), "Title": GLib.Variant("s", self.title),
                 "Status": GLib.Variant("s", "Active"), "WindowId": GLib.Variant("i", 0), "IconName": GLib.Variant("s", self.icon),
-                "IconThemePath": GLib.Variant("s", ""), "IconPixmap": GLib.Variant("a(iiay)", self.pixmap),
-                "ToolTip": GLib.Variant("(sa(iiay)ss)", (self.icon, self.pixmap, self.title, GLib.markup_escape_text(self.tip))),
+                "IconThemePath": GLib.Variant("s", ""), "IconPixmap": self.pixmap,
+                "ToolTip": GLib.Variant.new_tuple(GLib.Variant("s", self.icon), self.pixmap, GLib.Variant("s", self.title),
+                                                  GLib.Variant("s", GLib.markup_escape_text(self.tip))),
                 "ItemIsMenu": GLib.Variant("b", False), "Menu": GLib.Variant("o", MENU)}[name]
 
     def _item_call(self, bus, sender, path, interface, method, args, call):

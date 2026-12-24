@@ -12,7 +12,7 @@ app=$data/hobodeck
 bin=$HOME/.local/bin/hobodeck
 desktop=$data/applications/$id.desktop
 icon=$data/icons/hicolor/256x256/apps/$id.png
-autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/hobodeck.desktop
+autostart=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$id.desktop
 rules=/etc/udev/rules.d/70-hobodeck.rules
 module=/etc/modules-load.d/hobodeck.conf
 
@@ -67,6 +67,7 @@ mkdir -p "$app" "$(dirname "$bin")" "$(dirname "$desktop")" "$(dirname "$icon")"
 rm -rf "$app/hobodeck"
 mkdir "$app/hobodeck"
 cp "$here"/hobodeck/*.py "$app/hobodeck/"
+sed -n 's/.*const string Version = "\(.*\)".*/\1/p' "$here/../companion/Updater.cs" > "$app/hobodeck/version"
 cp "$here/packaging/start.py" "$app/__main__.py"
 python3 "$app/hobodeck/firmware.py" "$here/../release/HoboDeck.zip" "$here/../HoboDeck.ino" "$app/hobodeck" || echo "No firmware was found, so decks cannot be updated from this copy."
 python3 "$here/packaging/make_icon.py" "$here/../companion/HoboDeck.ico" "$icon" || true

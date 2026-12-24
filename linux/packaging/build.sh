@@ -8,6 +8,7 @@ rm -rf build dist
 mkdir -p build/app/hobodeck dist
 cp ../hobodeck/*.py build/app/hobodeck/
 cp start.py build/app/__main__.py
+echo "$VERSION" > build/app/hobodeck/version
 ${PYTHON:-python3} ../hobodeck/firmware.py ../../release/HoboDeck.zip ../../HoboDeck.ino build/app/hobodeck
 unzip -p ../../release/HoboDeck.zip THIRD-PARTY-NOTICES.txt > build/THIRD-PARTY-NOTICES.txt
 ${PYTHON:-python3} make_icon.py ../../companion/HoboDeck.ico build/icon.png

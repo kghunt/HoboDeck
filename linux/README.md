@@ -33,7 +33,7 @@ sudo pacman -U hobodeck-*-any.pkg.tar.zst
 Then open **HoboDeck** from your apps. It lives in the system tray: closing the window leaves the deck running, and **Quit** is in the tray menu.
 Turn on **Settings > Start when I sign in** to have it start by itself.
 
-To update, install the newer package the same way. Your pages and settings are in `~/.config/hobodeck` and are kept, also if you remove it.
+HoboDeck tells you when there is a new version. To update, install the newer package the same way. Your pages and settings are in `~/.config/hobodeck` and are kept, also if you remove it.
 
 The package lets whoever is signed in at the screen use the deck, and press keys for shortcut, macro and toggle tiles. The second
 lets any program you run press keys, not only HoboDeck.
@@ -59,7 +59,7 @@ updates over USB with no buttons to press.
 | **CPU temperature and fans** | No driver or administrator needed. Some boards need a kernel module, such as `nct6775`, before fans show. |
 | **Call audio** | No virtual cable to install. Turn it on in **Settings**, then choose **HoboDeck-microphone** as the microphone in the call app. |
 | **Passwords and tokens** | Kept in the desktop's keyring, or without one in `~/.config/hobodeck/secrets.json`, which only you can read. |
-| **Updates** | Install the newer package. The app does not look for them itself. |
+| **Updates** | The app looks once a day and tells you when there is a new version. **Settings > Updates** or the notification opens its page; install the newer package from there. |
 
 Setting up [Discord](../README.md#setting-up-discord), [OBS](../README.md#obs), [Home Assistant](../README.md#home-assistant),
 [Twitch](../README.md#twitch) and your [calendar](../README.md#calendar) works as on Windows, on the **Connections** tab. Discord can be the

@@ -8,11 +8,11 @@ ubuntu|debian)
     apt-get update -q; apt-get install -qy $dist/*.deb; apt-get install -qy xvfb dbus-daemon;;
 fedora) dnf install -qy $dist/*.rpm; dnf install -qy xorg-x11-server-Xvfb dbus-daemon;;
 arch) pacman -Syu --noconfirm --noprogressbar; pacman -U --noconfirm --noprogressbar $dist/*.zst; pacman -S --noconfirm --needed --noprogressbar xorg-server-xvfb;;
-opensuse) zypper -nq --gpg-auto-import-keys refresh; zypper -nq --no-gpg-checks install $dist/*.rpm; zypper -nq install xorg-x11-server-Xvfb dbus-1-daemon python3-esptool;;
+opensuse) zypper -nq --gpg-auto-import-keys refresh; zypper -nq --no-gpg-checks install $dist/*.rpm; zypper -nq install xorg-x11-server-Xvfb dbus-1-daemon python3-esptool dejavu-fonts;;
 esac
 echo "==== installed"
 ls /usr/lib/hobodeck/hobodeck/__pycache__ | wc -l
-PYTHONPATH=/usr/lib/hobodeck python3 -c "from hobodeck import firmware; print('esptool:', firmware.esptool())"
+PYTHONPATH=/usr/lib/hobodeck python3 -c "from hobodeck import firmware; print('esptool:', firmware.esptool()); from hobodeck import update; print('version:', update.VERSION); assert update.VERSION"
 mkdir -p /w/linux
 cp -r /repo/release /repo/companion /repo/HoboDeck.ino /w/
 cp -r /repo/linux/tests /w/linux/

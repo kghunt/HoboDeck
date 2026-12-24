@@ -303,7 +303,8 @@ class Engine:
             return {"weather": self.weather, "ha": self.home, "twitch": self.twitch}[kind].describe(arg)
         if kind in ("mic", "mute"):
             muted = self.audio.muted(kind == "mic")
-            return V(detail=("No mic" if kind == "mic" else "No output") if muted is None else "Muted" if muted else "On", lit=bool(muted))
+            return V(detail=("No mic" if kind == "mic" else "No output") if muted is None else "Muted" if muted else "On", lit=bool(muted),
+                     icon=icons.muted(kind, muted))
         if kind in tiles.MENUS:
             lit = view.sub == tile
             if kind == "callmenu" and self._channel() is None:
@@ -311,10 +312,10 @@ class Engine:
             return V(detail="Tap to close" if lit else "%d in call" % len(self._people()) if kind == "callmenu" else "", lit=lit)
         if kind == "obs":
             detail, lit = self.obs.describe(arg)
-            return V(detail=detail, lit=lit)
+            return V(detail=detail, lit=lit, icon=icons.muted(kind, lit and arg.startswith("mute|")))
         if kind in ("whisper", "dmic"):
             detail, lit = self._describe_discord(kind)
-            return V(detail=detail, lit=lit)
+            return V(detail=detail, lit=lit, icon=icons.muted(kind, kind == "dmic" and lit))
         if kind == "calllive":
             return V(detail=self.call.problem or ("On" if self.call.on else "Off"), lit=self.call.on)
         if kind == "keys":
