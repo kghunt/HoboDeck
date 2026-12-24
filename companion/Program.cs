@@ -877,7 +877,7 @@ namespace HoboDeck
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "gamevol") { games.Apply(action); return; }
             if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
-            if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg))) menu = null;   // stay open for the second tap
+            if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg, held))) menu = null;   // stay open for the second tap
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
@@ -887,13 +887,20 @@ namespace HoboDeck
             if (menu != null && view.Sub == menu) view.Sub = null;
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
+                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 if (note != null && held) note = note.Replace("Tap again", "Hold again");
                 lock (notes)
                     if (note != null) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(t.Kind == "steam" && note.Contains(" again to ") ? Steam.AskFor : 2));
                     else notes.Remove(tile);   // such as "Tap again", now that it has been
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
+                decks.Refresh();
+                if (t.Kind != "steam" || note != "Closing") return;
+                // Some games take their time, and some ask or ignore it: say so, as the next try forces them.
+                for (int i = 0; i < 16 && services.Steam.StillOpen(); i++) Thread.Sleep(500);
+                bool open = services.Steam.StillOpen();
+                Log.Write("steam: the game " + (open ? "is still open" : "has closed"));
+                lock (notes) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(!open ? "Closed" : held ? "Hold to force it" : "Tap to force it", DateTime.UtcNow.AddSeconds(open ? Steam.ForceFor - 10 : 2));
                 decks.Refresh();
             });
         }

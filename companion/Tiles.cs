@@ -2355,8 +2355,8 @@ namespace HoboDeck
                 case "twitch": hint.Text = "Clips and markers need you to be live. Sign in once with Twitch setup on the Connections tab."; if (say) hint.Text = "Sent to your own chat, as you, each time you tap the tile."; break;
                 case "steam":
                     string does = Steam.What(t.Arg);
-                    hint.Text = does == "game" ? "Lists the games installed on this PC. Lit while you play it. Hold it to close the game: change that under When held."
-                              : does == "close" ? "Asks for a second " + (holding ? "hold" : "tap") + " within 10 seconds, then closes the game as its X would. If it has not gone, do it again to force it. Save first."
+                    hint.Text = does == "game" ? "Lists the games installed on this PC. Lit while you play it. Hold it to close the game, so save first: change that under When held."
+                              : does == "close" ? (holding ? "Closes the game straight away" : "Asks for a second tap, then closes the game") + ", as its X would, so save first. If it is still open after a few seconds, do it again to force it."
                               : does == "players" ? "How many people are playing it now, from Steam. Checked every minute."
                               : does == "updates" ? "How many of your games are waiting for an update. Tap to open Steam's downloads."
                               : does.StartsWith("recent|") ? "Shows and starts the game you played last, or one before it. Put several in a submenu for a list of recent games."

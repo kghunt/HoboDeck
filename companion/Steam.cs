@@ -281,14 +281,37 @@ namespace HoboDeck
 
         // ---- Taps ----
 
-        public const int AskFor = 10;  // seconds to tap again in: long enough to look up from a game
+        // Holding a tile is deliberate, so it closes the game at once. A tap could be a slip, so it needs a second one.
+        public const int AskFor = 30;    // seconds to tap again in
+        public const int ForceFor = 90;  // seconds in which the next try forces a game that did not go when asked
         string askedBy;                // the tile waiting for a second tap
         DateTime askedUntil;
         readonly HashSet<int> told = new HashSet<int>();   // programs already asked to close
-        DateTime toldAt;
+        DateTime toldAt = DateTime.MinValue;
 
         // Would this tap only ask for a second one?
-        public bool Asks(string tile, string arg) { return What(arg) == "close" && ToClose(arg) != null && (askedBy != tile || DateTime.UtcNow > askedUntil); }
+        public bool Asks(string tile, string arg, bool held)
+        {
+            return !held && What(arg) == "close" && ToClose(arg) != null && !StillOpen() && (askedBy != tile || DateTime.UtcNow > askedUntil);
+        }
+
+        // Is a game that was asked to close a moment ago still here?
+        public bool StillOpen()
+        {
+            int[] ids;
+            lock (told)
+            {
+                if (DateTime.UtcNow - toldAt > TimeSpan.FromSeconds(ForceFor)) return false;
+                ids = new int[told.Count];
+                told.CopyTo(ids);
+            }
+            return Array.Exists(ids, id => {
+                try { using (Process p = Process.GetProcessById(id)) return !p.HasExited; }
+                catch (ArgumentException) { return false; }                              // gone
+                catch (System.ComponentModel.Win32Exception) { return true; }            // there, but not ours to look at
+                catch (InvalidOperationException) { return false; }
+            });
+        }
 
         static string ToClose(string arg)
         {
@@ -300,11 +323,11 @@ namespace HoboDeck
         public static Action<string> Launch = link => TileActions.Run(new TileDef { Kind = "open", Arg = link });
 
         // Returns a short note to show for a moment, or null.
-        public string Tap(string tile, string arg)
+        public string Tap(string tile, string arg, bool held = false)
         {
             if (Root == null) return "Steam not found";
             string what = What(arg), running;
-            if (what == "close") return Close(tile, arg);
+            if (what == "close") return Close(tile, arg, held);
             if (what == "updates") { Go("open/downloads"); return null; }
             if (Array.IndexOf(Actions, what) >= 0 && (what.StartsWith("open|") || what.StartsWith("status|")))
             {
@@ -325,7 +348,7 @@ namespace HoboDeck
         }
 
         // Asks the game to close, as its X would. One that has not gone by the next time is made to.
-        string Close(string tile, string arg)
+        string Close(string tile, string arg, bool held)
         {
             string id = ToClose(arg);
             if (id == null) return "Not running";
@@ -335,25 +358,25 @@ namespace HoboDeck
             try
             {
                 if (open.Count == 0) { Log.Write("steam: found none of the game's programs"); return "Cannot find it"; }
-                bool force = DateTime.UtcNow - toldAt < TimeSpan.FromSeconds(90) && open.Exists(p => told.Contains(p.Id));
-                if (Asks(tile, arg))
+                bool force = StillOpen();
+                if (Asks(tile, arg, held))
                 {
                     askedBy = tile;
                     askedUntil = DateTime.UtcNow.AddSeconds(AskFor);
-                    return force ? "Tap again to force it" : "Tap again to close";
+                    return "Tap again to close";
                 }
                 askedBy = null;
                 int sent = 0;
-                told.Clear();
+                lock (told) told.Clear();
                 foreach (Process p in open)
                     try
                     {
-                        if (force) { p.Kill(); sent++; }
-                        else { told.Add(p.Id); if (p.CloseMainWindow()) sent++; }
+                        if (force) { p.Kill(); lock (told) told.Add(p.Id); sent++; }
+                        else if (p.CloseMainWindow()) { lock (told) told.Add(p.Id); sent++; }
                     }
                     catch (InvalidOperationException) { }          // it has just gone
                     catch (System.ComponentModel.Win32Exception e) { Log.Write("steam: " + e.Message); }
-                toldAt = DateTime.UtcNow;
+                lock (told) toldAt = DateTime.UtcNow;
                 Log.Write("steam: " + (force ? "forced " : "asked ") + sent + " of " + open.Count + " programs to close");
                 return sent > 0 ? "Closing" : force ? "It will not close" : "No window to close";
             }

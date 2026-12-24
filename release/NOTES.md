@@ -1,23 +1,18 @@
-**A Windows installer, and a tidier window.**
+**Closing a game from its Steam tile now takes one hold.**
 
 **On Windows**
 
-- **Installer:** open `HoboDeck-Setup.msi`. It needs no admin rights, adds HoboDeck to the Start menu, and can be removed in Windows' **Settings > Apps**. If you have an unzipped HoboDeck that starts with Windows, it offers to bring your tiles, settings and connections over.
-- **A clearer window:** the pages are listed down the left of the **Tiles** tab, and only the settings a tile uses are shown. **Settings**, **Call audio** and **Connections** are grouped to match, with on/off switches.
-- **Opening HoboDeck again** shows the window of the one already running.
-- The libraries for CPU temperature and fans are now separate `.dll` files beside `HoboDeck.exe`.
+- **Hold a game's tile once to close it.** Before, you had to hold it a second time within 10 seconds, which was easy to miss, so the game stayed open. It closes the game as its X would, so save first.
+- **If the game is still open after a few seconds,** the tile says **Hold to force it**. Hold it again to do that. Some games with anti-cheat may not allow it.
+- **A tile that closes a game with a tap** still asks for a second tap, and now waits 30 seconds for it.
 
 **On Linux**
 
-- HoboDeck tells you when a new version is out.
-
-**On both**
-
-- **Mute icons follow their state:** sound, microphone, Discord mic and OBS mute tiles are crossed out only while muted.
+- Nothing new in this version. Closing a game still takes a second hold within 10 seconds.
 
 **No new firmware** if your deck already has 17, which came with v1.19.
 
-**To update on Windows:** HoboDeck v1.7 and later offer this update themselves. The first time it starts, it downloads the new `.dll` files from this page and restarts once. If you would rather have the installed version, open the installer instead: exit the old HoboDeck when it asks.
+**To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 
 **To update on Linux:** install the newer package below.
 
