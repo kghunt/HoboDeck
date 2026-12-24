@@ -9,12 +9,20 @@ Set a square to **Steam** and choose what it does. HoboDeck reads the list of ga
 - **People playing a game:** how many are on it now, across Steam.
 - **Pages for games:** **Add an app or game...** under the page list now offers your Steam games, so a page can come up while you play one.
 
+**Now on Linux too.** The same deck, firmware and page files, with an app that lives in the system tray. Download the package for your distro below:
+
+- **Ubuntu 24.04, Debian 12, Linux Mint 22 or later:** the `.deb`
+- **Fedora and openSUSE Tumbleweed:** the `.rpm`
+- **Arch and Manjaro:** the `.pkg.tar.zst`
+
+[HoboDeck on Linux](https://github.com/kghunt/HoboDeck/blob/main/linux/README.md) has the install commands and what differs from Windows. This is its first release, and some parts have had little testing with real accounts and apps.
+
 **Fixed:** GPU tiles could stay stuck until HoboDeck was restarted.
 
 **No new firmware** if your deck already has 17, which came with v1.19. HoboDeck offers the update to older decks when they connect.
 
-**To update:** HoboDeck v1.7 and later offer this update themselves. From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it. Your pages are kept.
+**To update on Windows:** HoboDeck v1.7 and later offer this update themselves. From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it. Your pages are kept.
 
-**New to HoboDeck?** Unzip it into a folder of its own, run `HoboDeck.exe`, and follow the README or the Help tab.
+**New to HoboDeck on Windows?** Unzip `HoboDeck.zip` into a folder of its own, run `HoboDeck.exe`, and follow the README or the Help tab.
 
-Needs 64-bit Windows. The Discord page and tiles need the Discord desktop app. The exe is not signed, so Windows may warn about an unknown publisher. `THIRD-PARTY-NOTICES.txt` lists the licences of the built-in libraries.
+`HoboDeck.zip` needs 64-bit Windows. The Discord page and tiles need the Discord desktop app. The exe is not signed, so Windows may warn about an unknown publisher. `THIRD-PARTY-NOTICES.txt` lists the licences of the built-in libraries.
