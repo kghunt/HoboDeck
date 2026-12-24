@@ -15,6 +15,12 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 
 ![The Discord page: a tile for each person in the call and one for the current game](docs/hobodeck.jpg)
 
+<p>
+  The Windows app, where you set it all up:<br>
+  <img src="docs/app-tiles.png" width="49%" alt="The Tiles tab: a list of pages, the six squares of the Main page, and a smart tile being set up to check whether OBS is open">
+  <img src="docs/app-settings.png" width="49%" alt="The Settings tab: the deck's name, start page and Wi-Fi, the screen, sounds, starting up and versions">
+</p>
+
 **At a glance**
 
 - Pages of six tiles, set up in a simple editor, with ready-made **examples** for the harder ones.
@@ -124,6 +130,8 @@ Turn off **Show the Discord page, before your own** on the **Tiles** tab to hide
 Open the **Tiles** tab. Changes go to the deck straight away. With more than one deck, choose which one you are working
 on at the top left; each has [its own pages](#several-decks).
 
+![The list of what a tile can do, filtered by the word music](docs/app-list.png)
+
 - **Pages:** they are listed on the left. The buttons under the list add, rename, move up, move down and delete. The buttons at
   the top left and right of the deck go back and forward a page and name the page they go to, with the page you are on
   (or your Discord call) between them. The Discord page, if shown, comes first, and after the last page comes the first
@@ -137,7 +145,8 @@ on at the top left; each has [its own pages](#several-decks).
   **Whisper** in spare squares and **More** when they do not all fit. It works with the Discord page turned off.
 - **Start on this page:** marks the page, with a star in the list, that the deck shows when HoboDeck starts or the deck is plugged in. A
   [page for an app](#pages-for-apps-and-games) still takes over while that app is in use.
-- **Squares:** click one of the six squares, then choose what it does when tapped. Drag one onto another to swap them, or onto
+- **Squares:** click one of the six squares, then choose what it does when tapped. The list is in alphabetical order, and typing in the box at
+  its top filters it, also by related words such as "music". Drag one onto another to swap them, or onto
   a page's name in the list to move it to that page. Each square also has a
   **Label** (blank uses the default), a **Colour** and an **Icon**. In portrait, the squares run two to a row.
 - **Icons:** new squares get the usual icon for what they do. Click the **Icon** button for another, for none, or for
@@ -217,6 +226,8 @@ Steam, webhooks and more. The tile shows what a tap would do now, with its icon,
 It only acts when you tap it, never by itself. **Examples...** has three to start from.
 
 ### Recording a macro
+
+![The recorder, with the steps it has made from the keys pressed](docs/app-recorder.png)
 
 Click **Record keys...** under a macro's or toggle's steps, switch to the app you want and do your keys there. They work as usual
 while the small window lists them. Then click **Stop and add**.
@@ -410,6 +421,8 @@ the app or game in use** for a deck that should stay where you put it. Decks wit
 one they are, so they share the first deck's pages until updated.
 
 ### Wi-Fi
+
+![The Wi-Fi setup window: a network, a hidden password, and a message that the deck is on Wi-Fi](docs/app-wifi.png)
 
 A deck with firmware 19 or later can use Wi-Fi in place of the cable, so it can stand anywhere with a USB charger. Set it up once, with
 the deck plugged into the PC:
