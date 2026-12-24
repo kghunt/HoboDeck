@@ -166,6 +166,16 @@ class Linking(WithDeck):
         self.assertEqual((self.tile()["icon"], self.tile()["detail"]), (icons.get(spec).key, "On"))
         until(lambda: len(self.deck.icons.get(self.tile()["icon"], {}).get("pixels", b"")) == 800)
 
+    def test_smart_tile(self):
+        smart = lambda arg, then, other, name="": tiles.normalise_tile({**T("smart", arg, name), "Sub": [then, other]})
+        self.begin(page("One", smart("time|0-24", T("page", "go|Two"), T("mic")), smart("app|nosuch-thing", T("page", "go|Two"), T("mic"), "Mine")), page("Two", T("date")))
+        self.assertEqual((self.tile(0)["label"], self.tile(0)["lit"]), ("Two", True))
+        self.assertEqual((self.tile(1)["label"], self.tile(1)["detail"], self.tile(1)["lit"]), ("Mine", "Mic", False))
+        self.deck.touch("p0s1")
+        until(lambda: self.engine.audio.muted(True))
+        self.deck.touch("p0s0")
+        until(lambda: self.tile(0).get("label") == time.strftime("%A"))
+
     def test_macro_shortcut_and_missing_permission(self):
         with mock.patch.object(keys, "press") as press, mock.patch.object(keys, "prepare"):
             self.begin(page("One", T("macro", "keys Ctrl+C\nwait 10\nmic"), T("keys", "Ctrl+Nonsense")))
@@ -493,6 +503,26 @@ class Parts(unittest.TestCase):
     def test_times(self):
         self.assertEqual([extras.duration(x) for x in ("5:00", "1:30:00", "90", "10m", "1.5h", "nope", "")], [300, 5400, 90, 600, 5400, 300, 300])
         self.assertEqual([extras.clock(x) for x in (0, 61, 3661)], ["0:00", "1:01", "1:01:01"])
+
+    def test_smart_settings(self):
+        self.assertEqual(tiles.times("9-17:30"), (540, 1050))
+        for bad in ("", "18", "x-y", "25-26", "18:60-19", "24:30-1", "1-2-3"):
+            self.assertIsNone(tiles.times(bad), bad)
+        self.assertEqual([tiles.between("22-6:30", m) for m in (23 * 60, 389, 390, 1200)], [True, True, False, False])
+        t = tiles.normalise_tile({"Kind": "smart", "Arg": "scene|Live", "Sub": [{"Kind": "obs", "Arg": "replay"}, {"Kind": "cpu"}]})
+        self.assertEqual([x["Kind"] for x in t["Sub"]], ["obs", ""])   # a reading does nothing when tapped
+        self.assertEqual((tiles.label(t), tiles.looks_at(t)), ("Save replay", "scene"))
+        self.assertEqual(len(tiles.normalise_tile(T("smart"))["Sub"]), 2)
+        self.assertEqual([k for k, _, _ in tiles.KINDS][0], "")
+        names = [n.lower() for _, n, _ in tiles.KINDS[1:]]
+        self.assertEqual(names, sorted(names))
+        self.assertTrue(system.running(os.path.basename(sys.executable)) or system.running("python3"))
+        self.assertFalse(system.running("nosuch-thing") or system.running(""))
+
+    def test_holding_a_key(self):
+        self.assertIsNone(extras.problem("hold W 800"))
+        for bad in ("hold W", "hold W 0", "hold W 99999", "hold 500", "hold Nonsense 500"):
+            self.assertEqual(extras.problem(bad), bad)
 
     def test_macros(self):
         self.assertIsNone(extras.problem("keys Ctrl+C\nwait 500\ntype hi\nopen x\nmedia Next\nmute\n---\nmic"))

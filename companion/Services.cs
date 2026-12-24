@@ -221,6 +221,8 @@ namespace HoboDeck
         Song last = new Song();
         DateTime artTried;
 
+        public bool Playing { get { string why; Song s = latest.Get(out why); return s != null && s.Title != "" && s.Playing; } }
+
         public NowPlaying() { latest = new Latest<Song>(() => last = Read(last), 1, 5); }
 
         public TileView Describe()
@@ -486,6 +488,11 @@ namespace HoboDeck
             string id = (arg ?? "").Split('|')[0];
             return Regex.IsMatch(id, @"^[a-z_]+\.[a-z0-9_]+$") ? id : null;   // it goes into an address
         }
+
+        // Is it something that is on or off, open or closed, or playing?
+        public static bool HasState(string id) { string d = id.Split('.')[0]; return d != "sensor" && d != "climate" && d != "scene" && d != "button" && d != "input_button"; }
+        // Null while that is not known.
+        public bool? On(string arg) { TileView v = Describe(arg); return Ready && Id(arg) != null ? v.Lit : (bool?)null; }
 
         static bool Senses(string domain) { return domain == "sensor" || domain == "binary_sensor" || domain == "climate"; }
         public static bool Tappable(string arg) { string id = Id(arg); return id != null && !Senses(id.Split('.')[0]); }

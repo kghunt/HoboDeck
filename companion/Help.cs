@@ -71,6 +71,7 @@ namespace HoboDeck
                 case "sound": case "soundstop": return "sounds";
                 case "calllive": case "callmic": case "callsnd": return "call-audio";
                 case "whisper": case "dmic": return "the-discord-page";
+                case "smart": return "smart-tiles";
                 case "submenu": case "callmenu": case "page": return "your-own-tiles";
                 default: return "buttons";
             }

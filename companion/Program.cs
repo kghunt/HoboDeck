@@ -578,10 +578,10 @@ namespace HoboDeck
         // Whisper and Discord mic tiles work with the Discord page turned off too.
         bool DiscordNeeded
         {
-            get { return DiscordOn || (config.DiscordReady && config.CallOn) || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind)))); }
+            get { return DiscordOn || (config.DiscordReady && config.CallOn) || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind) || Smart.NeedsDiscord(t)))); }
         }
 
-        bool ObsTiles { get { return config.PagesNow.Exists(p => p.Has(t => t.Kind == "obs")); } }
+        bool ObsTiles { get { return config.PagesNow.Exists(p => p.Has(t => t.Kind == "obs" || Smart.NeedsObs(t))); } }
         string ObsStatus() { return ObsTiles || obsSetup != null ? obs.Status : "no OBS tiles yet"; }
 
         void StartDiscord()
@@ -888,6 +888,13 @@ namespace HoboDeck
                 t = t.Hold;
                 id += "h";
             }
+            if (t.Kind == "smart")
+            {
+                bool yes = Holds(t, true);
+                Log.Write("smart tile: " + Smart.What(t.Arg) + (yes ? " yes" : " no"));
+                t = Smart.Part(t, yes);
+                id += yes ? "t" : "e";
+            }
             if (t.Kind == "page") { GoToPage(view, t.Arg); return; }
             if (TileKinds.IsMenu(t.Kind)) { view.CallPage = 0; view.Sub = view.Sub == id ? null : id; return; }
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
@@ -921,6 +928,28 @@ namespace HoboDeck
                 lock (notes) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(!open ? "Closed" : held ? "Hold to force it" : "Tap to force it", DateTime.UtcNow.AddSeconds(open ? GameCloser.ForceFor - 10 : 2));
                 decks.Refresh();
             });
+        }
+
+        // Is a smart tile's If true now? fresh: do not make do with a look from up to a second ago.
+        bool Holds(TileDef t, bool fresh)
+        {
+            string detail = Smart.Detail(t.Arg);
+            switch (Smart.What(t.Arg))
+            {
+                case "app": return Smart.Running(detail, fresh);
+                case "front": return Smart.Same(AppWindows.Front(), detail);
+                case "game": return games.Current != null;
+                case "playing": return services.Playing.Playing;
+                case "mic": return AudioEndpoint.Muted(true) == true;
+                case "mute": return AudioEndpoint.Muted(false) == true;
+                case "time": return Smart.Between(detail, DateTime.Now.TimeOfDay);
+                case "call": return demo != null || discord.ChannelName != null;
+                case "dmic": return demo != null ? demoMuted : discord.SelfMuted == true;
+                case "obs": return obs.Is(detail, false);
+                case "scene": return obs.Is(detail, true);
+                case "ha": return services.Home.On(detail) == true;
+                default: return false;
+            }
         }
 
         // On or off; when Discord has been moved off the mix, a tap moves it back instead.
@@ -1062,6 +1091,14 @@ namespace HoboDeck
                     else if (t.Kind == "callmenu") detail = (demo ?? discord.People()).Count + " in call";
                     break;
                 case "calllive": detail = call.Short(out lit); break;
+                case "smart":
+                    // Shows what a tap would do now: as its label, or under the label it has been given.
+                    lit = Holds(t, false);
+                    TileDef does = Smart.Part(t, lit);
+                    string will = does.Kind == "" ? "Nothing to do" : TileKinds.Label(does);
+                    if (string.IsNullOrWhiteSpace(t.Label)) label = will; else detail = will;
+                    if (t.Icon == "auto" && does.Kind != "") picture = Icons.Get(Icons.For(does));
+                    break;
                 case "obs": obs.Describe(t.Arg, out detail, out lit); break;
                 case "whisper":
                 case "dmic":

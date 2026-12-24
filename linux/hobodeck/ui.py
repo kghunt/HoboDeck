@@ -903,7 +903,7 @@ class Window(Adw.ApplicationWindow):
         elif kind == "countdown":
             g.add(entry("How long, such as 5:00, 90 or 1.5h", t["Arg"], typed))
         elif kind in ("macro", "toggle", "web", "webhook"):
-            more.append(label({"macro": "Steps, one to a line: keys, wait, type, open, media, mute, mic", "web": "The address or file, then what to show from it, then a second value underneath",
+            more.append(label({"macro": "Steps, one to a line: keys, hold, wait, type, open, media, mute, mic", "web": "The address or file, then what to show from it, then a second value underneath",
                                "toggle": "Steps to turn it on, then --- and the steps to turn it off", "webhook": "POST and the address, any headers, an empty line, then what to send"}[kind], "dim-label", "caption"))
             wrong = label("", "error", "caption")
 
@@ -968,6 +968,24 @@ class Window(Adw.ApplicationWindow):
         elif kind in ("whisper", "dmic"):
             if not self.config.discord_ready:
                 note("Set up Discord on the Connections page first.")
+        elif kind == "smart":
+            what, _, detail = t["Arg"].partition("|")
+            now = tiles.IFS + [("scene|" + s, "OBS is showing: " + s) for s in e.obs.scenes] \
+                + [("ha|" + a, "On: " + n) for a, n in e.home.entities() if a.split(".")[0] not in ("sensor", "climate", "scene", "button", "input_button")]
+            typed_in = what in ("app", "front", "time")
+            g.add(choice("If", [(t["Arg"] if typed_in and a.split("|")[0] == what else a, n) for a, n in now], t["Arg"], again))
+            if typed_in:
+                g.add(entry("Between, such as 18:00-23:00" if what == "time" else "Its program, such as obs", detail, lambda text: typed(what + "|" + text.strip())))
+            note("Checked each time you tap. The tile shows what a tap would do now, and is lit while the If is true.")
+            for i, title in enumerate(("Then", "Otherwise")):
+                def does(k, i=i):
+                    t["Sub"][i] = tiles.new_tile(k)
+                    self.changed()
+                    GLib.idle_add(lambda: self._draw_editor() and False)
+                part = group(title, choice("What it does", [(k, tiles.NAMES[k] if k else "Nothing") for k in tiles.HOLD_KINDS], t["Sub"][i]["Kind"], does))
+                more.append(part)
+                if t["Sub"][i]["Kind"]:
+                    more += self._setting(t["Sub"][i], part)
         elif kind == "obs":
             get = lambda: (list(e.obs.scenes), list(e.obs.inputs))
             scenes, inputs = get()

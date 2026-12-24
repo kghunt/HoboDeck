@@ -172,6 +172,14 @@ namespace HoboDeck
             inputs = found;
         }
 
+        // For smart tiles: open, one of the actions that can be on, or a scene's name.
+        public bool Is(string what, bool scene)
+        {
+            State s = now;
+            if (s == null) return false;
+            return scene ? s.Scene == what : what == "open" || (what == "stream" ? s.Stream : what == "record" ? s.Record : what == "buffer" ? s.Buffer : what == "cam" && s.Cam);
+        }
+
         // Would this tap only ask for a second one?
         public bool Asks(string id, string arg) { return arg == "stream" && Connected && (confirmId != id || DateTime.UtcNow > confirmBy); }
 

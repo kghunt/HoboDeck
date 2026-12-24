@@ -43,6 +43,10 @@ class NowPlaying:
         rank = {"Playing": 0, "Paused": 1}
         return sorted(found, key=lambda f: (rank.get(f[1].get("PlaybackStatus"), 2), f[0] != self.last.get("player")))
 
+    def on(self):
+        got = self.latest.get()[0]
+        return bool(got) and bool(got.get("playing"))
+
     def _read(self):
         all_ = self._players()
         if not all_:

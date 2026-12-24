@@ -44,7 +44,7 @@ class Obs:
         spawn(self._run, name="obs")
 
     def needed(self):
-        return self.wanted or any(t["Kind"] == "obs" for t in tiles.every_tile(self.config["Pages"]))
+        return self.wanted or any(t["Kind"] == "obs" or tiles.looks_at(t) in ("obs", "scene") for t in tiles.every_tile(self.config["Pages"]))
 
     def reconnect(self):
         """The settings changed: connect again with the new ones."""
@@ -193,6 +193,11 @@ class Obs:
             log("obs refused %s: %s" % (kind, e))
             return {600: "Not found in OBS", 604: "Set it up in OBS"}.get(e.code, "OBS refused")
         return None
+
+    def holds(self, arg):
+        """For smart tiles: obs|open, obs|stream and so on, or scene|<name>."""
+        s, (kind, _, name) = self.state, arg.partition("|")
+        return s is not None and (s["scene"] == name if kind == "scene" else name == "open" or bool(s.get(name)))
 
     def describe(self, arg):
         """(detail, lit)"""

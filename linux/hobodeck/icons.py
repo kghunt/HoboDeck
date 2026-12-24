@@ -196,7 +196,7 @@ def usual(t):
     """The usual icon for what a tile does."""
     kind, arg = t["Kind"], t["Arg"]
     fixed = {"screenshot": "E722", "snip": "E7A8", "keys": "E765", "mute": "E767", "mic": "E720", "dmic": "E720", "audioout": "E7F6",
-             "macro": "E945", "toggle": "E7E8", "webhook": "E71B", "sound": "EC4F", "soundstop": "E71A", "whisper": "E767", "submenu": "E8B7",
+             "macro": "E945", "toggle": "E7E8", "smart": "E8AB", "webhook": "E71B", "sound": "EC4F", "soundstop": "E71A", "whisper": "E767", "submenu": "E8B7",
              "callmenu": "E716", "calllive": "E717", "calendar": "E787", "playing": "EC4F"}
     if kind == "weather":
         return "s:2601"

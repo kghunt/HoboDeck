@@ -121,6 +121,7 @@ namespace HoboDeck
                 case "audioout": return "g:E7F6";
                 case "macro": return "g:E945";
                 case "toggle": return "g:E7E8";
+                case "smart": return "g:E8AB";
                 case "webhook": return "g:E71B";
                 case "sound": return "g:EC4F";
                 case "soundstop": return "g:E71A";

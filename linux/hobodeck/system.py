@@ -303,6 +303,27 @@ def game_has(pids):
     return bool(found and found[1] & pids)
 
 
+def running(name):
+    """Is a program with this name running? It may be typed with its folder or .exe."""
+    bare = lambda s: re.sub(r"\.exe$", "", re.split(r"[/\\]", s.strip().strip('"'))[-1].lower())
+    name = bare(name)
+    if not name:
+        return False
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/%s/comm" % pid) as f:
+                comm = f.read().strip().lower()
+            # comm stops at 15 letters, and is a script's interpreter for some.
+            if comm == name:
+                return True
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                if name in [bare(a) for a in f.read().decode(errors="replace").split("\0")[:2] if a]:
+                    return True
+        except OSError:
+            pass   # it has just closed
+    return False
+
+
 def front_app():
     """The program of the window in front, or None where the desktop will not say.
 

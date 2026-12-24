@@ -1,16 +1,21 @@
-**Cut the start and end off a sound.**
+**Smart tiles, a macro recorder, and a tile list you can search.**
+
+**Smart tiles, on Windows and Linux**
+
+- A smart tile checks something when you tap it, then does **one thing or another**. For example: if OBS is open, save a replay, otherwise open OBS.
+- It can check whether an app is open or in front, a game or music is playing, your microphone or PC sound is muted, you are in a Discord call, OBS is recording or showing a scene, something in Home Assistant is on, or it is between two times.
+- The tile shows what a tap would do now, and lights up while the check is true. It only acts when you tap it.
 
 **On Windows**
 
-- **Sound tiles show the shape of the sound,** with a handle at each end. Drag a handle inwards to cut that end, and click **Test** to hear it. The arrow keys move a handle in small steps.
-- **The volume slider has a label** that shows its percentage. Each sound tile has its own volume, as before.
+- **Record keys...** under a macro's or toggle's steps turns what you press into steps, with the pauses if you want them. Mouse clicks are not recorded. Do not type passwords while recording: steps are saved as plain text.
+- **The list of what a tile does is in alphabetical order,** with a box at the top to filter it. It finds related words too, such as "music" or "ifttt".
 
-**On Linux**
+**On both**
 
-- **Start at** and **Stop at,** in seconds, do the same.
-- This has not been tried on Linux yet: no sound has been played there with this version. If one does not play, or is cut in the wrong place, please [say](https://github.com/kghunt/HoboDeck/issues).
+- **A new macro step, `hold W 800`,** holds a key down for that many milliseconds.
 
-Your sound files are not changed. The cuts belong to the tile, so two tiles can play different parts of one file. They also apply to loops and to sounds sent into a call.
+The Linux list is in order too, but there is no recorder there. The new Linux window has not been tried on a real desktop yet, so if something looks wrong, please [say](https://github.com/kghunt/HoboDeck/issues).
 
 The deck needs no new firmware if it already has 18, from v1.27.
 

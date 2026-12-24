@@ -503,7 +503,7 @@ namespace HoboDeck
     static class Macro
     {
         public static readonly string Help =
-            "One step per line: keys Ctrl+Shift+M, wait 500 (ms), type some text, open notepad, media Next, mute, mic, screenshot, snip.";
+            "One step per line: keys Ctrl+Shift+M, wait 500 (ms), type some text, open notepad, media Next, hold W 800 (ms), mute, mic, screenshot, snip.";
 
         // A toggle's steps: those before a line of --- turn it on, those after turn it off.
         public static string[] Halves(string arg)
@@ -528,6 +528,7 @@ namespace HoboDeck
                 switch (word)
                 {
                     case "keys": if (Keyboard.Parse(rest) == null) return l; break;
+                    case "hold": string held; int length; if (!Hold(rest, out held, out length)) return l; break;
                     case "wait": int ms; if (!int.TryParse(rest, out ms) || ms < 0 || ms > 60000) return l; break;
                     case "media": if (Array.IndexOf(TileKinds.Media, rest) < 0) return l; break;
                     case "type": case "open": if (rest == "") return l; break;
@@ -536,6 +537,15 @@ namespace HoboDeck
                 }
             }
             return null;
+        }
+
+        // "W 800": a key and how long to hold it down, in thousandths of a second.
+        static bool Hold(string rest, out string keys, out int ms)
+        {
+            int at = rest.LastIndexOf(' ');
+            ms = 0;
+            keys = at < 0 ? "" : rest.Substring(0, at).Trim();
+            return at > 0 && int.TryParse(rest.Substring(at + 1), out ms) && ms > 0 && ms <= 60000 && Keyboard.Parse(keys) != null;
         }
 
         static void Split(string line, out string word, out string rest)
@@ -556,6 +566,7 @@ namespace HoboDeck
                 switch (word)
                 {
                     case "keys": Keyboard.Send(rest); Thread.Sleep(30); break;
+                    case "hold": string held; int length; if (Hold(rest, out held, out length)) Keyboard.Send(held, length); Thread.Sleep(30); break;
                     case "wait": int ms; if (int.TryParse(rest, out ms)) Thread.Sleep(Math.Max(0, Math.Min(ms, 60000))); break;
                     case "type": TypeText(rest); break;
                     case "media": Keyboard.Media(rest); break;

@@ -27,7 +27,7 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 - **Now playing** with album art, **weather**, and your **next calendar event**.
 - **Home Assistant:** lights, switches, scenes and sensors, picked from a list.
 - **Twitch:** viewers, followers, clips, stream markers and chat messages.
-- **Automation:** multi-step macros, on/off toggles and webhooks for IFTTT, Discord and more.
+- **Automation:** smart tiles that do one thing or another (if OBS is open, save a replay, otherwise open it), macros you can record, on/off toggles and webhooks for IFTTT, Discord and more.
 - **Pages for apps and games** that show themselves when one is in use.
 - **Page files** to back up your pages, move to another PC or share one with a friend.
 - **Several decks** at once, each with its own pages.
@@ -194,9 +194,38 @@ zero).
 | **Stopwatch** | Tap to start, pause and reset. |
 | **Countdown timer** | Set a length such as `5:00`, `90` or `10m`. Tap to start or cancel; it lights up and beeps at zero. |
 | **Switch audio output** | Each tap moves Windows to the next of the outputs you tick, such as headset and speakers. Shows the one in use. |
-| **Macro** | Several steps, one per line: `keys Ctrl+C`, `wait 500` (ms), `type some text`, `open notepad`, `media Next`, `mute`, `mic`, `screenshot`, `snip`. The editor points out a line it does not understand. |
+| **Macro** | Several steps, one per line: `keys Ctrl+C`, `wait 500` (ms), `type some text`, `open notepad`, `media Next`, `hold W 800` (hold a key down, in ms), `mute`, `mic`, `screenshot`, `snip`. Click **Record keys...** to [record them](#recording-a-macro) instead. The editor points out a line it does not understand. |
+| **Smart tile** | Looks at something on your PC, then does one thing or another. See [Smart tiles](#smart-tiles). |
 | **Toggle** | Lit while on. The steps before a line of `---` turn it on, those after it turn it off; without `---`, the same steps run both ways. |
 | **Webhook** | Sends a web request: line 1 is `POST https://...` (or GET, PUT...), then any headers such as `Authorization: Bearer ...`, a blank line, and the body (JSON is sent as JSON). The tile shows **Sent**, or **Error 401**, **Timeout** or **Offline**, for a moment. |
+
+### Smart tiles
+
+A smart tile checks something each time you tap it, then does one of two things. For example: *if OBS is open, save a
+replay, otherwise open OBS*. Choose **Smart tile** for a square, then set its parts with the buttons above the list:
+
+- **If:** what to check. It can be whether an app is open or in front, a game is being played, music is playing, your
+  microphone or PC sound is muted, it is between two times, you are in a Discord call or muted in it, OBS is open, streaming, recording, has
+  its replay buffer on or is showing a scene, or something in Home Assistant is on.
+- **Then:** what a tap does when that is true.
+- **Otherwise:** what it does when it is not. Either can be left as **Nothing**.
+- **If held:** what holding it does, whatever the If says.
+
+Then and Otherwise can be anything a tile can do when held: shortcuts, macros, opening things, sounds, pages, OBS, Discord,
+Steam, webhooks and more. The tile shows what a tap would do now, with its icon, and is lit while the If is true.
+It only acts when you tap it, never by itself. **Examples...** has three to start from.
+
+### Recording a macro
+
+Click **Record keys...** under a macro's or toggle's steps, switch to the app you want and do your keys there. They work as usual
+while the small window lists them. Then click **Stop and add**.
+
+- Words are kept as `type` steps, shortcuts as `keys`, and a key held for longer than 0.4 seconds as `hold`. Keys held at the
+  same time are kept one after another.
+- Turn off **Keep the pauses between keys** for one that runs as fast as it can.
+- Recording a toggle a second time adds the steps that turn it off.
+- Mouse clicks are not recorded. HoboDeck only listens to the keyboard while that window is open. **Do not type passwords:** steps are
+  saved as plain text.
 
 ### OBS
 

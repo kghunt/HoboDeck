@@ -169,6 +169,11 @@ class Extras:
             if word == "keys":
                 keys.send(rest)
                 time.sleep(0.03)
+            elif word == "hold":
+                held = hold(rest)
+                if held:
+                    keys.send(*held)
+                    time.sleep(0.03)
             elif word == "wait":
                 time.sleep(max(0, min(60000, int(rest) if rest.isdigit() else 0)) / 1000)
             elif word == "type":
@@ -179,6 +184,12 @@ class Extras:
                 log("macro step not understood: %s" % word)
 
 
+def hold(rest):
+    """"W 800" as the key and how many seconds to hold it, or None."""
+    key, _, ms = rest.rpartition(" ")
+    return (key.strip(), int(ms) / 1000) if ms.isdigit() and 0 < int(ms) <= 60000 and keys.parse(key) else None
+
+
 def problem(steps):
     """The first line of a macro that cannot be run, or None if all are fine."""
     for line in steps.split("\n"):
@@ -186,7 +197,7 @@ def problem(steps):
         word, rest = word.lower(), rest.strip()
         ok = word in ("", "---", "mute", "mic", "screenshot", "snip") or (word in ("type", "open") and rest) \
             or (word == "keys" and keys.parse(rest)) or (word == "wait" and rest.isdigit() and int(rest) <= 60000) \
-            or (word == "media" and rest in dict(tiles.MEDIA))
+            or (word == "hold" and hold(rest)) or (word == "media" and rest in dict(tiles.MEDIA))
         if not ok:
             return line.strip()
     return None

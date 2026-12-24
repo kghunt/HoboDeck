@@ -25,14 +25,16 @@ KINDS = [
     ("calllive", "Call audio: on / off", 2), ("callmic", "Call audio: my microphone", 5), ("callsnd", "Call audio: sound tiles", 5),
     ("weather", "Weather", 1), ("calendar", "Calendar: next event", 0),
     ("ha", "Home Assistant (lights, scenes...)", 1), ("twitch", "Twitch (viewers, clips, chat...)", 4),
-    ("steam", "Steam (play a game, friends...)", 0),
+    ("steam", "Steam (play a game, friends...)", 0), ("smart", "Smart tile (if..., then...)", 1),
 ]
+KINDS = KINDS[:1] + sorted(KINDS[1:], key=lambda k: k[1].lower())   # as the editor lists them, after Empty
 NAMES = {k: n for k, n, c in KINDS}
 COLOUR = {k: c for k, n, c in KINDS}
 COLOURS = ["Blue", "Orange", "Green", "Red", "Purple", "Teal"]
 # What holding a tile can do: things that happen at once, with nothing to show.
 HOLD_KINDS = ["", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro",
               "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "webhook"]
+HOLD_KINDS = [""] + [k for k in NAMES if k and k in HOLD_KINDS]   # in the same order
 VOLUMES = ("appvol", "gamevol", "callmic", "callsnd")
 STATS = ("cpu", "ram", "gpu", "vram", "gtemp", "ctemp")
 MENUS = ("submenu", "callmenu")
@@ -48,6 +50,11 @@ STEAM = [("game", "Play a game", "Steam game"), ("recent|1", "Last game played",
          ("open|friends", "Open friends", "Friends"), ("open|library", "Open the library", "Library"), ("open|downloads", "Open downloads", "Downloads"),
          ("open|bigpicture", "Open Big Picture", "Big Picture"), ("status|online", "Show me as online", "Online"),
          ("status|away", "Show me as away", "Away"), ("status|invisible", "Show me as invisible", "Invisible")]
+# What a smart tile can look at. The setting is one of these, with a detail after the |: app|obs, time|18:00-23:00, scene|Live.
+IFS = [("app|", "An app is open"), ("front|", "An app is in front"), ("game|", "A game is being played"), ("playing|", "Music or a video is playing"),
+       ("mic|", "The microphone is muted"), ("mute|", "The PC's sound is muted"), ("time|18:00-23:00", "It is between two times"),
+       ("call|", "I am in a Discord call"), ("dmic|", "I am muted in Discord"), ("obs|open", "OBS is open"), ("obs|stream", "OBS is streaming"),
+       ("obs|record", "OBS is recording"), ("obs|buffer", "OBS's replay buffer is on"), ("obs|cam", "OBS's virtual camera is on")]
 SHAPES = [("line", "Line of 3 (2 buttons)"), ("2x2", "2 x 2 block (3 buttons)"), ("page", "Whole page (5 buttons)")]
 
 
@@ -56,7 +63,7 @@ def can_hold(kind):
 
 
 def new_tile(kind="", arg="", label=""):
-    return {"Kind": kind, "Label": label, "Arg": arg, "Colour": COLOUR.get(kind, 0), "Icon": "auto" if kind else "", "Hold": None, "Sub": None}
+    return {"Kind": kind, "Label": label, "Arg": arg or ("app|" if kind == "smart" else ""), "Colour": COLOUR.get(kind, 0), "Icon": "auto" if kind else "", "Hold": None, "Sub": None}
 
 
 def normalise_tile(t, inside=False):
@@ -74,7 +81,32 @@ def normalise_tile(t, inside=False):
     if n["Kind"] == "submenu":
         sub = t.get("Sub") if isinstance(t.get("Sub"), list) else []
         n["Sub"] = [normalise_tile(x, True) for x in (sub + [None] * 5)[:5]]
+    if n["Kind"] == "smart":   # what to do when its If is true, then when it is not
+        sub = t.get("Sub") if isinstance(t.get("Sub"), list) and len(t["Sub"]) == 2 else [None] * 2
+        parts = [normalise_tile({**x, "Hold": None} if isinstance(x, dict) else None, True) for x in sub]
+        n["Sub"] = [x if x["Kind"] in HOLD_KINDS else new_tile() for x in parts]
     return n
+
+
+def looks_at(t):
+    """The part of a smart tile's setting before the |; empty for other tiles."""
+    return t["Arg"].split("|")[0] if t["Kind"] == "smart" else ""
+
+
+def times(text):
+    """"18:00-23:00" or "9-17:30" as minutes into the day, or None when it is not two times."""
+    m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{1,2}))?\s*-\s*(\d{1,2})(?::(\d{1,2}))?\s*", text, re.ASCII)
+    if not m:
+        return None
+    a, b, c, d = (int(x or 0) for x in m.groups())
+    both = (a * 60 + b, c * 60 + d)
+    return both if b < 60 and d < 60 and max(both) <= 24 * 60 else None
+
+
+def between(text, now):
+    """The end is not included. An end before the start is on the next day."""
+    t = times(text)
+    return bool(t) and (t[0] <= now < t[1] if t[0] <= t[1] else now >= t[0] or now < t[1])
 
 
 def normalise_page(p):
@@ -99,7 +131,7 @@ def every_tile(pages):
             yield t
             if t["Hold"]:
                 stack.append(t["Hold"])
-            if t["Kind"] == "submenu" and t["Sub"]:
+            if t["Kind"] in ("submenu", "smart") and t["Sub"]:
                 stack += t["Sub"]
 
 
@@ -172,6 +204,8 @@ def default_label(t):
              "calllive": "Call audio", "callmic": "My mic", "callsnd": "Sounds", "playing": "Now playing", "calendar": "Calendar"}
     if kind in fixed:
         return fixed[kind]
+    if kind == "smart":
+        return " / ".join(label(x) for x in t["Sub"] or [] if x["Kind"]) or "Smart"
     if kind == "date":
         return time.strftime("%A")
     if kind == "fan":

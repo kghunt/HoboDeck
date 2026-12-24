@@ -102,7 +102,7 @@ class Engine:
 
     def discord_needed(self):
         c = self.config
-        return c.discord_ready and (any(p["Discord"] for p in c["Profiles"]) or any(t["Kind"] in ("whisper", "dmic", "callmenu") for t in tiles.every_tile(c["Pages"])))
+        return c.discord_ready and (any(p["Discord"] for p in c["Profiles"]) or any(t["Kind"] in ("whisper", "dmic", "callmenu") or tiles.looks_at(t) in ("call", "dmic") for t in tiles.every_tile(c["Pages"])))
 
     # ---- Decks ----
 
@@ -324,6 +324,12 @@ class Engine:
             return V(detail=detail, lit=lit, icon=icons.muted(kind, kind == "dmic" and lit))
         if kind == "calllive":
             return V(detail=self.call.problem or ("On" if self.call.on else "Off"), lit=self.call.on)
+        if kind == "smart":
+            # Shows what a tap would do now: as its label, or under the label it has been given.
+            on = self.holds(arg)
+            does = t["Sub"][0 if on else 1]
+            will = tiles.label(does) if does["Kind"] else "Nothing to do"
+            return V(detail="" if own else will, lit=on, label=will if own else None, icon=icons.get(icons.usual(does)) if does["Kind"] else None)
         if kind == "keys":
             return V(detail="" if own else arg)
         if kind == "fan":
@@ -401,6 +407,10 @@ class Engine:
             if not t["Hold"]:
                 return
             t, tile = t["Hold"], tile + "h"
+        if t["Kind"] == "smart":
+            yes = self.holds(t["Arg"])
+            log("smart tile: %s %s" % (tiles.looks_at(t), "yes" if yes else "no"))
+            t, tile = t["Sub"][0 if yes else 1], tile + ("t" if yes else "e")
         kind, arg = t["Kind"], t["Arg"]
         if kind == "page":
             self._go(view, arg)
@@ -418,6 +428,30 @@ class Engine:
             if menu and view.sub == menu:
                 view.sub = None
             spawn(self._tap, t, tile, menu or shown, held, name="tile")
+
+    def holds(self, arg):
+        """Is a smart tile's If true now?"""
+        what, _, detail = arg.partition("|")
+        if what == "app":
+            return system.running(detail)
+        if what == "front":
+            return tiles.plays({"Games": detail}, system.front_app())
+        if what == "game":
+            return self.games.current is not None
+        if what == "playing":
+            return self.playing.on()
+        if what in ("mic", "mute"):
+            return bool(self.audio.muted(what == "mic"))
+        if what == "time":
+            now = time.localtime()
+            return tiles.between(detail, now.tm_hour * 60 + now.tm_min)
+        if what == "call":
+            return self._channel() is not None
+        if what == "dmic":
+            return self._describe_discord("dmic")[1]
+        if what in ("obs", "scene"):
+            return self.obs.holds(arg)
+        return what == "ha" and self.home.ready and bool(self.home.describe(detail).lit)
 
     def _tappable(self, t):
         kind, arg = t["Kind"], t["Arg"]

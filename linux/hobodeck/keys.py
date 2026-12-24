@@ -150,24 +150,24 @@ def prepare():
         return _device
 
 
-def press(keys):
+def press(keys, seconds=0.02):
     d = prepare()
     with _gate:
         try:
             for k in keys:
                 d.emit(k, 1)
-            time.sleep(0.02)   # some games look only once a frame
+            time.sleep(seconds)   # some games look only once a frame
         finally:
             for k in reversed(keys):
                 d.emit(k, 0)
 
 
-def send(text):
+def send(text, seconds=None):
     keys = parse(text)
     if keys is None:
         log("shortcut not understood: %s" % text)
         raise Trouble("Not understood")
-    press(keys)
+    press(keys, seconds) if seconds else press(keys)
 
 
 def type_text(text):
