@@ -179,6 +179,14 @@ class Config:
                     out.append(fresh.pop(0))
             self.set(Pages=out + fresh)
 
+    def send_page(self, page, deck):
+        """Puts a copy of a page after another deck's own. Returns the name it has there."""
+        with self.gate:
+            profile = self.profile_of(deck)
+            theirs = tiles.add_pages(self.pages_copy(profile), [copy.deepcopy(page)])
+            self.set_pages(profile, theirs)
+            return theirs[-1]["Name"]
+
     def _profile(self, name):
         return next((p for p in self.d["Profiles"] if p["Name"] == name), self.d["Profiles"][0])
 

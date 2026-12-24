@@ -286,15 +286,21 @@ class Games:
 
 
 def close_game(force):
-    """Asks the Steam game's programs to stop, or makes them. Returns how many."""
-    found, sent = steam_game(processes()), 0
+    """Asks the Steam game's programs to stop, or makes them. Returns the pids of those it reached."""
+    found, sent = steam_game(processes()), set()
     for pid in found[1] if found else ():
         try:
             os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
-            sent += 1
+            sent.add(pid)
         except OSError:
             pass
     return sent
+
+
+def game_has(pids):
+    """Is any of these still one of the Steam game's programs?"""
+    found = steam_game(processes()) if pids else None
+    return bool(found and found[1] & pids)
 
 
 def front_app():

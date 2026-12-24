@@ -12,12 +12,18 @@
 //                An eleventh field is an icon's key, and a twelfth is 1 if holding the button does something else.
 //                ICON <key> <M = 16 strengths of white, P = palette, 0 is see-through> <16 colours, RGB565 hex>
 //                I <key> <offset> <base64>   (its pixels, two to a byte, left one high, in order; see handleLine)
+//                An icon's key that starts with p is a picture that fills the tile instead, with only the value over it,
+//                or the detail if there is none. The deck keeps those in flash, and asks for them a piece at a time:
+//                PIC <key> <width> <height> <CRC-32 of it all, hex>, then the piece as P <key> <offset> <base64> lines.
+//                It is 256 colours, RGB565 low byte first, then a byte for each pixel.
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
 //                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page) | BACK (the one before)
 //                T <id> p (a custom tile was tapped) | T <id> h (one was held) | ICON <key> (send this one)
+//                PIC <key> <width> <height> <offset> (send up to PIC_PIECE bytes of this picture) | PIC kept (one was saved;
+//                draw the page again, as the serial link can miss something while the flash is busy)
 //
 // Needs TFT_eSPI configured for the CYD (User_Setup.h: pins 12-15, DC 2, BL 21, USE_HSPI_PORT).
 
@@ -26,11 +32,12 @@
 #include <TFT_eSPI.h>
 #include <Update.h>
 #include <XPT2046_Touchscreen.h>
+#include <esp_partition.h>
 #include <esp_rom_crc.h>
 #include <mbedtls/base64.h>
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 17;
+static const int FIRMWARE_VERSION = 18;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -133,6 +140,107 @@ Icon *newIcon(const char *key) {
   return best;
 }
 
+// Pictures that fill a tile are too big to keep in memory, so they live in the part of the flash that Arduino sets aside for
+// files, which nothing else uses. It is divided into equal places, each a header and a picture. The header is written last,
+// so a picture cut short by losing power is not there at all.
+static const uint32_t PIC_MAGIC = 0x31504448, PIC_PLACE = 12288;  // three of the flash's 4096-byte sectors
+static const int MAX_PICS = 120;
+static const size_t PIC_PIECE = 1500, PIC_COLOURS = 512;
+struct PicHead {
+  uint32_t magic, number;  // number goes up with each one saved
+  char key[12];
+  uint16_t w, h;
+};
+struct Pic {
+  char key[9];   // empty when the place is free
+  uint8_t w, h;
+  uint32_t number, used;
+};
+const esp_partition_t *picFlash = nullptr;
+Pic pics[MAX_PICS];
+int picCount = 0;
+uint32_t picNumber = 0, picUses = 0;
+// The one being received.
+char picKey[9] = "";
+int picW, picH;
+size_t picGot, picEnd, picSize;
+uint8_t *picBuf = nullptr;
+bool picAnswered;  // its CRC is known
+uint32_t picCrc, picAskedAt;
+
+void openPictures() {
+  picFlash = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, nullptr);
+  if (!picFlash) return;
+  picCount = min((uint32_t)MAX_PICS, picFlash->size / PIC_PLACE);
+  for (int i = 0; i < picCount; i++) {
+    PicHead head;
+    if (esp_partition_read(picFlash, i * PIC_PLACE, &head, sizeof head) || head.magic != PIC_MAGIC) continue;
+    if (head.key[0] != 'p' || head.key[8] || head.w > 240 || head.h > 240) continue;
+    strlcpy(pics[i].key, head.key, sizeof pics[i].key);
+    pics[i].w = head.w;
+    pics[i].h = head.h;
+    pics[i].number = head.number;
+    picNumber = max(picNumber, head.number);
+  }
+}
+
+// The same picture is kept once for each shape of tile, as turning the deck changes that.
+int findPicture(const char *key, int w, int h) {
+  for (int i = 0; i < picCount; i++) if (pics[i].w == w && pics[i].h == h && !strcmp(pics[i].key, key)) return i;
+  return -1;
+}
+
+// Saves the picture in picBuf in a free place, or over the one not shown for longest.
+bool keepPicture() {
+  int best = 0;
+  for (int i = 0; i < picCount; i++) {
+    if (!pics[i].key[0]) { best = i; break; }
+    if (pics[i].used < pics[best].used || (pics[i].used == pics[best].used && pics[i].number < pics[best].number)) best = i;
+  }
+  Pic &p = pics[best];
+  p.key[0] = 0;
+  uint32_t at = best * PIC_PLACE;
+  PicHead head = {};
+  head.magic = PIC_MAGIC;
+  head.number = ++picNumber;
+  strlcpy(head.key, picKey, sizeof head.key);
+  head.w = picW;
+  head.h = picH;
+  if (esp_partition_erase_range(picFlash, at, PIC_PLACE)) return false;
+  if (esp_partition_write(picFlash, at + sizeof head, picBuf, picSize)) return false;
+  if (esp_partition_write(picFlash, at, &head, sizeof head)) return false;
+  strlcpy(p.key, picKey, sizeof p.key);
+  p.w = picW;
+  p.h = picH;
+  p.number = head.number;
+  p.used = ++picUses;
+  return true;
+}
+
+void forgetComing() {
+  free(picBuf);
+  picBuf = nullptr;
+  picKey[0] = 0;
+}
+
+// Asks for the next piece of a picture, or the first.
+void askPicture(const char *key) {
+  if (strcmp(picKey, key) || picW != tileW || picH != tileH) {
+    forgetComing();
+    size_t size = PIC_COLOURS + tileW * tileH;
+    if (size + sizeof(PicHead) > PIC_PLACE || !(picBuf = (uint8_t *)malloc(size))) return;
+    strlcpy(picKey, key, sizeof picKey);
+    picW = tileW;
+    picH = tileH;
+    picSize = size;
+    picGot = 0;
+  }
+  if (!picGot) picAnswered = false;
+  picEnd = min(picGot + PIC_PIECE, picSize);
+  picAskedAt = millis();
+  Serial.printf("PIC\t%s\t%d\t%d\t%u\n", picKey, picW, picH, (unsigned)picGot);
+}
+
 int pageCount() { return userCount == 0 ? 1 : (userCount + USERS_PER_PAGE - 1) / USERS_PER_PAGE; }
 
 Tile *tileAt(int slot) {
@@ -147,6 +255,7 @@ Tile *tileAt(int slot) {
 bool isCustom(Tile *t) { return t >= custom && t < custom + 6; }
 // A tile that is tapped as a whole, rather than a volume with a louder and a quieter half.
 bool isButton(Tile *t) { return isCustom(t) && t->vol < 0; }
+bool isPicture(Tile *t) { return t->icon[0] == 'p'; }  // other keys are hexadecimal
 
 // The Discord page has room for a Whisper square, so the top bar does not need one.
 bool whisperSquare() {
@@ -298,9 +407,41 @@ bool drawIcon(Tile *t, int x, int y, uint16_t bg) {
   return true;
 }
 
+// Fills the sprite with a tile's picture. False when it is not here yet.
+bool drawPicture(Tile *t) {
+  int i = isPicture(t) ? findPicture(t->icon, tileW, tileH) : -1;
+  if (i < 0) return false;
+  uint16_t colours[PIC_COLOURS / 2];
+  uint8_t row[240];
+  uint32_t at = i * PIC_PLACE + sizeof(PicHead);
+  if (esp_partition_read(picFlash, at, colours, sizeof colours)) return false;
+  for (int y = 0; y < tileH; y++) {
+    if (esp_partition_read(picFlash, at + sizeof colours + y * tileW, row, tileW)) return false;
+    // The corners are round, like every other tile's.
+    int edge = min(y, tileH - 1 - y), cut = 0;
+    if (edge < 8) cut = lroundf(8 - sqrtf(64 - (7.5f - edge) * (7.5f - edge)));
+    for (int x = 0; x < tileW; x++) spr.drawPixel(x, y, x < cut || x >= tileW - cut ? C_BG : colours[row[x]]);
+  }
+  pics[i].used = ++picUses;
+  return true;
+}
+
 void drawCustom(int slot, Tile *t) {
   bool down = pressed && pressSlot == slot;
   uint16_t accent = PALETTE[t->colour % 6];
+  if (drawPicture(t)) {
+    const char *text = t->value[0] ? t->value : t->detail;
+    if (text[0]) {
+      int font = t->value[0] && spr.textWidth(text, 4) <= tileW - 16 ? 4 : 2, h = font == 4 ? 30 : 22;
+      spr.fillRect(4, tileH - 4 - h, tileW - 8, h, C_BG);
+      spr.setTextDatum(MC_DATUM);
+      spr.setTextColor(TFT_WHITE, C_BG);
+      spr.drawString(fit(spr, text, tileW - 12, font), tileW / 2, tileH - 3 - h / 2, font);
+    }
+    if (down || t->lit) outline(4, down ? TFT_WHITE : accent);
+    spr.pushSprite(tileX(slot), tileY(slot));
+    return;
+  }
   uint16_t bg = t->lit ? accent : (down ? C_PRESS : C_TILE);
   const int cx = tileW / 2;
   spr.fillSprite(C_BG);
@@ -637,12 +778,18 @@ void receiveUpdate(uint32_t size, const char *md5) {
   drawAll();
 }
 
-// Asks for the first icon on show that is not here, one at a time.
+// Asks for the first icon or picture on show that is not here, one at a time.
 void askIcon() {
   if (!linked) return;
   for (int s = 0; s < 6; s++) {
     Tile *t = tileAt(s);
     if (!t || !isButton(t) || !t->icon[0]) continue;
+    if (isPicture(t)) {
+      if (!picCount || findPicture(t->icon, tileW, tileH) >= 0) continue;
+      if (!strcmp(picKey, t->icon) && picW == tileW && picH == tileH && millis() - picAskedAt < 1500) return;
+      askPicture(t->icon);
+      return;
+    }
     Icon *icon = findIcon(t->icon);
     if (icon && icon->got == ICON_BYTES) continue;
     if (!strcmp(iconAsked, t->icon) && millis() - iconAskedAt < 1500) return;
@@ -651,6 +798,25 @@ void askIcon() {
     Serial.printf("ICON\t%s\n", t->icon);
     return;
   }
+}
+
+// The rest of a picture has come: save it and show it.
+void pictureCame() {
+  if (esp_rom_crc32_le(0, picBuf, picSize) != picCrc) {
+    picGot = 0;  // spoilt on the way
+    askPicture(picKey);
+    return;
+  }
+  if (!keepPicture()) picCount = 0;  // the flash is not working, so do without rather than ask for ever
+  char key[9];
+  strcpy(key, picKey);
+  forgetComing();
+  Serial.println("PIC\tkept");
+  for (int s = 0; s < 6; s++) {
+    Tile *t = tileAt(s);
+    if (linked && t && isButton(t) && !strcmp(t->icon, key)) drawTile(s);
+  }
+  askIcon();
 }
 
 void handleLine(char *s) {
@@ -725,6 +891,18 @@ void handleLine(char *s) {
       if (linked && t && isButton(t) && !strcmp(t->icon, icon->key)) drawTile(s);
     }
     askIcon();
+  } else if (!strcmp(cmd, "PIC") && n >= 5) {
+    if (!picBuf || strcmp(f[1], picKey) || atoi(f[2]) != picW || atoi(f[3]) != picH) return;
+    picCrc = strtoul(f[4], nullptr, 16);
+    picAnswered = true;
+  } else if (!strcmp(cmd, "P") && n >= 4) {
+    size_t len = 0;
+    if (!picBuf || !picAnswered || strcmp(f[1], picKey) || strtoul(f[2], nullptr, 10) != picGot) return;  // it is asked for again
+    if (mbedtls_base64_decode(picBuf + picGot, picSize - picGot, &len, (const uint8_t *)f[3], strlen(f[3]))) return;
+    picGot += len;
+    picAskedAt = millis();
+    if (picGot >= picSize) pictureCame();
+    else if (picGot >= picEnd) askPicture(picKey);
   } else if (!strcmp(cmd, "END")) {
     // A custom page that only changed its readings redraws just the tiles that changed.
     bool sameView = linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab) &&
@@ -897,6 +1075,7 @@ void setup() {
   gammaMode = constrain(prefs.getInt("gamma", 0), 0, 4);
   if (gammaMode) applyGamma();
   applyScreen();
+  openPictures();
   touchSpi.begin(T_CLK, T_MISO, T_MOSI, T_CS);
   ts.begin(touchSpi);
   ts.setRotation(1);
@@ -916,6 +1095,10 @@ void loop() {
   readTouch();
   now = millis();
   if (iconAsked[0] && now - iconAskedAt > 1500) askIcon();
+  if (picKey[0] && now - picAskedAt > 1500) {
+    picAskedAt = now;
+    askIcon();
+  }
   // Save once the slider stops, to spare the flash memory.
   if (brightnessChanged && now - brightnessChanged > 2000) {
     brightnessChanged = 0;

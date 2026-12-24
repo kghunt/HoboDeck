@@ -11,7 +11,7 @@ from collections import deque
 import serial
 import serial.tools.list_ports
 
-from . import icons
+from . import icons, pictures
 from .util import log, spawn
 
 
@@ -20,6 +20,7 @@ class View:
 
     def __init__(self, deck_id):
         self.id = deck_id        # the deck's own id, or None if its firmware is too old to say
+        self.firmware = 0        # of the deck showing it now
         self.tab = 0             # 0 is the Discord page when that is shown
         self.sub = None          # the id of the tile whose submenu is open
         self.call_page = 0       # which people an open call menu shows, when they do not all fit
@@ -70,6 +71,7 @@ class Deck:
                         if not self.linked:
                             log("deck found on %s, firmware %d" % (self.port, self.version))
                             self.view = self.owner.hello(f)
+                            self.view.firmware = self.version
                             self.linked = True
                             self.owner.connected(self)
                         self.dirty = True
@@ -82,6 +84,12 @@ class Deck:
                         self.owner.touched(self, "whisper", "w")
                     elif f[0] in ("TAB", "BACK"):
                         self.owner.touched(self, "tab", "n" if f[0] == "TAB" else "b")
+                    elif f[0] == "PIC" and len(f) == 5:
+                        piece = pictures.answer(f)
+                        if piece:
+                            self._write(port, piece)
+                    elif f[0] == "PIC":
+                        self.dirty = True   # it was busy saving a picture, and may have missed something
                     elif f[0] == "ICON" and len(f) == 2:
                         icon = icons.by_key(f[1])
                         if icon:

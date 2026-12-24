@@ -1,16 +1,22 @@
-**Closing a game from its Steam tile now takes one hold.**
+**Pictures that fill a whole tile.**
+
+**On both**
+
+- **A picture can now cover the whole tile,** with no label and no space around it. Click a tile's **Icon** button and choose **Fill the tile...**. The middle of the picture is used, so nearly square ones work best.
+- A tile that shows a reading, such as a clock, keeps it in a strip along the bottom.
+- The deck keeps the pictures itself, so after the first time they appear without being sent again.
+
+**This needs new deck firmware, 18.** HoboDeck offers it when the deck connects, or use **Install firmware on deck...** in Settings. From firmware 13 there are no buttons to press. Until then the deck shows a small picture and the label.
 
 **On Windows**
 
-- **Hold a game's tile once to close it.** Before, you had to hold it a second time within 10 seconds, which was easy to miss, so the game stayed open. It closes the game as its X would, so save first.
-- **If the game is still open after a few seconds,** the tile says **Hold to force it**. Hold it again to do that. Some games with anti-cheat may not allow it.
-- **A tile that closes a game with a tap** still asks for a second tap, and now waits 30 seconds for it.
+- If the deck's firmware is too old when you choose a picture, HoboDeck offers to update it there and then.
 
 **On Linux**
 
-- Nothing new in this version. Closing a game still takes a second hold within 10 seconds.
-
-**No new firmware** if your deck already has 17, which came with v1.19.
+- **Hold a game's Steam tile once to close it,** as on Windows. If the game is still open after a few seconds, hold it again to force it. It closes the game straight away, so save first.
+- **Copy or move a page to another deck,** with the new button under the list of pages.
+- These changes have only been partly tested on Linux, and not yet with its real window, a real deck or a game. Please [say](https://github.com/kghunt/HoboDeck/issues) if something is wrong.
 
 **To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 

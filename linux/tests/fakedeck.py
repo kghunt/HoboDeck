@@ -15,7 +15,7 @@ import zlib
 
 
 class FakeDeck:
-    def __init__(self, deck_id="0000a1b2c3d4", version=17):
+    def __init__(self, deck_id="0000a1b2c3d4", version=18):
         self.id, self.version = deck_id, version
         self.master, slave = pty.openpty()
         tty.setraw(self.master)
@@ -24,6 +24,9 @@ class FakeDeck:
         self.linked, self.closed = False, False
         self.shown, self.coming = {}, {}
         self.icons, self.asked = {}, None
+        self.pictures, self.coming_picture = {}, None      # whole ones, and [key, crc, bytes]
+        self.spoil = 0           # how many whole pictures to throw away, as if they came damaged
+        self.size = (105, 102)
         self.speaking, self.cfg, self.problems = {}, None, []
         self.pings = self.frames = 0
         self.updated = None
@@ -102,6 +105,32 @@ class FakeDeck:
             self.speaking[f[1]] = f[2] == "1"
         elif c == "CFG":
             self.cfg = tuple(map(int, f[1:]))
+        elif c == "PIC":
+            p = self.coming_picture
+            if not p or f[1] != p[0] or (int(f[2]), int(f[3])) != self.size:
+                self.problems.append("a picture not asked for")
+                return
+            p[1] = int(f[4], 16)
+        elif c == "P":
+            p = self.coming_picture
+            if not p or f[1] != p[0] or p[1] is None or int(f[2]) != len(p[2]):
+                self.problems.append("picture out of order")
+                return
+            p[2] += base64.b64decode(f[3])
+            size = 512 + self.size[0] * self.size[1]
+            if len(p[2]) == size:
+                if zlib.crc32(p[2]) != p[1] or self.spoil:
+                    self.spoil = max(0, self.spoil - 1)
+                    p[2] = b""
+                    self._ask_picture()
+                    return
+                self.pictures[p[0]], self.coming_picture = p[2], None
+                self.say("PIC", "kept")
+                self._ask()
+            elif len(p[2]) > size:
+                self.problems.append("picture too long")
+            elif len(p[2]) % 1500 == 0:
+                self._ask_picture()
         elif c == "ICON":
             if len(f[3]) != 64:
                 self.problems.append("icon palette")
@@ -119,10 +148,21 @@ class FakeDeck:
 
     def _ask(self):
         for t in self.shown["tiles"].values():
+            if t["icon"].startswith("p"):
+                if t["icon"] in self.pictures:
+                    continue
+                if not self.coming_picture:
+                    self.coming_picture = [t["icon"], None, b""]
+                    self._ask_picture()
+                return
             if t["icon"] and len(self.icons.get(t["icon"], {}).get("pixels", b"")) < 800 and self.asked != t["icon"]:
                 self.asked = t["icon"]
                 self.say("ICON", t["icon"])
                 return
+
+    def _ask_picture(self):
+        key, _, got = self.coming_picture
+        self.say("PIC", key, *self.size, len(got))
 
     def _update(self, size, md5, buf):
         self.say("UPDATE", "READY")

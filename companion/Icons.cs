@@ -47,7 +47,8 @@ namespace HoboDeck
     }
 
     // A tile's icon setting is empty for none, "auto" for the usual one for what it does, "g:E720" for a symbol from
-    // Windows' icon font, "s:2600" for one from Segoe UI Symbol, or "i:" and a small PNG in base64.
+    // Windows' icon font, "s:2600" for one from Segoe UI Symbol, or "i:" and a small PNG in base64. One that fills
+    // the tile is "f:" and a JPEG: see Pictures.
     static class Icons
     {
         // Codes are the same in Segoe MDL2 Assets (Windows 10) and Segoe Fluent Icons (Windows 11).
@@ -80,7 +81,7 @@ namespace HoboDeck
             {
                 IconData d;
                 if (made.TryGetValue(spec, out d)) return d;
-                try { using (Bitmap b = Draw(spec, IconData.Size, Color.White)) d = b == null ? null : Remember(spec[0] == 'i' ? Colours(b) : Shades(b)); }
+                try { using (Bitmap b = Draw(spec, IconData.Size, Color.White)) d = b == null ? null : Remember(spec[0] == 'i' || spec[0] == 'f' ? Colours(b) : Shades(b)); }
                 catch (Exception e) { Log.Write("icon: " + e.Message); d = null; }
                 if (made.Count > 200) made.Clear();
                 return made[spec] = d;
@@ -155,6 +156,7 @@ namespace HoboDeck
         public static Bitmap Draw(string spec, int size, Color ink)
         {
             if (string.IsNullOrEmpty(spec) || spec.Length < 3) return null;
+            if (Pictures.Is(spec)) return Pictures.Draw(spec, size, size);
             string rest = spec.Substring(2);
             if (spec.StartsWith("i:"))
                 using (var m = new MemoryStream(Convert.FromBase64String(rest)))
@@ -196,6 +198,18 @@ namespace HoboDeck
             try { b = Draw(spec, white ? 26 : 16, white ? Color.White : Theme.Ink); }
             catch (Exception e) { Log.Write("icon: " + e.Message); b = null; }
             return small[key] = b;
+        }
+
+        // A picture that fills a square of the window.
+        static readonly Dictionary<string, Bitmap> large = new Dictionary<string, Bitmap>();
+        public static Bitmap Full(string spec, int w, int h)
+        {
+            string key = w + " " + h + spec;
+            Bitmap b;
+            if (large.TryGetValue(key, out b)) return b;
+            try { b = Pictures.Draw(spec, w, h); }
+            catch (Exception e) { Log.Write("picture: " + e.Message); b = null; }
+            return large[key] = b;
         }
 
         static FontFamily Family(bool symbol)
@@ -252,22 +266,38 @@ namespace HoboDeck
                 px[i] = b.GetPixel(i % IconData.Size, i / IconData.Size);
                 if (px[i].A >= 128) first.Add(i);
             }
-            var groups = new List<List<int>>();
-            if (first.Count > 0) groups.Add(first);
-            while (groups.Count < 15)
+            Color[] colours = Best(px, first, 15);
+            for (int g = 0; g < colours.Length; g++) d.Palette[g + 1] = Rgb565(colours[g]);
+            foreach (int i in first) d.Set(i, Nearest(px[i], colours) + 1);
+            return d.Finish();
+        }
+
+        public static ushort Rgb565(Color c) { return (ushort)(c.R >> 3 << 11 | c.G >> 2 << 5 | c.B >> 3); }
+
+        public static int Nearest(Color c, Color[] colours)
+        {
+            int best = 0, near = int.MaxValue;
+            for (int g = 0; g < colours.Length; g++)
             {
-                int best = -1, side = 0, widest = 0;
-                for (int g = 0; g < groups.Count; g++)
-                    for (int c = 0; c < 3; c++)
-                    {
-                        int lo = 255, hi = 0;
-                        foreach (int i in groups[g]) { int v = Part(px[i], c); lo = Math.Min(lo, v); hi = Math.Max(hi, v); }
-                        int width = (hi - lo) * (c == 1 ? 3 : 2);   // eyes notice green most
-                        if (width > widest) { widest = width; best = g; side = c; }
-                    }
+                int r = c.R - colours[g].R, gr = c.G - colours[g].G, bl = c.B - colours[g].B, far = 2 * r * r + 4 * gr * gr + 3 * bl * bl;
+                if (far < near) { near = far; best = g; }
+            }
+            return best;
+        }
+
+        // At most this many colours to stand for those of the pixels listed.
+        public static Color[] Best(Color[] px, List<int> first, int most)
+        {
+            var groups = new List<List<int>>();
+            var sides = new List<int[]>();   // each group's widest colour, and how wide
+            if (first.Count > 0) { groups.Add(first); sides.Add(Widest(px, first)); }
+            while (groups.Count < most)
+            {
+                int best = -1, widest = 0;
+                for (int g = 0; g < groups.Count; g++) if (sides[g][1] > widest) { widest = sides[g][1]; best = g; }
                 if (best < 0) break;   // no more colours than this
-                List<int> all = groups[best];
-                int by = side;
+                var all = new List<int>(groups[best]);
+                int by = sides[best][0];
                 all.Sort((x, y) => Part(px[x], by).CompareTo(Part(px[y], by)));
                 int half = all.Count / 2;
                 // Do not part pixels of the same value.
@@ -276,6 +306,8 @@ namespace HoboDeck
                 if (half <= 0) break;
                 groups.Add(all.GetRange(half, all.Count - half));
                 groups[best] = all.GetRange(0, half);
+                sides.Add(Widest(px, groups[groups.Count - 1]));
+                sides[best] = Widest(px, groups[best]);
             }
             var colours = new Color[groups.Count];
             for (int g = 0; g < groups.Count; g++)
@@ -284,23 +316,25 @@ namespace HoboDeck
                 foreach (int i in groups[g]) { r += px[i].R; gr += px[i].G; bl += px[i].B; }
                 int k = groups[g].Count;
                 colours[g] = Color.FromArgb((int)(r / k), (int)(gr / k), (int)(bl / k));
-                d.Palette[g + 1] = (ushort)(colours[g].R >> 3 << 11 | colours[g].G >> 2 << 5 | colours[g].B >> 3);
             }
-            foreach (int i in Array.FindAll(Sequence(n), i => px[i].A >= 128))
+            return colours;
+        }
+
+        static int[] Widest(Color[] px, List<int> group)
+        {
+            int[] found = { 0, 0 };
+            for (int c = 0; c < 3; c++)
             {
-                int best = 0, near = int.MaxValue;
-                for (int g = 0; g < colours.Length; g++)
-                {
-                    int r = px[i].R - colours[g].R, gr = px[i].G - colours[g].G, bl = px[i].B - colours[g].B, far = 2 * r * r + 4 * gr * gr + 3 * bl * bl;
-                    if (far < near) { near = far; best = g; }
-                }
-                d.Set(i, best + 1);
+                int lo = 255, hi = 0;
+                foreach (int i in group) { int v = Part(px[i], c); lo = Math.Min(lo, v); hi = Math.Max(hi, v); }
+                int width = (hi - lo) * (c == 1 ? 3 : 2);   // eyes notice green most
+                if (width > found[1]) found = new[] { c, width };
             }
-            return d.Finish();
+            return found;
         }
 
         static int Part(Color c, int side) { return side == 0 ? c.R : side == 1 ? c.G : c.B; }
-        static int[] Sequence(int n) { var a = new int[n]; for (int i = 0; i < n; i++) a[i] = i; return a; }
+        public static int[] Sequence(int n) { var a = new int[n]; for (int i = 0; i < n; i++) a[i] = i; return a; }
     }
 
     // Chooses a tile's icon.
@@ -332,25 +366,28 @@ namespace HoboDeck
             int y = rows * cell + 26;
             Option("Usual icon", 14, y, 96, () => Choose("auto"));
             Option("No icon", 116, y, 80, () => Choose(""));
-            Option("Picture...", 202, y, 90, () => {
+            Action<Func<string, string>> file = read => {
                 using (var d = new OpenFileDialog { Title = "Choose a picture", Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico|All files|*.*" })
                 {
                     if (d.ShowDialog(this) != DialogResult.OK) return;
-                    try { Choose(Icons.FromFile(d.FileName)); }
+                    try { Choose(read(d.FileName)); }
                     catch (Exception e) { Log.Write("picture: " + e.Message); MessageBox.Show(this, "That file could not be read as a picture.", "HoboDeck"); }
                 }
-            });
+            };
+            tip.SetToolTip(Option("Picture...", 202, y, 84, () => file(Icons.FromFile)), "A small picture above the label");
+            tip.SetToolTip(Option("Fill the tile...", 292, y, 100, () => file(Pictures.FromFile)), "A picture that covers the whole tile, with no label");
             var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(ClientSize.Width - 94, y, 80, 30) };
             Controls.Add(cancel);
             CancelButton = cancel;
             Theme.Apply(this, "Icon", null);
         }
 
-        void Option(string text, int x, int y, int w, Action action)
+        Button Option(string text, int x, int y, int w, Action action)
         {
             var b = new Button { Text = text, Bounds = new Rectangle(x, y, w, 30) };
             b.Click += delegate { action(); };
             Controls.Add(b);
+            return b;
         }
 
         void Choose(string spec)

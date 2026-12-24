@@ -4,7 +4,7 @@ import threading
 import time
 
 from . import extras as ex
-from . import firmware, icons, keys, services, steam, system, tiles
+from . import firmware, icons, keys, pictures, services, steam, system, tiles
 from .audio import Audio, CallAudio, step
 from .deck import Decks, View
 from .discord import Discord
@@ -274,14 +274,20 @@ class Engine:
         except Exception as e:
             log("tile %s: %s: %s" % (kind, type(e).__name__, e))
             v = ex.TileView(detail="Failed")
+        icon = icons.resolve(t)
+        full = pictures.key(icon) if pictures.full(icon) and view.firmware >= pictures.SINCE else ""
+        if full:
+            v.detail = ""       # over a picture there is only a reading, or what a tap has just done
         with self.gate:
             note = self.notes.get(tile)
             if note and note[1] > time.monotonic():
                 v.detail, v.lit = note[0], True
+                if full:
+                    v.value = ""
             elif note:
                 del self.notes[tile]
-        picture = v.icon if v.icon and t["Icon"] == "auto" else icons.get(icons.resolve(t))
-        return k_line(slot, tile, v.label or label, v.value, v.detail, v.bar, colour, v.lit, 0, picture.key if picture else "", bool(t["Hold"]) and tiles.can_hold(kind))
+        picture = None if full else v.icon if v.icon and t["Icon"] == "auto" else icons.get(icon)
+        return k_line(slot, tile, v.label or label, v.value, v.detail, v.bar, colour, v.lit, 0, full or (picture.key if picture else ""), bool(t["Hold"]) and tiles.can_hold(kind))
 
     def _describe(self, view, tile, t, own):
         kind, arg, s, V = t["Kind"], t["Arg"], self.stats, ex.TileView
@@ -407,7 +413,7 @@ class Engine:
         elif kind in ("callmic", "callsnd"):
             spawn(self._then_refresh, self.call.tap, kind == "callmic", action)
         elif self._tappable(t):
-            if (kind == "obs" and self.obs.asks(tile, arg)) or (kind == "steam" and self.steam.asks(tile, arg)):
+            if (kind == "obs" and self.obs.asks(tile, arg)) or (kind == "steam" and self.steam.asks(tile, arg, held)):
                 menu = None   # stay open for the second tap
             if menu and view.sub == menu:
                 view.sub = None
@@ -424,7 +430,7 @@ class Engine:
         kind = t["Kind"]
         log("tile " + kind)
         try:
-            note = self._do(t, tile)
+            note = self._do(t, tile, held)
         except Exception as e:
             note = why(e)
             log("tile %s failed: %s: %s" % (kind, type(e).__name__, e))
@@ -435,8 +441,22 @@ class Engine:
             if note:
                 self.notes[shown] = (note, time.monotonic() + (steam.ASK_FOR if kind == "steam" and " again to " in note else 3 if " again to " in note else 2))
         self.decks.refresh()
+        if kind == "steam" and note == "Closing":
+            self._see_it_close(shown, held)
 
-    def _do(self, t, tile):
+    def _see_it_close(self, shown, held, seconds=8):
+        """Some games take their time, and some ignore being asked: say so, as the next try forces them."""
+        end = time.monotonic() + seconds
+        while self.steam.still_open() and time.monotonic() < end:
+            time.sleep(0.5)
+        left = self.steam.still_open()
+        log("steam: the game " + ("is still open" if left else "has closed"))
+        note, lasts = ("Hold to force it" if held else "Tap to force it", steam.FORCE_FOR - 10) if left else ("Closed", 2)
+        with self.gate:
+            self.notes[shown] = (note, time.monotonic() + lasts)
+        self.decks.refresh()
+
+    def _do(self, t, tile, held=False):
         """Does what a tile does. Returns a short note to show for a moment, or None."""
         kind, arg = t["Kind"], t["Arg"]
         if kind in ("whisper", "dmic"):
@@ -444,7 +464,7 @@ class Engine:
         if kind in ex.KINDS:
             return self.extras.tap(tile, t)
         if kind == "steam":
-            return self.steam.tap(tile, arg)
+            return self.steam.tap(tile, arg, held)
         if kind == "obs":
             return self.obs.tap(tile, arg)
         if kind == "ha":

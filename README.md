@@ -23,7 +23,7 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 - **Buttons:** keyboard shortcuts (including Game Bar and AMD clip saving), media keys, PC and microphone mute,
   screenshots, opening apps and links, stopwatch and countdown, and switching audio output.
 - **Soundboard:** your own sound files, on any output, with a volume for each, and into your calls.
-- **Icons:** 80 built in, or your own pictures. **Hold** a tile for a second action.
+- **Icons:** 80 built in, or your own pictures, small or filling the whole tile. **Hold** a tile for a second action.
 - **Now playing** with album art, **weather**, and your **next calendar event**.
 - **Home Assistant:** lights, switches, scenes and sensors, picked from a list.
 - **Twitch:** viewers, followers, clips, stream markers and chat messages.
@@ -140,8 +140,13 @@ on at the top left; each has [its own pages](#several-decks).
   a page's name in the list to move it to that page. Each square also has a
   **Label** (blank uses the default), a **Colour** and an **Icon**. In portrait, the squares run two to a row.
 - **Icons:** new squares get the usual icon for what they do. Click the **Icon** button for another, for none, or for
-  a picture of your own, which is shrunk to 40 x 40 in 15 colours. **Give this page's tiles their usual icons** gives them to every square of a
+  a small picture of your own above the label. **Give this page's tiles their usual icons** gives them to every square of a
   page made before there were icons. Volume tiles have no room for one.
+- **A picture that fills the tile:** click the **Icon** button and choose **Fill the tile...**. It covers the whole tile, with no label. The
+  middle of the picture is used, so nearly square ones work best. A tile that shows a reading, such as a clock, has it in a strip along
+  the bottom, which also says what a tap has just done. While the tile is lit, it has a border in its colour.
+  The first time, each takes a second or two to appear; after that the deck keeps it. This needs firmware 18, and until then the
+  deck shows a small picture and the label.
 - **Hold:** click **When held** to choose a second thing for a tile to do when you hold it for a moment, such as **Next
   track** on **Now playing**. The deck marks those tiles in the corner. Volume tiles already mute when held.
 - Icons and hold need firmware 16, which this version offers to install.

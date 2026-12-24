@@ -1,7 +1,7 @@
 """Tile icons: symbols from the desktop's icon theme, or pictures, turned into the small images the deck draws.
 
 A tile's icon setting is empty for none, "auto" for the usual one for what it does, "g:E720" for a symbol, "s:2600" for a
-weather sign, or "i:" and a small PNG in base64. The codes are Windows' own, so that page files look right on both."""
+weather sign, or "i:" and a small PNG in base64. One that fills the tile is "f:" and a JPEG: see pictures.py. The codes are Windows' own, so that page files look right on both."""
 import base64
 import glob
 import io
@@ -11,9 +11,9 @@ import threading
 import zlib
 from collections import OrderedDict
 
-from PIL import Image
+from PIL import Image, ImageOps
 
-from . import tiles
+from . import pictures, tiles
 from .util import log
 
 SIZE = 40
@@ -125,6 +125,8 @@ def image(spec):
     """A picture of the setting, 40 pixels square, for the deck or the window: L for a symbol, RGBA for a picture."""
     if len(spec) < 3:
         return None
+    if pictures.full(spec):
+        return pictures.draw(spec, SIZE, SIZE).convert("RGBA")
     if spec.startswith("i:"):
         return fit(Image.open(io.BytesIO(base64.b64decode(spec[2:]))), SIZE)
     return _symbol(spec[2:].upper())
@@ -168,15 +170,18 @@ def get(spec):
         return remember(d) if d else None
 
 
-def from_file(path):
+def from_file(path, fill=False):
     """A picture file as a setting. It is kept in the settings, so the file can be moved, and shared pages have it."""
+    size = 320 if fill else SIZE
     if path.lower().endswith((".svg", ".svgz")):
         from gi.repository import GdkPixbuf
-        p = GdkPixbuf.Pixbuf.new_from_file_at_size(path, SIZE, SIZE)
+        p = GdkPixbuf.Pixbuf.new_from_file_at_size(path, size, size)
         im = Image.frombytes("RGBA" if p.get_has_alpha() else "RGB", (p.get_width(), p.get_height()), p.get_pixels(), "raw",
                              "RGBA" if p.get_has_alpha() else "RGB", p.get_rowstride())
     else:
-        im = Image.open(path)
+        im = ImageOps.exif_transpose(Image.open(path))      # phones save pictures sideways, with a note of which way up they go
+    if fill:
+        return pictures.setting(im)
     out = io.BytesIO()
     fit(im, SIZE).save(out, "PNG")
     return "i:" + base64.b64encode(out.getvalue()).decode()

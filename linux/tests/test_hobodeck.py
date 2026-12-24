@@ -19,7 +19,7 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 from dateutil import tz
 from fakedeck import FakeDeck
 
-from hobodeck import audio, config, deck, engine, extras, firmware, icons, ics, keys, obs, services, steam, system, tiles, update
+from hobodeck import audio, config, deck, engine, extras, firmware, icons, ics, keys, obs, pictures, services, steam, system, tiles, update
 
 T = tiles.new_tile
 
@@ -142,6 +142,29 @@ class Linking(WithDeck):
         self.deck.touch("p0s0")
         self.deck.touch("p0s1")
         until(lambda: shown()[:2] == [key("E767"), key("E720")])
+
+    def test_pictures_that_fill_a_tile(self):
+        from PIL import Image
+        im = Image.effect_noise((300, 200), 90).convert("RGB")
+        spec = pictures.setting(im)
+        t = {**T("timer", label="Mine"), "Icon": spec}
+        self.deck.spoil = 1
+        self.begin(page("One", t, {**T("mic"), "Icon": spec}, {**T("mic"), "Icon": "f:nonsense"}))
+        key = pictures.key(spec)
+        self.assertEqual([self.tile(i)["icon"] for i in range(3)], [key, key, ""])
+        self.assertEqual((self.tile(0)["value"][:1], self.tile(1)["detail"], self.tile(2)["detail"]), ("0", "", "On"))
+        until(lambda: key in self.deck.pictures)
+        self.assertEqual(self.deck.pictures[key], pictures.made(key, 105, 102))
+        frames = self.deck.frames
+        until(lambda: self.deck.frames > frames)        # the page is drawn again once it is kept
+
+    def test_an_older_deck_gets_a_small_picture(self):
+        from PIL import Image
+        self.deck.version = 17
+        spec = pictures.setting(Image.new("RGB", (50, 50), (255, 0, 0)))
+        self.begin(page("One", {**T("mic"), "Icon": spec}))
+        self.assertEqual((self.tile()["icon"], self.tile()["detail"]), (icons.get(spec).key, "On"))
+        until(lambda: len(self.deck.icons.get(self.tile()["icon"], {}).get("pixels", b"")) == 800)
 
     def test_macro_shortcut_and_missing_permission(self):
         with mock.patch.object(keys, "press") as press, mock.patch.object(keys, "prepare"):
@@ -422,6 +445,43 @@ class Parts(unittest.TestCase):
         for code, name, _ in icons.SYMBOLS:
             self.assertTrue(any(icons.get("g:" + code).pixels), name)
 
+    def test_full_pictures(self):
+        from PIL import Image
+        for size in ((4000, 300), (300, 4000), (20, 20), (400, 300), (1, 1)):
+            im = Image.effect_noise(size, 100).convert("RGB")
+            spec = pictures.setting(im)
+            self.assertLess(len(spec), 20000)               # the most a tile's setting may be
+            self.assertEqual(tiles.normalise_tile({**T("mic"), "Icon": spec})["Icon"], spec)
+            for w, h in ((105, 102), (118, 94)):
+                data = pictures.made(pictures.key(spec), w, h)
+                self.assertEqual(len(data), 512 + w * h)
+        half = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        half.paste((0, 0, 255, 255), (0, 100, 200, 200))
+        k = pictures.key(pictures.setting(half))
+        data = pictures.made(k, 105, 102)
+        colour = lambda x, y: struct.unpack_from("<H", data, 2 * data[512 + y * 105 + x])[0]
+        self.assertGreater(colour(50, 90) & 31, 28)         # blue below, the tile's own grey where it is see-through
+        self.assertLess(colour(50, 10) & 31, 10)
+        lines = pictures.answer(["PIC", k, "105", "102", "1500"])
+        self.assertTrue(all(len(x) < 256 for x in lines))
+        self.assertEqual(len(lines), 11)
+        for bad in (["PIC", "pnothing", "105", "102", "0"], ["PIC", k, "9999", "102", "0"], ["PIC", k, "x", "102", "0"], ["PIC", k, "105", "102", "99999"]):
+            self.assertIsNone(pictures.answer(bad))
+
+    def test_a_page_goes_to_another_deck(self):
+        c = config.Config(tempfile.mkdtemp())
+        for i in ("aaaa", "bbbb"):
+            c.use_deck(["CYDDECK", "18", i, "1", "1", "100", "0"])
+        a, b = c.profile_of("aaaa"), c.profile_of("bbbb")
+        if a == b:
+            self.skipTest("these decks share their pages")
+        c.set_pages(a, [page("One", T("clock"))])
+        c.set_pages(b, [page("One", T("date"))])
+        now = c.send_page(c.pages_copy(a)[0], "bbbb")
+        self.assertNotEqual(now, "One")
+        self.assertEqual([p["Tiles"][0]["Kind"] for p in c.pages_copy(b)], ["date", "clock"])
+        self.assertEqual(len(c.pages_copy(a)), 1)
+
     def test_times(self):
         self.assertEqual([extras.duration(x) for x in ("5:00", "1:30:00", "90", "10m", "1.5h", "nope", "")], [300, 5400, 90, 600, 5400, 300, 300])
         self.assertEqual([extras.clock(x) for x in (0, 61, 3661)], ["0:00", "1:01", "1:01:01"])
@@ -461,7 +521,8 @@ class Parts(unittest.TestCase):
         self.assertEqual([(g["id"], g["name"]) for g in steam.games(root)], [("70", "Half-Life"), ("620", "Portal 2")])
         on = [None]
         s = steam.Steam(lambda: on[0])
-        with mock.patch.object(steam, "root", lambda: root), mock.patch.object(system, "launch") as launch, mock.patch.object(system, "close_game", return_value=2) as close:
+        with mock.patch.object(steam, "root", lambda: root), mock.patch.object(system, "launch") as launch, mock.patch.object(system, "close_game", return_value={30, 40}) as close, \
+                mock.patch.object(system, "game_has", return_value=False) as still:
             until(s.list)
             self.assertEqual(s.describe("recent|1", True).label, "Half-Life")
             self.assertEqual(s.describe("updates", True).value, "1")
@@ -472,8 +533,33 @@ class Parts(unittest.TestCase):
             self.assertEqual(s.tap("t", "close"), "Tap again to close")
             self.assertEqual(s.tap("t", "close"), "Closing")
             close.assert_called_with(False)
-            self.assertEqual((s.tap("t", "close"), s.tap("t", "close")), ("Tap again to force it", "Closing"))
+            self.assertFalse(s.asks("t", "close", True))
+            self.assertEqual(s.tap("t", "close", True), "Closing")   # one hold is enough
+            close.assert_called_with(False)
+            still.return_value = True
+            self.assertEqual(s.tap("t", "close", True), "Closing")   # and the next forces it
             close.assert_called_with(True)
+            self.assertEqual(s.tap("t", "close|70|Half-Life", True), "Not running")
+
+    def test_closing_a_real_program(self):
+        """Stand-ins for a game: one that stops when asked, and one that has to be made to."""
+        import subprocess
+        for stubborn in (False, True):
+            code = "import signal, time\n%sprint('up', flush=True)\ntime.sleep(60)" % ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if stubborn else "")
+            p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
+            self.addCleanup(p.stdout.close)
+            self.addCleanup(p.kill)
+            p.stdout.readline()
+            game = lambda procs: ("620", {p.pid}) if p.poll() is None else None
+            s = steam.Steam(lambda: "620")
+            with mock.patch.object(steam, "root", lambda: "/"), mock.patch.object(system, "steam_game", game):
+                self.assertEqual(s.tap("t", "close", True), "Closing")
+                if stubborn:
+                    time.sleep(0.5)
+                    self.assertTrue(s.still_open())
+                    self.assertEqual(s.tap("t", "close", True), "Closing")
+                p.wait(5)
+                self.assertFalse(s.still_open())
 
     def test_the_game_steam_is_running(self):
         procs = {10: (1, ["steam"]), 20: (10, ["/x/reaper", "SteamLaunch", "AppId=620", "--", "x"]), 30: (20, ["proton"]),

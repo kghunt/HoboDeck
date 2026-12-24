@@ -10,7 +10,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
-from . import audio, deck, extras, firmware, icons, keys, services, sounds, steam, system, tiles, tray, update
+from . import audio, deck, extras, firmware, icons, keys, pictures, services, sounds, steam, system, tiles, tray, update
 from .util import Trouble, log, spawn, why
 
 APP_ID = "io.github.kghunt.HoboDeck"
@@ -307,6 +307,7 @@ class Window(Adw.ApplicationWindow):
         if self.deck not in ids:
             self.deck = on[0] if on else ids[0] if ids else None
         clear(self.deck_box)
+        self.send_button.set_visible(len(ids) > 1)
         if len(ids) > 1:
             d = Gtk.DropDown.new_from_strings([self.deck_name(i) + ("" if i in on else " (unplugged)") for i in ids])
             d.set_selected(ids.index(self.deck))
@@ -343,6 +344,8 @@ class Window(Adw.ApplicationWindow):
         files = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER, margin_bottom=10)
         files.append(button("Open...", self._open_pages, "flat", tooltip_text="Add the pages in a .hobodeck file"))
         files.append(button("Save...", self._save_pages, "flat", tooltip_text="Save pages to a .hobodeck file"))
+        self.send_button = button("send-to-symbolic", self._send_page, "flat", tip="Copy or move this page to another deck")
+        tools.append(self.send_button)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         side.set_size_request(190, -1)
         for w in (Gtk.ScrolledWindow(child=self.page_list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER), tools, files):
@@ -492,9 +495,11 @@ class Window(Adw.ApplicationWindow):
             b.image.set_from_icon_name("list-add-symbolic")
         elif texture:
             b.image.set_from_paintable(texture)
+        fills = bool(texture) and pictures.full(image)
+        b.image.set_pixel_size(80 if fills else 32)
         b.image.set_visible(bool(texture) or not t["Kind"])
         b.name.set_label(tiles.label(t) if t["Kind"] else "")
-        b.name.set_visible(bool(t["Kind"]))
+        b.name.set_visible(bool(t["Kind"]) and not fills)
         b.kind.set_label(tiles.NAMES[t["Kind"]].split(" (")[0])
         b.kind.set_visible(bool(t["Kind"]) and not texture)
 
@@ -623,6 +628,32 @@ class Window(Adw.ApplicationWindow):
             self.changed(squares=False)
             self._draw_pages()
             self._on_deck()
+
+    def _send_page(self):
+        """Puts this page after another deck's own."""
+        if not self.here():
+            return
+        others = [i for i in self.known[0] if self.config.profile_of(i) != self.profile]
+        if not others:
+            self.toast("The decks already share their pages")
+            return
+        which = Gtk.DropDown.new_from_strings([self.deck_name(i) for i in others])
+        move = Gtk.CheckButton(label="Remove it from this deck")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.append(which)
+        box.append(move)
+
+        def send():
+            self.commit()
+            to, name = others[which.get_selected()], self.here()["Name"]
+            now = self.config.send_page(self.here(), to)
+            if move.get_active():
+                del self.pages[self.page]
+                self.slot, self.inner, self.inside = 0, None, False
+            self.changed(squares=False)
+            self._draw_pages()
+            self.toast("%s is on %s" % (name, self.deck_name(to)) + ("" if now == name else " as %s, as it already has a page of that name" % now))
+        self.ask("Copy %s to another deck" % self.here()["Name"], "It goes after the pages that deck has now.", "Copy", send, extra=box)
 
     def _save_pages(self):
         self.commit()
@@ -755,17 +786,17 @@ class Window(Adw.ApplicationWindow):
                 b.connect("clicked", lambda _, c="g:" + code: pick(c))
                 flow.append(b)
 
-        def own():
+        def own(fill):
             def read(path):
                 try:
-                    pick(icons.from_file(path))
+                    pick(icons.from_file(path, fill))
                 except Exception as e:
                     log("picture: %s" % e)
                     self.toast("That picture could not be read")
             pop.popdown()
             self.choose_file("Choose a picture", read, file_filter("Pictures", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.webp", "*.ico", "*.svg"))
         top = Gtk.Box(spacing=6)
-        for text, work in (("Usual", lambda: pick("auto")), ("None", lambda: pick("")), ("Your own picture...", own)):
+        for text, work in (("Usual", lambda: pick("auto")), ("None", lambda: pick("")), ("Picture...", lambda: own(False)), ("Fill the tile...", lambda: own(True))):
             top.append(button(text, work))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.append(top)

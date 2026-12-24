@@ -522,7 +522,7 @@ namespace HoboDeck
             foreach (Deck d in decks.Now)
             {
                 string name = config.ScreenOf(d.View.Id).Name;
-                list.Add(new DeckInfo { Id = d.View.Id, Name = (string.IsNullOrWhiteSpace(name) ? "Deck" : name) + " on " + d.Port });
+                list.Add(new DeckInfo { Id = d.View.Id, Name = (string.IsNullOrWhiteSpace(name) ? "Deck" : name) + " on " + d.Port, Firmware = d.Version });
             }
             return list;
         }
@@ -717,6 +717,7 @@ namespace HoboDeck
                 StartsWithWindows = () => adminStart || File.Exists(StartupLink), StartsAsAdmin = () => adminStart,
                 ToggleStartup = ToggleStartup, ToggleAdmin = ToggleAdmin,
                 ObsSetup = ShowObsSetup, ObsScenes = () => obs.Scenes, ObsInputs = () => obs.Inputs,
+                UpdateDeck = id => { Deck d = decks.ById(id); if (d != null) ShowFlash(d.Version >= UsbUpdate.Since, d.Port); },
                 DiscordSetup = ShowSetup, InstallFirmware = () => { Deck d = Chosen(); ShowFlash(false, d == null ? null : d.Port); }, CheckForUpdate = () => CheckForUpdate(true),
                 ScreenChanged = () => { Deck d = Chosen(); if (d != null) d.Send(config.ScreenLine(d.View.Id)); },
                 TilesSwapped = SwapState,
@@ -1081,16 +1082,18 @@ namespace HoboDeck
                 bar = v.Bar;
                 lit = v.Lit;
             }
+            string icon = Icons.Resolve(t), full = Pictures.Is(icon) && view.Firmware >= Pictures.Since ? Pictures.Key(icon) : "";
+            if (full != "") detail = "";   // over a picture there is only a reading, or what a tap has just done
             KeyValuePair<string, DateTime> note;
             lock (notes)
                 if (notes.TryGetValue(id, out note))
                 {
-                    if (note.Value > DateTime.UtcNow) { detail = note.Key; lit = true; }
+                    if (note.Value > DateTime.UtcNow) { detail = note.Key; lit = true; if (full != "") value = ""; }
                     else notes.Remove(id);
                 }
-            if (picture == null) picture = Icons.Get(Icons.Resolve(t));
+            if (picture == null && full == "") picture = Icons.Get(icon);
             return string.Join("\t", "K", slot, id, Text.Field(label ?? TileKinds.Label(t), 30), Text.Field(value, 14),
-                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, picture == null ? "" : picture.Key, t.Hold != null && TileKinds.CanHold(t.Kind) ? 1 : 0);
+                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, t.Hold != null && TileKinds.CanHold(t.Kind) ? 1 : 0);
         }
 
         static string Gb(double gb) { return gb.ToString(gb < 10 ? "0.0" : "0", CultureInfo.InvariantCulture); }

@@ -1351,6 +1351,9 @@ namespace HoboDeck
                     ShowTileIcon();
                     Commit();
                 }
+                // The notification about new firmware is easy to miss, and without it a picture looks as if it has not worked.
+                if (Pictures.Is(Current.Icon) && TooOldForPictures(deckId) && MessageBox.Show(this, "This deck needs new firmware before a picture can fill a tile. Until then it shows a small one.\n\nUpdate the deck now? "
+                    + "It takes under a minute, and it keeps your tiles.", "HoboDeck", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) app.UpdateDeck(deckId);
             };
             tiles.Controls.Add(iconButton);
             colourBox.SelectedIndexChanged += delegate { if (!loading && colourBox.SelectedIndex >= 0) { Current.Colour = colourBox.SelectedIndex; Commit(); } };
@@ -1549,13 +1552,15 @@ namespace HoboDeck
         readonly Button findPlace = new Button { Text = "Find place" };
         readonly CheckBox fahrenheit = new Switch { Text = "Fahrenheit" };
 
+        internal bool TooOldForPictures(string id) { return app.Decks().Exists(d => d.Id == id && d.Firmware > 0 && d.Firmware < Pictures.Since); }
+
         void ShowTileIcon()
         {
             string spec = Icons.Resolve(Current);
             bool can = !holding && TileKinds.CanHold(Current.Kind);   // volume tiles have no room for one
             iconButton.Enabled = can;
             iconButton.Image = can ? Icons.Small(spec, false) : null;
-            iconButton.Text = !can || iconButton.Image == null ? "None" : Current.Icon == "auto" ? "     Usual" : "     Chosen";
+            iconButton.Text = !can || iconButton.Image == null ? "None" : Current.Icon == "auto" ? "     Usual" : Pictures.Is(spec) ? "     Fills tile" : "     Chosen";
         }
 
         void AddIcons()
@@ -1964,6 +1969,9 @@ namespace HoboDeck
                 b.Text = empty ? "" : TileKinds.Label(t) + (t.Hold != null && t.Hold.Kind != "" ? "\nHold: " + TileKinds.Label(t.Hold) : b.Image == null && kind != TileKinds.Label(t) ? "\n" + kind : "");
                 b.AccessibleName = "Square " + (i + 1) + ": " + (empty ? "empty" : TileKinds.Label(t) + ", " + kind);
                 b.TextImageRelation = TextImageRelation.ImageAboveText;
+                Bitmap full = b.Image != null && Inside(i) && Pictures.Is(t.Icon) ? Icons.Full(t.Icon, b.Width, b.Height) : null;
+                b.BackgroundImage = full;
+                if (full != null) { b.Image = null; b.Text = ""; }
                 b.BackColor = empty ? (i == slot ? Color.FromArgb(236, 238, 255) : Color.White) : i == slot ? Color.FromArgb(70, 74, 96) : Color.FromArgb(43, 45, 56);
                 b.ForeColor = empty ? SystemColors.GrayText : Color.White;
                 b.FlatAppearance.BorderColor = empty ? Theme.Border : Swatches[t.Colour % 6];

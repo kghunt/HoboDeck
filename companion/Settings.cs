@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace HoboDeck
 {
-    class DeckInfo { public string Id, Name; }
+    class DeckInfo { public string Id, Name; public int Firmware; }   // 0 while it is not connected
 
     // What the app window needs from the tray, which owns the deck and Discord.
     class AppActions
@@ -22,6 +22,7 @@ namespace HoboDeck
         public Action ToggleStartup = delegate { }, ToggleAdmin = delegate { };
         public Action DiscordSetup = delegate { }, InstallFirmware = delegate { }, CheckForUpdate = delegate { };
         public Action ObsSetup = delegate { };
+        public Action<string> UpdateDeck = delegate { };                  // puts this version's firmware on it
         public Func<List<string>> ObsScenes = () => new List<string>(), ObsInputs = () => new List<string>();
         public Action ScreenChanged = delegate { };
         public Action<string, string> TilesSwapped = delegate { };   // the ids of two tiles that changed places

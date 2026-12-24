@@ -16,7 +16,9 @@ ROOTS = ("~/.local/share/Steam", "~/.steam/steam", "~/.steam/debian-installation
 # Listed like games, but not ones: Proton, the runtimes and the redistributables.
 NOT_GAMES = re.compile(r"^(Proton( |$)|Steam Linux Runtime|Steamworks Common Redistributables)", re.I)
 MARK = " (Steam)"
-ASK_FOR = 10   # seconds to tap again in: long enough to look up from a game
+# Holding a tile is deliberate, so it closes the game at once. A tap could be a slip, so it needs a second one.
+ASK_FOR = 30     # seconds to tap again in
+FORCE_FOR = 90   # seconds in which the next try forces a game that did not go when asked
 
 
 def root():
@@ -84,7 +86,8 @@ class Steam:
         self.games = Latest(games, 20, 120, "steam")
         self.players, self.gate = {}, threading.Lock()
         self.was = None
-        self.asked, self.asked_until, self.told_at = None, 0, None
+        self.asked, self.asked_until = None, 0
+        self.told, self.told_until = set(), 0        # the programs already asked to close
 
     def list(self):
         if self.running() != self.was:
@@ -157,18 +160,23 @@ class Steam:
         n, error = latest.get()
         return TileView("{:,}".format(n[0]), "playing now") if n else TileView("--", error or "")
 
-    def asks(self, tile, arg):
+    def still_open(self):
+        """Is a game that was asked to close a moment ago still here?"""
+        return time.monotonic() < self.told_until and system.game_has(self.told)
+
+    def asks(self, tile, arg, held=False):
         """Would this tap only ask for a second one?"""
         on, game = self.running(), tiles.steam_id(arg)
-        return tiles.steam_what(arg) == "close" and on is not None and game in (None, on) and (self.asked != tile or time.monotonic() > self.asked_until)
+        return (not held and tiles.steam_what(arg) == "close" and on is not None and game in (None, on)
+                and (self.asked != tile or time.monotonic() > self.asked_until) and not self.still_open())
 
-    def tap(self, tile, arg):
+    def tap(self, tile, arg, held=False):
         """Returns a short note to show for a moment, or None."""
         what, game = tiles.steam_what(arg), tiles.steam_id(arg)
         if not root():
             return "Steam not found"
         if what == "close":
-            return self._close(tile, arg)
+            return self._close(tile, arg, held)
         if what == "updates":
             what = "open|downloads"
         if what.startswith("open|"):
@@ -187,18 +195,16 @@ class Steam:
         system.launch(["xdg-open", "steam://rungameid/" + game])
         return "Starting"
 
-    def _close(self, tile, arg):
+    def _close(self, tile, arg, held):
         """Asks the game to stop. One that has not gone by the next time is made to."""
         on, game = self.running(), tiles.steam_id(arg)
         if on is None or game not in (None, on):
             return "Not running"
-        now = time.monotonic()
-        force = self.told_at is not None and self.told_at[0] == on and now - self.told_at[1] < 90
-        if self.asks(tile, arg):
-            self.asked, self.asked_until = tile, now + ASK_FOR
-            return "Tap again to force it" if force else "Tap again to close"
-        self.asked = None
-        sent = system.close_game(force)
-        self.told_at = (on, now)
-        log("steam: %s %d programs to close" % ("forced" if force else "asked", sent))
+        if self.asks(tile, arg, held):
+            self.asked, self.asked_until = tile, time.monotonic() + ASK_FOR
+            return "Tap again to close"
+        self.asked, force = None, self.still_open()
+        sent = self.told = system.close_game(force)
+        self.told_until = time.monotonic() + FORCE_FOR
+        log("steam: %s %d programs to close" % ("forced" if force else "asked", len(sent)))
         return "Closing" if sent else "Cannot find it"
