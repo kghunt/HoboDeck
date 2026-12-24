@@ -10,3 +10,4 @@ __pycache__/
 linux/hobodeck/firmware.bin
 linux/hobodeck/firmware.json
 linux/packaging/dist/
+companion/*.dll

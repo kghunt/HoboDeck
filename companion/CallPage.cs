@@ -6,66 +6,56 @@ using System.Windows.Forms;
 
 namespace HoboDeck
 {
-    class CallPage : Panel
+    class CallPage : CardPage
     {
         readonly CallAudio call;
         readonly Config config;
-        readonly CheckBox on = new CheckBox { Text = "Send my microphone and sound tiles to calls", AutoSize = true, AutoCheck = false };
-        readonly CheckBox micMute = new CheckBox { Text = "Mute", AutoSize = true }, soundMute = new CheckBox { Text = "Mute", AutoSize = true };
-        readonly CheckBox monitor = new CheckBox { Text = "Hear what friends hear (use headphones)", AutoSize = true };
-        readonly ComboBox mic = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        readonly TrackBar micLevel = Slider(20, "Microphone level"), soundLevel = Slider(10, "Sound tiles level");
-        readonly Label micText = new Label { AutoSize = true }, soundText = new Label { AutoSize = true }, state = new Label(), cable = new Label();
-        readonly Meter micMeter = new Meter(), soundMeter = new Meter(), outMeter = new Meter();
-        readonly Button fix = new Button { Text = "Fix" }, get = new Button { Text = "Get VB-CABLE (free)..." };
+        readonly CheckBox on = Flip("Send my microphone and sound tiles to calls", false), monitor = Flip("Hear what friends hear");
+        readonly Switch micMute = new Switch { Text = "Mute", Size = new Size(84, 24) }, soundMute = new Switch { Text = "Mute", Size = new Size(84, 24) };
+        readonly ComboBox mic = List(290);
+        readonly TrackBar micLevel = Slide(0, 20, 170, "Microphone level"), soundLevel = Slide(0, 10, 170, "Sound tiles level");
+        readonly Label micText = Value(42), soundText = Value(42);
+        readonly Meter micMeter = new Meter { Height = 10 }, soundMeter = new Meter { Height = 10 }, outMeter = new Meter { Height = 12 };
         readonly List<string> micIds = new List<string>();
         readonly Action changed;
-        bool loading;
+        readonly Card micCard, soundCard, outCard, helpCard;
+        readonly Row cable, state, fix;
+        bool loading, there;
         int ticks;
-
-        static TrackBar Slider(int max, string name) { return new TrackBar { Maximum = max, TickFrequency = max / 2, AutoSize = false, AccessibleName = name }; }
 
         public CallPage(Config config, CallAudio call, Action changed)
         {
             this.config = config;
             this.call = call;
             this.changed = changed;
-            DoubleBuffered = true;
-            const int left = 14, right = 494, wide = 452;
 
-            Heading("Call audio", left, 12);
-            on.Location = new Point(left, 42);
+            Card c = Group(First, "Call audio");
+            c.Fill(on, "Friends hear your sound tiles as well as you. HoboDeck mixes the two, and Discord listens to the mix. It sets Discord's microphone for you, turns off its noise suppression and echo cancellation, and puts them back when you turn this off or exit.");
             on.Click += delegate { call.Set(!config.CallOn); ShowState(); changed(); };
-            Controls.Add(on);
-            Note("HoboDeck mixes the two and Discord listens to the mix, through a virtual cable. It sets Discord's microphone for you, turns off its noise suppression and echo cancellation, and puts them back when you turn this off or exit.",
-                 left, 68, wide, 64);
+            cable = c.Add("Needs VB-CABLE", "A free virtual cable from VB-Audio. Install it, restart the PC, then turn this on.", Press("Get VB-CABLE...", 130, delegate { SetupForm.OpenPage("https://vb-audio.com/Cable/"); }));
 
-            Heading("Microphone", left, 164);
-            Place(mic, left, 194, wide, 24);
+            // The rest is only of use while it is on.
+            c = micCard = Group(First, "Microphone");
+            c.Add("Use", null, mic);
             mic.SelectedIndexChanged += delegate { Save(); };
-            Row(micText, micLevel, micMute, micMeter, 226);
+            c.Add("Level", null, micLevel, micText, micMute);
+            c.Fill(micMeter);
+            c = soundCard = Group(First, "Sound tiles");
+            c.Add("Level", "For friends", soundLevel, soundText, soundMute);
+            c.Fill(soundMeter);
+            foreach (TrackBar b in new[] { micLevel, soundLevel }) b.ValueChanged += delegate { Save(); };
+            foreach (Switch s in new[] { micMute, soundMute }) s.CheckedChanged += delegate { Save(); };
 
-            Heading("Sound tiles", left, 320);
-            Row(soundText, soundLevel, soundMute, soundMeter, 350);
-            Note("How loud friends hear them. Each tile also has a volume of its own, and you hear it as before.", left, 418, wide, 34);
-
-            Heading("Going to Discord", right, 12);
-            Place(outMeter, right, 44, wide, 16);
-            Place(state, right, 70, wide, 36);
-            Place(fix, right, 108, 90, 28);
-            fix.Click += delegate { call.Fix(); };
-            monitor.Location = new Point(right, 144);
+            c = outCard = Group(Second, "Going to Discord");
+            state = c.Fill(outMeter, "");
+            fix = c.Add("HoboDeck can put this right", null, Press("Fix", 90, delegate { call.Fix(); }));
+            c.Fill(monitor, "Use headphones, or your microphone picks it up again.");
             monitor.CheckedChanged += delegate { if (!loading) CallMixer.Monitor = monitor.Checked; };
-            Controls.Add(monitor);
 
-            Heading("Virtual cable", right, 208);
-            Place(cable, right, 238, wide, 36);
-            Place(get, right, 274, 190, 28);
-            get.Click += delegate { System.Diagnostics.Process.Start("https://vb-audio.com/Cable/"); };
-
-            Heading("If friends cannot hear your sounds", right, 342);
-            Note("In Discord's Voice settings, turn off Krisp noise suppression. If sounds cut in and out, turn off automatic input sensitivity and move the slider to the left.\r\n\r\n" +
-                 "If they hear your voice twice, turn off Listen to this device for your microphone in Windows.", right, 372, wide, 116);
+            c = helpCard = Group(Second, "If friends cannot hear you well");
+            c.Add("They cannot hear your sounds", "In Discord's Voice settings, turn off Krisp noise suppression.");
+            c.Add("Sounds cut in and out", "In the same place, turn off automatic input sensitivity and move the slider to the left.");
+            c.Add("They hear your voice twice", "Turn off Listen to this device for your microphone in Windows.");
 
             Reload();
             var timer = new Timer { Interval = 40, Enabled = true };
@@ -81,22 +71,6 @@ namespace HoboDeck
             VisibleChanged += delegate { if (Visible) Reload(); else CallMixer.Monitor = false; };
         }
 
-        void Place(Control c, int x, int y, int w, int h) { c.SetBounds(x, y, w, h); Controls.Add(c); }
-        void Heading(string text, int x, int y) { Controls.Add(new Label { Text = text, AutoSize = true, Location = new Point(x, y), Font = new Font("Segoe UI Semibold", 11f) }); }
-        void Note(string text, int x, int y, int w, int h) { Place(new Label { Text = text, ForeColor = SystemColors.GrayText }, x, y, w, h); }
-
-        void Row(Label text, TrackBar level, CheckBox mute, Meter meter, int y)
-        {
-            text.Location = new Point(14, y + 6);
-            Controls.Add(text);
-            Place(level, 90, y, 310, 34);
-            level.ValueChanged += delegate { Save(); };
-            mute.Location = new Point(410, y + 5);
-            mute.CheckedChanged += delegate { Save(); };
-            Controls.Add(mute);
-            Place(meter, 14, y + 38, 452, 10);
-        }
-
         void Reload()
         {
             loading = true;
@@ -108,11 +82,9 @@ namespace HoboDeck
             catch (Exception e) { Log.Write("microphones: " + e.Message); }
             if (!micIds.Contains(CallMixer.MicId)) { mic.Items.Add("The one chosen before (unplugged)"); micIds.Add(CallMixer.MicId); }
             mic.SelectedIndex = micIds.IndexOf(CallMixer.MicId);
-            bool there = false;
+            there = false;
             try { there = CallMixer.Cable(false) != null && CallMixer.Cable(true) != null; }
             catch (Exception e) { Log.Write("cable: " + e.Message); }
-            cable.Text = there ? "VB-CABLE is installed." : "Needs VB-CABLE, a free virtual cable from VB-Audio. Install it, restart the PC, then turn this on.";
-            get.Visible = !there;
             loading = false;
             ShowState();
         }
@@ -127,18 +99,20 @@ namespace HoboDeck
             micMute.Checked = CallMixer.MicMuted;
             soundMute.Checked = CallMixer.SoundsMuted;
             monitor.Checked = CallMixer.Monitor;
-            monitor.Enabled = config.CallOn;
-            Say(micText, "Level " + CallMixer.MicLevel + "%");
-            Say(soundText, "Level " + CallMixer.SoundLevel + "%");
+            SayIn(micText, CallMixer.MicLevel + "%");
+            SayIn(soundText, CallMixer.SoundLevel + "%");
             CallAudio.Light light;
             bool canFix;
             Say(state, call.Status(out light, out canFix));
-            state.ForeColor = light == CallAudio.Light.Good ? Color.FromArgb(25, 130, 65) : light == CallAudio.Light.Warning ? Color.FromArgb(180, 85, 0) : Theme.Muted;
-            fix.Visible = canFix;
+            state.Under.ForeColor = light == CallAudio.Light.Good ? Color.FromArgb(25, 130, 65) : light == CallAudio.Light.Warning ? Color.FromArgb(180, 85, 0) : Theme.Muted;
+            Show(canFix, fix);
+            Show(!there, cable);
+            Show(config.CallOn, micCard, soundCard, outCard, helpCard);
+            Arrange();
             loading = false;
         }
 
-        static void Say(Label l, string text) { if (l.Text != text) l.Text = text; }
+        static void SayIn(Label l, string text) { if (l.Text != text) l.Text = text; }
 
         void Save()
         {

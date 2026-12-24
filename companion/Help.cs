@@ -250,7 +250,7 @@ namespace HoboDeck
     class HelpPage : Panel
     {
         readonly TextBox search = new TextBox { AccessibleName = "Search help" };
-        readonly ListBox list = new ListBox { IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 22 };
+        readonly ListBox list = new ListBox { IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 26, BorderStyle = BorderStyle.None };
         readonly HelpText page = new HelpText();
         readonly Label none = new Label { Text = "Nothing found. Try another word.", ForeColor = SystemColors.GrayText, Visible = false };
         List<HelpTopic> shown = new List<HelpTopic>();
@@ -258,27 +258,29 @@ namespace HoboDeck
 
         public HelpPage()
         {
-            Controls.Add(new Label { Text = "Search", AutoSize = true, Location = new Point(14, 15) });
-            search.SetBounds(64, 12, 176, 24);
+            BackColor = Color.White;
+            Controls.Add(new Label { Text = "Search", AutoSize = true, Location = new Point(11, 15) });
+            search.SetBounds(62, 12, 176, 24);
             search.TextChanged += delegate { Fill(null); };
             Controls.Add(search);
-            list.SetBounds(14, 44, 226, 502);
+            list.SetBounds(6, 46, 240, 508);
             list.DrawItem += (s, e) => {
-                e.DrawBackground();
                 if (e.Index < 0) return;
                 HelpTopic t = shown[e.Index];
-                TextRenderer.DrawText(e.Graphics, t.Title, e.Font, new Rectangle(e.Bounds.X + (t.Under ? 18 : 4), e.Bounds.Y, e.Bounds.Width - (t.Under ? 18 : 4), e.Bounds.Height), e.ForeColor,
+                Theme.ListRow(e, (e.State & DrawItemState.Selected) != 0 ? Color.FromArgb(228, 231, 255) : Color.White);
+                TextRenderer.DrawText(e.Graphics, t.Title, e.Font, new Rectangle(e.Bounds.X + (t.Under ? 24 : 8), e.Bounds.Y, e.Bounds.Width - (t.Under ? 28 : 12), e.Bounds.Height), Theme.Ink,
                                       TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             };
             list.SelectedIndexChanged += delegate { if (!filling) ShowPage(); };
             Controls.Add(list);
-            var frame = new Panel { Bounds = new Rectangle(254, 12, 692, 534), BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
-            page.SetBounds(16, 12, 672, 516);
+            var frame = new Panel { Bounds = new Rectangle(253, 0, 707, 560), BackColor = Color.White };
+            page.SetBounds(20, 14, 684, 534);
             page.Follow = Open;
             frame.Controls.Add(page);
-            none.SetBounds(16, 14, 500, 24);
+            none.SetBounds(20, 16, 500, 24);
             frame.Controls.Add(none);
             Controls.Add(frame);
+            Paint += (s, e) => { using (var line = new Pen(Theme.Border)) e.Graphics.DrawLine(line, 252, 0, 252, Height); };
             VisibleChanged += delegate { if (Visible && list.Items.Count == 0 && search.Text == "") Fill("welcome"); };
         }
 

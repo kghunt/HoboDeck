@@ -10,15 +10,16 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace HoboDeck
 {
     static class Updater
     {
         // Raise with each release, to match its tag (v1.12 here).
-        public const string Version = "1.24";
+        public const string Version = "1.25";
 
-        const string Latest = "https://api.github.com/repos/kghunt/HoboDeck/releases/latest";
+        const string Releases = "https://api.github.com/repos/kghunt/HoboDeck/releases/";
         const string Downloads = "https://github.com/kghunt/HoboDeck/releases/download/";
 
         public class Release
@@ -36,10 +37,12 @@ namespace HoboDeck
         public static Version Current { get { return Parse(Version); } }
 
         // The newest published release, or null if GitHub cannot be reached or has none.
-        public static Release Check()
+        public static Release Check() { return Find("latest"); }
+
+        static Release Find(string which)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var request = (HttpWebRequest)WebRequest.Create(Latest);
+            var request = (HttpWebRequest)WebRequest.Create(Releases + which);
             request.UserAgent = "HoboDeck/" + Version;
             request.Accept = "application/vnd.github+json";
             request.Timeout = request.ReadWriteTimeout = 15000;
@@ -70,13 +73,12 @@ namespace HoboDeck
 
         public static bool IsNewer(Release r) { return r != null && r.Number > Current; }
 
-        // Downloads the release, checks it, and swaps it in for the exe at exePath, keeping the old one as .old.
-        // Throws with a message for the user if anything is wrong; the running copy is left as it was.
-        public static void Install(Release r, string exePath)
+        // Downloads a release's zip and checks it. Throws with a message for the user if anything is wrong.
+        static string Download(Release r, out string work)
         {
             if (r.ZipUrl == null || !r.ZipUrl.StartsWith(Downloads + r.Tag + "/", StringComparison.Ordinal))
                 throw new InvalidOperationException("The release has no HoboDeck.zip to download.");
-            string work = Path.Combine(Path.GetTempPath(), "HoboDeck-update-" + r.Tag);
+            work = Path.Combine(Path.GetTempPath(), "HoboDeck-update-" + r.Tag);
             if (Directory.Exists(work)) Directory.Delete(work, true);
             Directory.CreateDirectory(work);
             string zip = Path.Combine(work, "HoboDeck.zip");
@@ -108,32 +110,113 @@ namespace HoboDeck
                 if (got != r.Sha256) throw new InvalidOperationException("The download did not match GitHub's checksum, so it was not installed.");
             }
 
-            string fresh = Path.Combine(work, "HoboDeck.exe");
+            return zip;
+        }
+
+        // Swaps the release in for the exe at exePath and the DLLs beside it, keeping the old ones as .old until the next start.
+        // If anything is wrong, the running copy is left as it was.
+        public static void Install(Release r, string exePath)
+        {
+            string work, zip = Download(r, out work);
+            Swap(zip, work, exePath);
+            Log.Write("updated to " + r.Tag);
+            NoteVersion(r.Number, Path.GetDirectoryName(exePath));
+            try { Directory.Delete(work, true); } catch (IOException) { }
+        }
+
+        internal static void Swap(string zip, string work, string exePath)
+        {
+            string folder = Path.GetDirectoryName(exePath), fresh = Path.Combine(work, "HoboDeck.exe");
+            var files = new List<KeyValuePair<string, string>>();   // from, to
             using (ZipArchive archive = ZipFile.OpenRead(zip))
-            {
-                ZipArchiveEntry entry = archive.GetEntry("HoboDeck.exe");
-                if (entry == null) throw new InvalidOperationException("The download has no HoboDeck.exe in it.");
-                entry.ExtractToFile(fresh, true);
-            }
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    bool exe = entry.FullName == "HoboDeck.exe";
+                    // Only plain names at the top of the zip, so nothing can land in another folder.
+                    if (!exe && (entry.FullName != entry.Name || !entry.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || entry.Name != Path.GetFileName(entry.Name))) continue;
+                    entry.ExtractToFile(Path.Combine(work, entry.Name), true);
+                    files.Add(new KeyValuePair<string, string>(Path.Combine(work, entry.Name), exe ? exePath : Path.Combine(folder, entry.Name)));
+                }
+            if (!File.Exists(fresh)) throw new InvalidOperationException("The download has no HoboDeck.exe in it.");
             AssemblyName name;
             try { name = AssemblyName.GetAssemblyName(fresh); }
             catch (BadImageFormatException) { throw new InvalidOperationException("The downloaded HoboDeck.exe is not a program HoboDeck recognises."); }
             if (name.Name != "HoboDeck") throw new InvalidOperationException("The downloaded program is not HoboDeck.");
 
-            // A running exe cannot be overwritten, but it can be renamed out of the way.
-            string old = exePath + ".old";
-            if (File.Exists(old)) File.Delete(old);
-            File.Move(exePath, old);
-            try { File.Move(fresh, exePath); }
-            catch { File.Move(old, exePath); throw; }
-            Log.Write("updated to " + r.Tag);
-            try { Directory.Delete(work, true); } catch (IOException) { }
+            // Files in use cannot be overwritten, but they can be renamed out of the way.
+            var done = new List<string>();
+            try
+            {
+                foreach (KeyValuePair<string, string> f in files)
+                {
+                    string old = f.Value + ".old";
+                    if (File.Exists(old)) File.Delete(old);
+                    if (File.Exists(f.Value)) File.Move(f.Value, old);
+                    done.Add(f.Value);
+                    File.Move(f.Key, f.Value);
+                }
+            }
+            catch
+            {
+                foreach (string to in done)
+                {
+                    if (File.Exists(to)) File.Delete(to);
+                    if (File.Exists(to + ".old")) File.Move(to + ".old", to);
+                }
+                throw;
+            }
         }
 
-        // Removes the copy an update left behind, once the new one is running.
+        // Gets the DLLs of this very version. False if it has not been published.
+        public static bool FetchLibraries(string folder)
+        {
+            Release r = Find("tags/v" + Version);
+            if (r == null || r.ZipUrl == null) return false;
+            string work, zip = Download(r, out work);
+            AddLibraries(zip, folder);
+            try { Directory.Delete(work, true); } catch (IOException) { }
+            return !Libraries.Missing(folder);
+        }
+
+        internal static void AddLibraries(string zip, string folder)
+        {
+            using (ZipArchive archive = ZipFile.OpenRead(zip))
+                foreach (string n in Libraries.Names)
+                {
+                    ZipArchiveEntry entry = archive.GetEntry(n);
+                    if (entry != null && !File.Exists(Path.Combine(folder, n))) entry.ExtractToFile(Path.Combine(folder, n));
+                }
+        }
+
+        // Windows' list of installed apps goes on showing the version the installer put in, unless told. It keeps that where only
+        // an administrator can write, so without those rights the list shows the older number until the next installer.
+        static void NoteVersion(Version v, string folder)
+        {
+            if (!CpuTemp.IsAdmin) return;
+            try
+            {
+                using (RegistryKey all = Registry.LocalMachine.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall"))
+                    foreach (string id in all.GetSubKeyNames())
+                    {
+                        using (RegistryKey k = all.OpenSubKey(id))
+                            if (k == null || (k.GetValue("DisplayName") as string) != "HoboDeck" ||
+                                !string.Equals(((k.GetValue("InstallLocation") as string) ?? "").TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;
+                        using (RegistryKey k = all.OpenSubKey(id, true)) k.SetValue("DisplayVersion", v.ToString());
+                    }
+            }
+            catch (Exception e) { Log.Write("installed version: " + e.Message); }
+        }
+
+        // Removes the copies an update left behind, once the new one is running.
         public static void CleanUp(string exePath)
         {
-            try { if (File.Exists(exePath + ".old")) File.Delete(exePath + ".old"); }
+            Forget(exePath);
+            foreach (string n in Libraries.Names) Forget(Path.Combine(Path.GetDirectoryName(exePath), n));
+        }
+
+        public static void Forget(string path)
+        {
+            try { if (File.Exists(path + ".old")) File.Delete(path + ".old"); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }

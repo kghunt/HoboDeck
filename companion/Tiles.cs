@@ -368,7 +368,7 @@ namespace HoboDeck
                 try
                 {
                     string why;
-                    CpuTempC = CpuTemp.Shared.Read(out why);
+                    CpuTempC = Sensors.Cpu(out why);
                     CpuTempWhy = why;
                 }
                 catch (Exception e) { CpuTempC = -1; CpuTempWhy = "No reading"; Log.Write("cpu temp: " + e.Message); }
@@ -878,8 +878,8 @@ namespace HoboDeck
         readonly Config config;
         readonly Action<string, string> swapped;
         readonly Action<int, int> submenuShown;
-        readonly Label gridLabel = new Label { AutoSize = true, Location = new Point(226, 46) };
-        readonly CheckBox closeBox = new CheckBox { Text = "Close once a button is pressed", AutoSize = true };
+        readonly Label gridLabel = new Label { AutoSize = true, Location = new Point(Mid, 13) };
+        readonly CheckBox closeBox = new Switch { Text = "Close once a button is pressed" };
         readonly Button editSub = new Button { Text = "Edit its buttons..." };
         readonly Action<int> changed;   // passes the page being edited, so the deck can show it
         string deckId;                    // the deck being edited, or null when none is known
@@ -892,11 +892,11 @@ namespace HoboDeck
         Point dragStart;
         bool loading;
 
-        readonly CheckBox discordBox = new CheckBox { Text = "Show the Discord page", AutoSize = true, AutoCheck = false };
-        readonly ComboBox firstBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        readonly ListBox pageList = new ListBox { IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 20 };
+        readonly CheckBox discordBox = new Switch { Text = "Show the Discord page, before your own", AutoCheck = false };
+        readonly CheckBox startBox = new Switch { Text = "Start on this page" };
+        readonly ListBox pageList = new ListBox { IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 32, BorderStyle = BorderStyle.None };
         readonly Button[] squares = new Button[6];
-        readonly ComboBox kindBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly ComboBox kindBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 22 };
         readonly TextBox labelBox = new TextBox();
         readonly Label argLabel = new Label { AutoSize = true };
         readonly TextBox argBox = new TextBox();
@@ -943,7 +943,7 @@ namespace HoboDeck
         {
             tiles.Visible = tab == 0;
             settings.Visible = tab == 1;
-            if (tab == 0) { ListDecks(); ShowUse(); }
+            if (tab == 0) { ListDecks(); ShowUse(); ArrangeEditor(); }
             callPage.Visible = tab == 2;
             connections.Visible = tab == 3;
             help.Visible = tab == 4;
@@ -1006,10 +1006,12 @@ namespace HoboDeck
                 b.Paint += (s, e) => { if (true.Equals(b.Tag)) using (var line = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(line, 10, b.Height - 3, b.Width - 20, 3); };
                 tabs[i] = b;
             }
+            tiles.Paint += DrawPanes;
             tiles.Paint += DrawRing;
+            var tip = new ToolTip();
 
-            tiles.Controls.Add(new Label { Text = "Deck", AutoSize = true, Location = new Point(14, 15) });
-            deckBox.SetBounds(52, 11, 240, 24);
+            deckBox.SetBounds(12, 12, Side - 24, 24);
+            tip.SetToolTip(deckBox, "The deck whose pages these are");
             deckBox.DropDown += delegate { ListDecks(); };   // one may have been plugged in
             deckBox.SelectedIndexChanged += delegate {
                 if (loading || deckBox.SelectedIndex < 0) return;
@@ -1019,7 +1021,7 @@ namespace HoboDeck
             tiles.Controls.Add(deckBox);
             actions.EditDeck = EditDeck;
             ListDecks();
-            discordBox.Location = new Point(686, 14);
+            discordBox.SetBounds(Mid + 14, CardTop + 2 * RowHigh + 6, 404, RowHigh - 12);
             discordBox.Click += delegate {
                 // It needs setting up first; the box is ticked once that is done.
                 if (!config.DiscordReady) { config.SetDiscord(profile, true); actions.DiscordSetup(); return; }
@@ -1028,32 +1030,50 @@ namespace HoboDeck
                 changed(-1);
             };
             tiles.Controls.Add(discordBox);
-            tiles.Controls.Add(new Label { Text = "Page to start on", AutoSize = true, Location = new Point(318, 15) });
-            firstBox.SetBounds(418, 11, 240, 24);
-            firstBox.SelectedIndexChanged += delegate {
-                if (loading || firstBox.SelectedIndex < 0) return;
-                int first = firstBox.SelectedIndex - (config.DiscordIn(profile) ? 1 : 0);
-                for (int i = 0; i < pages.Count; i++) pages[i].First = i == first;
+            startBox.SetBounds(Mid + 14, CardTop + 6, 404, RowHigh - 12);
+            tip.SetToolTip(startBox, "The page the deck shows when HoboDeck starts or the deck is plugged in");
+            startBox.CheckedChanged += delegate {
+                if (loading) return;
+                for (int i = 0; i < pages.Count; i++) pages[i].First = startBox.Checked && i == pageIndex;
                 Commit();
+                bool off = !startBox.Checked;
+                ShowStart();
+                if (off && startBox.Checked) usedBy.Text = "The deck has to start somewhere. Turn this on for another page instead.";
             };
-            tiles.Controls.Add(firstBox);
+            tiles.Controls.Add(startBox);
+            pageTitle.SetBounds(Mid, CardTop - 24, 432, 20);
+            tiles.Controls.Add(pageTitle);
 
-            tiles.Controls.Add(new Label { Text = "Pages", AutoSize = true, Location = new Point(14, 46) });
-            pageList.SetBounds(14, 72, 190, 268);
+            pageList.SetBounds(6, 48, Side - 12, 380);
             pageList.SelectedIndexChanged += delegate { if (!loading && pageList.SelectedIndex >= 0) SelectPage(pageList.SelectedIndex); };
             pageList.DrawItem += (s, e) => {
                 if (e.Index < 0) return;
                 bool target = e.Index == dropPage, chosen = (e.State & DrawItemState.Selected) != 0;
-                using (var fill = new SolidBrush(target ? Theme.Accent : chosen ? SystemColors.Highlight : pageList.BackColor)) e.Graphics.FillRectangle(fill, e.Bounds);
-                TextRenderer.DrawText(e.Graphics, (target ? "\u2192 " : "") + pageList.Items[e.Index], e.Font, new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height), target || chosen ? Color.White : Theme.Ink,
+                e.Graphics.FillRectangle(Brushes.White, e.Bounds);
+                Rectangle r = e.Bounds;
+                r.Inflate(-2, -2);
+                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                if (target || chosen)
+                    using (var fill = new SolidBrush(target ? Theme.Accent : Color.FromArgb(228, 231, 255)))
+                    using (System.Drawing.Drawing2D.GraphicsPath p = Theme.Round(r, 6)) e.Graphics.FillPath(fill, p);
+                bool start = e.Index < pages.Count && IsStart(e.Index);
+                TextRenderer.DrawText(e.Graphics, (target ? "\u2192 " : "") + pageList.Items[e.Index], e.Font, new Rectangle(r.X + 8, r.Y, r.Width - (start ? 32 : 12), r.Height), target ? Color.White : Theme.Ink,
                                       TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                if (start) TextRenderer.DrawText(e.Graphics, "\u2605", e.Font, new Rectangle(r.Right - 24, r.Y, 20, r.Height), target ? Color.White : Theme.Accent, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
             };
             tiles.Controls.Add(pageList);
-            var add = new Button { Text = "Add", Location = new Point(14, 350), Size = new Size(56, 28) };
-            var rename = new Button { Text = "Rename", Location = new Point(74, 350), Size = new Size(68, 28) };
-            var remove = new Button { Text = "Delete", Location = new Point(146, 350), Size = new Size(58, 28) };
-            var up = new Button { Text = "Up", Location = new Point(14, 382), Size = new Size(93, 28) };
-            var down = new Button { Text = "Down", Location = new Point(111, 382), Size = new Size(93, 28) };
+            Button add = Theme.Symbol("E710", "Add a page", tip), rename = Theme.Symbol("E70F", "Rename this page", tip), remove = Theme.Symbol("E74D", "Delete this page", tip);
+            up = Theme.Symbol("E74A", "Move this page up", tip);
+            down = Theme.Symbol("E74B", "Move this page down", tip);
+            tools.AddRange(new[] { add, rename, up, down, remove });
+            Button openFile = SideButton("Open...", "Add the pages in a file, or go back to a backup", OpenPages, tip), save = SideButton("Save...", "Save this page to share it, or back up all of them", null, tip);
+            save.Click += delegate {
+                var menu = new ContextMenuStrip();
+                menu.Items.Add("This page...", null, delegate { SavePages(false); });
+                menu.Items.Add("All of this deck's pages, as a backup...", null, delegate { SavePages(true); });
+                menu.Show(save, new Point(0, save.Height));
+            };
+            files.AddRange(new[] { openFile, save });
             add.Click += delegate {
                 string name = Ask("Name of the new page:", "Page " + (pages.Count + 1));
                 if (name == null) return;
@@ -1078,15 +1098,15 @@ namespace HoboDeck
                 if (MessageBox.Show(this, "Delete the page \"" + pages[pageIndex].Name + "\" and its tiles?" + (DeckChoices().Count > 1 ? "\n\nOther decks keep theirs." : ""), "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                 RemovePage();
             };
-            tiles.Controls.Add(new Label { Text = "Show with these apps", AutoSize = true, Location = new Point(14, 456) });
-            gamesBox.SetBounds(14, 480, 190, 24);
+            tiles.Controls.Add(new Label { Text = "Show with these apps", AutoSize = true, Location = new Point(Mid + 11, CardTop + RowHigh + 14) });
+            gamesBox.SetBounds(Mid + 144, CardTop + RowHigh + 10, 210, 24);
             gamesBox.TextChanged += delegate {
                 if (loading) return;
                 pages[pageIndex].Games = gamesBox.Text.Trim();
                 Commit();
             };
             tiles.Controls.Add(gamesBox);
-            addGame.SetBounds(14, 510, 190, 28);
+            addGame.SetBounds(Mid + 360, CardTop + RowHigh + 9, 60, 26);
             addGame.Click += delegate {
                 string game = CurrentGame == null ? null : CurrentGame();
                 List<KeyValuePair<string, string>> open = AppWindows.Open();
@@ -1109,17 +1129,18 @@ namespace HoboDeck
                 menu.Show(addGame, new Point(0, addGame.Height));
             };
             tiles.Controls.Add(addGame);
-            var tip = new ToolTip();
+            tip.SetToolTip(addGame, "Pick an open app or one of your Steam games");
             tip.SetToolTip(gamesBox, "Programs such as photoshop.exe or SnowRunner.exe, separated by commas. The deck shows this page while one is in front, or while its game is being played, then goes back.");
             up.Click += delegate { MovePage(-1); };
             down.Click += delegate { MovePage(1); };
-            tiles.Controls.AddRange(new Control[] { add, rename, remove, up, down });
+            tiles.Controls.AddRange(tools.ToArray());
+            tiles.Controls.AddRange(files.ToArray());
 
             tiles.Controls.Add(gridLabel);
             for (int i = 0; i < 6; i++)
             {
                 int s = i;
-                var b = new Button { FlatStyle = FlatStyle.Flat, Size = new Size(140, 108), Location = new Point(226 + (i % 3) * 146, 72 + (i / 3) * 114) };
+                var b = new Button { FlatStyle = FlatStyle.Flat, Size = new Size(140, 118), Location = new Point(Mid + (i % 3) * 146, 40 + (i / 3) * 124) };
                 b.FlatAppearance.BorderSize = 2;
                 b.Click += delegate { ClickSquare(s); };
                 b.MouseDown += (o, e) => { dragStart = e.Location; dragFrom = dropOn = -1; };
@@ -1128,36 +1149,31 @@ namespace HoboDeck
                 squares[i] = b;
                 tiles.Controls.Add(b);
             }
-            usedBy.SetBounds(226, 302, 432, 40);
+            usedBy.SetBounds(Mid, 290, 432, 34);
             tiles.Controls.Add(usedBy);
-            tiles.Controls.Add(new Label { Text = "This page", AutoSize = true, Location = new Point(226, 352) });
-            Small("Save to a file...", 226, 376, 140, () => SavePages(false));
-            Small("Add usual icons", 372, 376, 140, AddIcons);
-            sendPage.SetBounds(14, 414, 190, 28);
+            addIcons.Location = new Point(Mid, CardTop + 3 * RowHigh + 10);
+            addIcons.LinkClicked += delegate { AddIcons(); };
+            tiles.Controls.Add(addIcons);
             sendPage.Click += delegate { ShowSendMenu(); };
+            tip.SetToolTip(sendPage, "Copy or move this page to another deck");
             tiles.Controls.Add(sendPage);
-            tiles.Controls.Add(new Label { Text = "All this deck's pages", AutoSize = true, Location = new Point(226, 422) });
-            Small("Back up...", 226, 446, 140, () => SavePages(true));
-            Small("Open a file...", 372, 446, 140, OpenPages);
-            tiles.Controls.Add(new Label {
-                Text = "To share a page or move to another PC.",
-                Location = new Point(520, 444), Size = new Size(140, 36), ForeColor = SystemColors.GrayText
-            });
 
-            const int x = 686, w = 260;
+            const int x = Editor + 16, w = Wide - Editor - 32;
+            kindLabel.Location = new Point(x - 3, 17);
+            tiles.Controls.Add(kindLabel);
             for (int i = 0; i < 2; i++)
             {
                 bool hold = i == 1;
-                var b = new Button { Text = hold ? "When held" : "When tapped", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(x + i * 130, 44, 130, 28), Cursor = Cursors.Hand };
+                var b = new Button { Text = hold ? "When held" : "When tapped", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(x + i * (w / 2), 12, w / 2, 28), Cursor = Cursors.Hand };
                 b.FlatAppearance.BorderColor = Theme.Border;
                 b.Click += delegate { if (holding != hold) { holding = hold; SelectSquare(slot, true); } };
                 modes[i] = b;
                 tiles.Controls.Add(b);
             }
-            kindBox.SetBounds(x, 80, w, 24);
+            kindBox.SetBounds(x, 48, w, 24);
             kindBox.SelectedIndexChanged += delegate { if (!loading) KindChanged(); };
             tiles.Controls.Add(kindBox);
-            tiles.Controls.Add(new Label { Text = "Label (blank for the default)", AutoSize = true, Location = new Point(x, 114) });
+            tiles.Controls.Add(nameLabel);
             labelBox.SetBounds(x, 137, w, 24);
             labelBox.MaxLength = 24;
             labelBox.TextChanged += delegate { if (!loading) { Current.Label = labelBox.Text; Commit(); } };
@@ -1228,10 +1244,10 @@ namespace HoboDeck
             findPlace.SetBounds(x, 225, 126, 27);
             findPlace.Click += delegate { FindPlace(); };
             tiles.Controls.Add(findPlace);
-            fahrenheit.Location = new Point(x + 138, 229);
+            fahrenheit.SetBounds(x + 140, 225, w - 140, 27);
             fahrenheit.CheckedChanged += delegate { if (!loading && Current.Kind == "weather") SetPlace(Current.Arg); };
             tiles.Controls.Add(fahrenheit);
-            closeBox.Location = new Point(x, 226);
+            closeBox.SetBounds(x, 223, w, 26);
             closeBox.CheckedChanged += delegate {
                 if (loading) return;
                 Current.Arg = Submenu.Shape(Current.Arg) + (closeBox.Checked ? "|close" : "");
@@ -1278,14 +1294,14 @@ namespace HoboDeck
             };
             tiles.Controls.Add(outBox);
             browse.Location = new Point(x, 225);
-            soundLevel.SetBounds(x + 82, 224, 182, 30);
+            soundLevel.SetBounds(x + 82, 224, w - 78, 30);
             soundLevel.ValueChanged += delegate { SaveSound(); };
             tiles.Controls.Add(soundLevel);
             foreach (string n in SoundTile.AgainNames) againBox.Items.Add(n);
-            againBox.SetBounds(x, 257, 186, 24);
+            againBox.SetBounds(x, 257, w - 74, 24);
             againBox.SelectedIndexChanged += delegate { SaveSound(); };
             tiles.Controls.Add(againBox);
-            testSound.SetBounds(x + 194, 256, 66, 26);
+            testSound.SetBounds(x + w - 66, 256, 66, 26);
             testSound.Click += delegate {
                 string arg = Current.Arg;
                 System.Threading.ThreadPool.QueueUserWorkItem(delegate {
@@ -1314,7 +1330,8 @@ namespace HoboDeck
             Activated += delegate { if (Current.Kind == "ctemp" || Current.Kind == "fan") { loading = true; ShowArg(); loading = false; } };
             hint.SetBounds(x, 304, w, 110);
             tiles.Controls.Add(hint);
-            tiles.Controls.Add(new Label { Text = "Colour", AutoSize = true, Location = new Point(x, 422) });
+            hint.TextChanged += delegate { ArrangeEditor(); };   // it may need more room
+            tiles.Controls.Add(colourLabel);
             colourBox.DrawMode = DrawMode.OwnerDrawFixed;
             foreach (string n in TileKinds.ColourNames) colourBox.Items.Add(n);
             colourBox.DrawItem += (s, e) => {
@@ -1323,9 +1340,9 @@ namespace HoboDeck
                 using (var brush = new SolidBrush(Swatches[e.Index])) e.Graphics.FillRectangle(brush, e.Bounds.X + 3, e.Bounds.Y + 3, 18, e.Bounds.Height - 6);
                 TextRenderer.DrawText(e.Graphics, TileKinds.ColourNames[e.Index], e.Font, new Point(e.Bounds.X + 26, e.Bounds.Y + 1), e.ForeColor);
             };
-            colourBox.SetBounds(x, 447, 126, 24);
-            tiles.Controls.Add(new Label { Text = "Icon", AutoSize = true, Location = new Point(x + 134, 422) });
-            iconButton.SetBounds(x + 134, 446, 126, 26);
+            colourBox.SetBounds(x, 447, w / 2 - 4, 24);
+            tiles.Controls.Add(iconLabel);
+            iconButton.SetBounds(x + w / 2 + 4, 446, w / 2 - 4, 26);
             iconButton.Click += delegate {
                 using (var p = new IconPicker(Current.Icon == "auto" ? Icons.For(Current) : Current.Icon))
                 {
@@ -1339,15 +1356,13 @@ namespace HoboDeck
             colourBox.SelectedIndexChanged += delegate { if (!loading && colourBox.SelectedIndex >= 0) { Current.Colour = colourBox.SelectedIndex; Commit(); } };
             tiles.Controls.Add(colourBox);
 
-            var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Location = new Point(866, 516), Size = new Size(80, 30) };
-            close.Click += delegate { Close(); };
-            var about = new LinkLabel { Text = "Help with this tile (F1)", AutoSize = true, Location = new Point(x, 523) };
+            var about = new LinkLabel { Text = "Help with this tile (F1)", AutoSize = true, Location = new Point(x - 3, High - 32) };
             about.LinkClicked += delegate { ShowHelp(Help.For(Current.Kind)); };
             tiles.Controls.Add(about);
             var form = this.Controls;
-            tiles.Controls.Add(close);
-            AcceptButton = close;
-            CancelButton = close;
+            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, steamBox, findPlace, fahrenheit, closeBox, editSub, presetBox, stepsBox, outBox, browse, soundLevel, againBox, testSound, getDriver })
+                settingAt[c] = c.Top;
+            foreach (Control c in tiles.Controls) if (c is Label) c.BackColor = Color.Transparent;   // the panes behind are painted
 
             Commit();
             ShowPages(0);
@@ -1364,8 +1379,122 @@ namespace HoboDeck
             ShowTab(0);
         }
 
+        // The Tiles tab: the pages on the left, the squares and the page's own settings in the middle, and on the right
+        // the chosen square's, of which only the ones that kind of tile uses are shown.
+        const int Side = 204, Mid = 216, Editor = 660, CardTop = 354, RowHigh = 44;
+        readonly List<Button> tools = new List<Button>(), files = new List<Button>();
+        Button up, down;
+        readonly Label pageTitle = new Label { Font = new Font("Segoe UI Semibold", 10f), AutoEllipsis = true, UseMnemonic = false };
+        readonly LinkLabel addIcons = new LinkLabel { Text = "Give this page's tiles their usual icons", AutoSize = true };
+        readonly Label kindLabel = new Label { Text = "What this square does", AutoSize = true };
+        readonly Label nameLabel = new Label { Text = "Label (blank for the usual one)", AutoSize = true };
+        readonly Label colourLabel = new Label { Text = "Colour", AutoSize = true }, iconLabel = new Label { Text = "Icon", AutoSize = true };
+        readonly Dictionary<Control, int> settingAt = new Dictionary<Control, int>();   // where each was put, before the unused ones closed up
+        readonly HashSet<Control> wanted = new HashSet<Control>();
+        bool discordRow;
+
+        static Button SideButton(string text, string says, Action action, ToolTip tip)
+        {
+            var b = new Button { Text = text };
+            tip.SetToolTip(b, says);
+            if (action != null) b.Click += delegate { action(); };
+            return b;
+        }
+
+        // Visible reads back false while the window or tab is not on screen, so what is wanted is kept as well.
+        void Show(bool on, params Control[] which)
+        {
+            foreach (Control c in which)
+            {
+                c.Visible = on;
+                if (on) wanted.Add(c); else wanted.Remove(c);
+            }
+        }
+
+        // The left pane, from the bottom up. Choosing or sending to a deck only appears when there is more than one.
+        void ArrangeSide(bool several, bool others)
+        {
+            int y = High - 12;
+            deckBox.Visible = several;
+            sendPage.Visible = others;
+            if (others) { sendPage.SetBounds(12, y - 28, Side - 24, 28); y -= 34; }
+            for (int i = 0; i < files.Count; i++) files[i].SetBounds(12 + i * 92, y - 28, 88, 28);
+            y -= 38;
+            for (int i = 0; i < tools.Count; i++) tools[i].SetBounds(12 + i * 36, y - 30, 34, 30);
+            y -= 38;
+            int top = several ? 46 : 10;
+            pageList.SetBounds(6, top, Side - 12, y - top);
+        }
+
+        // The right pane: closes the gaps left by settings this kind of tile does not have.
+        void ArrangeEditor()
+        {
+            if (settingAt.Count == 0) return;
+            int y = kindBox.Bottom + 14, first = int.MaxValue, last = y;
+            foreach (Control c in settingAt.Keys) if (wanted.Contains(c)) first = Math.Min(first, settingAt[c]);
+            foreach (Control c in settingAt.Keys)
+                if (wanted.Contains(c))
+                {
+                    c.Top = y + settingAt[c] - first;
+                    last = Math.Max(last, c.Bottom + 8);
+                }
+            y = last;
+            hint.SetBounds(hint.Left, y, hint.Width, TextRenderer.MeasureText(hint.Text, hint.Font, new Size(hint.Width - 6, 0), TextFormatFlags.WordBreak).Height + 4);
+            y = hint.Bottom + 14;
+            nameLabel.Location = new Point(labelBox.Left - 3, y);
+            labelBox.Top = y + 21;
+            y = labelBox.Bottom + 12;
+            colourLabel.Location = new Point(colourBox.Left - 3, y);
+            iconLabel.Location = new Point(iconButton.Left - 3, y);
+            colourBox.Top = y + 21;
+            iconButton.Top = y + 20;
+            tiles.Invalidate();
+        }
+
+        void DrawPanes(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.FillRectangle(Brushes.White, 0, 0, Side, High);
+            g.FillRectangle(Brushes.White, Editor, 0, Wide - Editor, High);
+            using (var line = new Pen(Theme.Border))
+            {
+                g.DrawLine(line, Side, 0, Side, High);
+                g.DrawLine(line, Editor, 0, Editor, High);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (System.Drawing.Drawing2D.GraphicsPath p = Theme.Round(new Rectangle(Mid, CardTop, 432, RowHigh * (discordRow ? 3 : 2)), 8))
+                {
+                    g.FillPath(Brushes.White, p);
+                    g.DrawPath(line, p);
+                }
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.Default;
+                for (int i = 1; i < (discordRow ? 3 : 2); i++) g.DrawLine(line, Mid + 1, CardTop + i * RowHigh, Mid + 431, CardTop + i * RowHigh);
+            }
+        }
+
+        // The deck starts on the page marked for it, else on the Discord page if that is shown, else on the first.
+        bool IsStart(int i)
+        {
+            int marked = pages.FindIndex(p => p.First);
+            return marked >= 0 ? i == marked : i == 0 && !config.DiscordIn(profile);
+        }
+
+        void ShowStart()
+        {
+            bool was = loading;
+            loading = true;
+            startBox.Checked = pageIndex < pages.Count && IsStart(pageIndex);
+            loading = was;
+            pageList.Invalidate();
+        }
+
+        protected override bool ProcessDialogKey(Keys keyData)
+        {
+            if (keyData == Keys.Escape) { Close(); return true; }
+            return base.ProcessDialogKey(keyData);
+        }
+
         readonly TextBox gamesBox = new TextBox();
-        readonly Button addGame = new Button { Text = "Add an app or game..." };
+        readonly Button addGame = new Button { Text = "Add..." };
 
         // The program of the game HoboDeck sees now, such as SnowRunner.exe, or null.
         public Func<string> CurrentGame;
@@ -1418,14 +1547,7 @@ namespace HoboDeck
         readonly Button[] modes = new Button[2];
         readonly Button iconButton = new Button { ImageAlign = ContentAlignment.MiddleLeft };
         readonly Button findPlace = new Button { Text = "Find place" };
-        readonly CheckBox fahrenheit = new CheckBox { Text = "Fahrenheit", AutoSize = true };
-
-        void Small(string text, int x, int y, int w, Action action)
-        {
-            var b = new Button { Text = text, Bounds = new Rectangle(x, y, w, 28) };
-            b.Click += delegate { action(); };
-            tiles.Controls.Add(b);
-        }
+        readonly CheckBox fahrenheit = new Switch { Text = "Fahrenheit" };
 
         void ShowTileIcon()
         {
@@ -1591,20 +1713,12 @@ namespace HoboDeck
         public void ShowDiscord()
         {
             discordBox.Checked = config.DiscordIn(profile);
+            discordRow = config.DiscordReady;   // until then, Discord is on the Connections tab
+            discordBox.Visible = discordRow;
+            addIcons.Top = CardTop + (discordRow ? 3 : 2) * RowHigh + 10;
             ShowUse();
-            ListFirst();
-        }
-
-        void ListFirst()
-        {
-            bool was = loading;
-            loading = true;
-            firstBox.Items.Clear();
-            if (config.DiscordIn(profile)) firstBox.Items.Add("Discord");
-            foreach (TilePage p in pages) firstBox.Items.Add(p.Name);
-            int marked = pages.FindIndex(p => p.First);
-            firstBox.SelectedIndex = marked < 0 ? 0 : marked + (config.DiscordIn(profile) ? 1 : 0);
-            loading = was;
+            ShowStart();
+            tiles.Invalidate();
         }
 
         public static TilePage StarterPage()
@@ -1644,9 +1758,10 @@ namespace HoboDeck
             if (all.Count == 0) { deckBox.Items.Add("No deck found yet"); deckIds.Add(null); }
             deckBox.SelectedIndex = Math.Max(0, deckIds.IndexOf(deckId));
             loading = was;
+            ArrangeSide(all.Count > 1, all.Exists(d => config.ProfileOf(d.Id) != profile));
         }
 
-        readonly Button sendPage = new Button { Text = "Copy or move to a deck..." };
+        readonly Button sendPage = new Button { Text = "Copy or move..." };
 
         void ShowSendMenu()
         {
@@ -1694,7 +1809,7 @@ namespace HoboDeck
         void ShowUse()
         {
             bool here = app.Decks().Exists(d => d.Id == deckId);
-            usedBy.Text = here || deckId == null ? "Changes go to the deck straight away. The squares are shown as in landscape; in portrait they run two to a row."
+            usedBy.Text = here || deckId == null ? "Drag a square onto another to swap them, or onto a page's name to move it there. In portrait they run two to a row."
                                                  : "This deck is not plugged in, so it will show your changes when it next is.";
         }
 
@@ -1735,6 +1850,10 @@ namespace HoboDeck
             loading = true;
             gamesBox.Text = pages[index].Games ?? "";
             loading = false;
+            pageTitle.Text = pages[index].Name;
+            up.Enabled = index > 0;
+            down.Enabled = index < pages.Count - 1;
+            ShowStart();
             changed(Place);
             DrawSquares();
             SelectSquare(slot);
@@ -1834,14 +1953,16 @@ namespace HoboDeck
         {
             string menu = subOf < 0 ? "" : TileKinds.Label(pages[pageIndex].Tiles[subOf]);
             if (menu.Length > 14) menu = menu.Substring(0, 13) + "...";
-            gridLabel.Text = subOf < 0 ? "Click a square to change it, or drag it to another square or page" : "Buttons in \"" + menu + "\". Click it again to go back to the page";
+            gridLabel.Text = subOf < 0 ? "Changes go to the deck straight away" : "Buttons in \"" + menu + "\". Click it again to go back to the page";
             for (int i = 0; i < 6; i++)
             {
                 TileDef t = At(i);
                 bool empty = t.Kind == "";
                 Button b = squares[i];
-                b.Text = empty ? "(empty)" : TileKinds.Label(t) + "\n" + (t.Hold != null && t.Hold.Kind != "" ? "Hold: " + TileKinds.Label(t.Hold) : TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)]);
-                b.Image = empty || i == subOf || !TileKinds.CanHold(t.Kind) ? null : Icons.Small(Icons.Resolve(t), Inside(i));
+                string kind = TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)].Split('(')[0].Trim();
+                b.Image = empty ? plus : i == subOf || !TileKinds.CanHold(t.Kind) ? null : Icons.Small(Icons.Resolve(t), Inside(i));
+                b.Text = empty ? "" : TileKinds.Label(t) + (t.Hold != null && t.Hold.Kind != "" ? "\nHold: " + TileKinds.Label(t.Hold) : b.Image == null && kind != TileKinds.Label(t) ? "\n" + kind : "");
+                b.AccessibleName = "Square " + (i + 1) + ": " + (empty ? "empty" : TileKinds.Label(t) + ", " + kind);
                 b.TextImageRelation = TextImageRelation.ImageAboveText;
                 b.BackColor = empty ? (i == slot ? Color.FromArgb(236, 238, 255) : Color.White) : i == slot ? Color.FromArgb(70, 74, 96) : Color.FromArgb(43, 45, 56);
                 b.ForeColor = empty ? SystemColors.GrayText : Color.White;
@@ -1859,8 +1980,11 @@ namespace HoboDeck
                     b.FlatAppearance.BorderColor = Theme.Border;
                 }
             }
+            addIcons.Visible = pages[pageIndex].Tiles.Exists(t => t.Kind != "" && t.Icon == "" && TileKinds.CanHold(t.Kind) && Icons.For(t) != "");
             tiles.Invalidate();
         }
+
+        static readonly Bitmap plus = Icons.Draw("g:E710", 20, Color.FromArgb(150, 155, 172));
 
         // A ring around the chosen square, drawn on the window behind it, so it shows whatever the tile's colour.
         void DrawRing(object sender, PaintEventArgs e)
@@ -1879,7 +2003,8 @@ namespace HoboDeck
             slot = s;
             bool can = TileKinds.CanHold(At(s).Kind);
             holding = keepMode && holding && can;
-            modes[1].Enabled = can;
+            modes[0].Visible = modes[1].Visible = can;
+            kindLabel.Visible = !can;
             for (int i = 0; i < 2; i++)
             {
                 bool on = holding == (i == 1);
@@ -1909,7 +2034,7 @@ namespace HoboDeck
             fanBox.Items.Clear();
             fanArgs.Clear();
             string why;
-            foreach (CpuTemp.Fan f in CpuTemp.Shared.Fans(out why))
+            foreach (Fan f in Sensors.Fans(out why))
             {
                 fanBox.Items.Add(f.Name + " - " + Math.Round(f.Rpm) + " rpm");
                 fanArgs.Add(f.Id + "|" + f.Name);
@@ -2138,46 +2263,46 @@ namespace HoboDeck
             bool keys = t.Kind == "keys", open = t.Kind == "open", ping = t.Kind == "ping", media = t.Kind == "media", shot = t.Kind == "screenshot";
             // Set once: Visible reads back false while the window is not yet on screen.
             bool showArgLabel = keys || open || ping || media || shot;
-            screenBox.Visible = shot;
+            Show(shot, screenBox);
             if (shot) ListScreens(t.Arg);
             bool fan = t.Kind == "fan";
-            fanBox.Visible = fan;
+            Show(fan, fanBox);
             showArgLabel |= fan;
             if (fan) ListFans(t.Arg);
             bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || t.Kind == "page" || t.Kind == "obs" || t.Kind == "calendar" || t.Kind == "ha" || t.Kind == "twitch" || t.Kind == "steam" || TileKinds.IsMenu(t.Kind);
             bool weather = t.Kind == "weather", say = t.Kind == "twitch" && t.Arg.StartsWith("say|");
-            findPlace.Visible = fahrenheit.Visible = weather;
-            steamBox.Visible = t.Kind == "steam" && Steam.OneGame(t.Arg);
+            Show(weather, findPlace, fahrenheit);
+            Show(t.Kind == "steam" && Steam.OneGame(t.Arg), steamBox);
             if (weather) fahrenheit.Checked = t.Arg.EndsWith("|f");
-            closeBox.Visible = editSub.Visible = t.Kind == "submenu";
+            Show(t.Kind == "submenu", closeBox, editSub);
             if (t.Kind == "submenu") closeBox.Checked = Submenu.Closes(t.Arg);
             bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
             bool sound = t.Kind == "sound";
             SoundTile clip = sound ? SoundTile.Parse(t.Arg) : null;
-            soundLevel.Visible = againBox.Visible = testSound.Visible = sound;
+            Show(sound, soundLevel, againBox, testSound);
             if (sound) { soundLevel.Value = clip.Volume / 5; againBox.SelectedIndex = Array.IndexOf(SoundTile.AgainArgs, clip.Again); }
             showArgLabel |= countdown || choice || steps || outputs || sound || weather;
-            argLabel.Visible = showArgLabel;
-            examples.Visible = TileKinds.Examples(t.Kind) != null;
-            choiceBox.Visible = choice;
-            stepsBox.Visible = steps;
-            outBox.Visible = outputs;
+            Show(showArgLabel, argLabel);
+            Show(TileKinds.Examples(t.Kind) != null, examples);
+            Show(choice, choiceBox);
+            Show(steps, stepsBox);
+            Show(outputs, outBox);
             if (choice) ListChoices(t);
             if (steps) stepsBox.Text = (t.Arg ?? "").Replace("\n", "\r\n");
             if (outputs) ListOutputs(t.Arg);
-            argBox.Visible = keys || open || ping || countdown || sound || weather || say;
-            argBox.Top = say ? 225 : 195;
+            Show(keys || open || ping || countdown || sound || weather || say, argBox);
+            settingAt[argBox] = say ? 225 : 195;
             argBox.ReadOnly = keys;
-            presetBox.Visible = keys;
+            Show(keys, presetBox);
             if (keys)
             {
                 int preset = Array.FindIndex(TileKinds.KeyPresets, p => p[1] == t.Arg);
                 presetBox.SelectedIndex = preset + 1;
             }
             argBox.BackColor = SystemColors.Window;
-            browse.Visible = open || sound;
-            getDriver.Visible = (t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled;
-            mediaBox.Visible = media;
+            Show(open || sound, browse);
+            Show((t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled, getDriver);
+            Show(media, mediaBox);
             argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
                          : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : t.Kind == "page" ? "Go to" : t.Kind == "obs" ? "Action, scene or source" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
                          : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
@@ -2185,7 +2310,9 @@ namespace HoboDeck
                          : outputs ? "Outputs to switch between" : sound ? "Sound file" : "Action";
             argBox.Text = keys || open || ping || countdown ? t.Arg : sound ? clip.File : weather ? t.Arg.Split('|')[0] : say ? t.Arg.Substring(4) : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
-            labelBox.Enabled = colourBox.Enabled = t.Kind != "" && !holding;
+            bool look = t.Kind != "" && !holding;
+            nameLabel.Visible = labelBox.Visible = colourLabel.Visible = colourBox.Visible = look;
+            iconLabel.Visible = iconButton.Visible = look && TileKinds.CanHold(t.Kind);   // volume tiles have no room for one
             ShowTileIcon();
             switch (t.Kind)
             {
@@ -2211,12 +2338,12 @@ namespace HoboDeck
                 case "ping": hint.Text = "A name or IP address, such as 1.1.1.1, your router or a game server. Pinged every 2 seconds while the page is on the deck."; break;
                 case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
                 case "fan":
-                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then tick Start as administrator on the Settings tab."
+                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then turn on Start as administrator on the Settings tab."
                               : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the Settings tab."
                               : "Fans showing 0 rpm are probably not plugged in. The bar shows how hard the fan is being driven.";
                     break;
                 case "ctemp":
-                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then tick Start as administrator on the Settings tab."
+                    hint.Text = !CpuTemp.DriverInstalled ? "Needs the free PawnIO driver: click Get PawnIO to download it. Then turn on Start as administrator on the Settings tab."
                               : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the Settings tab." : "Read from the processor itself, as HWiNFO does.";
                     break;
                 case "": hint.Text = holding ? "Choose something else for this tile to do when you hold it for a moment. The deck marks its corner. Needs firmware 16." : "Nothing is shown in this square."; break;
@@ -2250,6 +2377,7 @@ namespace HoboDeck
                     break;
                 default: hint.Text = "Updated every second while the page is on the deck."; break;
             }
+            ArrangeEditor();
         }
 
         void RecordShortcut(object sender, KeyEventArgs e)

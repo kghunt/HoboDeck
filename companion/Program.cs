@@ -359,17 +359,23 @@ namespace HoboDeck
         [STAThread]
         static void Main(string[] args)
         {
-            Bundled.Hook();
-            bool first;
-            using (var only = new Mutex(true, "HoboDeck", out first))
+            Libraries.Hook();
+            // The installer calls these.
+            if (Array.IndexOf(args, "--quit") >= 0) { Copies.Quit(); return; }
+            if (Array.IndexOf(args, "--uninstall") >= 0) { Setup.Remove(); return; }
+            bool first, installed = Array.IndexOf(args, "--installed") >= 0;
+            using (Mutex only = Copies.Only(out first))
             {
                 // Started as administrator: the copy that asked for it is closing, so wait for it.
                 // ...or after an update, when the old copy is closing.
-                if (!first && (Array.IndexOf(args, "--elevated") >= 0 || Array.IndexOf(args, "--updated") >= 0))
+                if (!first && only != null && (Array.IndexOf(args, "--elevated") >= 0 || Array.IndexOf(args, "--updated") >= 0))
                     try { first = only.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }
+                if (!first && installed) { Application.EnableVisualStyles(); first = Setup.WaitForOther(only); }
+                else if (!first) { Copies.Show(); return; }   // opens the window of the one that is running
                 if (!first) return;
                 System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
                 Application.EnableVisualStyles();
+                if (installed && !Setup.MoveIn()) return;
                 Application.Run(new Tray(Array.IndexOf(args, "--demo") >= 0, Array.IndexOf(args, "--flash") >= 0));
             }
         }
@@ -426,7 +432,7 @@ namespace HoboDeck
             menu.Items.Add("Settings...", null, delegate { ShowApp(1); });
             menu.Items.Add("Help...", null, delegate { ShowApp(4); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Exit", null, delegate { icon.Visible = false; ExitThread(); });
+            menu.Items.Add("Exit", null, delegate { Leave(); });
             menu.Opening += delegate {
                 deckItem.Text = "Deck: " + DeckStatus();
                 discordItem.Text = "Discord: " + DiscordStatus();
@@ -464,6 +470,8 @@ namespace HoboDeck
             ThreadPool.QueueUserWorkItem(delegate { adminStart = AdminStart.Enabled; });
             Updater.CleanUp(Application.ExecutablePath);
             ui.CreateControl();
+            if (demo == null) Copies.Listen(() => ui.BeginInvoke((Action)Leave), () => ui.BeginInvoke((Action)delegate { ShowApp(0); }));
+            if (demo == null && Libraries.Missing(Copies.Folder)) ThreadPool.QueueUserWorkItem(delegate { FetchLibraries(); });
             if (demo == null)
             {
                 // A minute after starting, then once a day.
@@ -607,6 +615,31 @@ namespace HoboDeck
             });
         }
 
+        void Leave()
+        {
+            icon.Visible = false;
+            ExitThread();
+        }
+
+        // Versions up to 1.24 update only the exe, so the DLLs beside it are fetched on the first run after that.
+        void FetchLibraries()
+        {
+            try
+            {
+                if (!Updater.FetchLibraries(Copies.Folder)) return;
+                Log.Write("libraries added");
+                ui.BeginInvoke((Action)delegate { Restart(Application.ExecutablePath); });   // .NET remembers not finding them
+            }
+            catch (Exception e) { Log.Write("libraries: " + e.Message); }   // tried again at the next start
+        }
+
+        // The new copy waits for this one to close, then takes over (with the same rights, if started as administrator).
+        void Restart(string exe)
+        {
+            Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+            Leave();
+        }
+
         void OfferUpdate(Updater.Release r)
         {
             if (updating) return;
@@ -634,10 +667,7 @@ namespace HoboDeck
                             try { Process.Start(new ProcessStartInfo(r.Page) { UseShellExecute = true }); } catch (Exception) { }
                         return;
                     }
-                    // The new copy waits for this one to close, then takes over (with the same rights, if started as administrator).
-                    Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
-                    icon.Visible = false;
-                    ExitThread();
+                    Restart(exe);
                 });
             });
         }
@@ -1019,7 +1049,7 @@ namespace HoboDeck
                     string fanWhy = null;
                     double duty = -1;
                     int split = t.Arg.IndexOf('|');
-                    double rpm = split < 0 ? -1 : CpuTemp.Shared.FanRpm(t.Arg.Substring(0, split), out duty, out fanWhy);
+                    double rpm = split < 0 ? -1 : Sensors.FanRpm(t.Arg.Substring(0, split), out duty, out fanWhy);
                     if (split < 0) { fanWhy = "Choose a fan"; duty = -1; }
                     value = rpm >= 0 ? Math.Round(rpm).ToString() : "--";
                     detail = rpm >= 0 ? "rpm" + (duty >= 0 ? ", " + Math.Round(duty) + "%" : "") : fanWhy ?? "";
@@ -1070,7 +1100,23 @@ namespace HoboDeck
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "HoboDeck.lnk"); }
         }
 
-        static void SetStartup(bool on)
+        // The exe that the Startup shortcut opens, or null if there is none.
+        internal static string StartupTarget
+        {
+            get
+            {
+                if (!File.Exists(StartupLink)) return null;
+                try
+                {
+                    Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                    object link = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, Activator.CreateInstance(shellType), new object[] { StartupLink });
+                    return link.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.GetProperty, null, link, null) as string;
+                }
+                catch (Exception e) { Log.Write("startup: " + e.Message); return null; }
+            }
+        }
+
+        internal static void SetStartup(bool on)
         {
             try
             {

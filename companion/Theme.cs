@@ -9,6 +9,35 @@ using System.Windows.Forms;
 
 namespace HoboDeck
 {
+    // A tick box drawn as a sliding on/off switch, with its words on the left and the switch at the right-hand end.
+    class Switch : CheckBox
+    {
+        public Switch()
+        {
+            SetStyle(ControlStyles.Opaque, false);
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            AutoSize = false;
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            const int w = 38, h = 20;
+            Graphics g = e.Graphics;
+            var track = new Rectangle(Width - w - 1, (Height - h) / 2, w, h);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(0, 0, track.Left - 6, Height), Enabled ? Theme.Ink : Theme.Muted,
+                                  TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath p = Theme.Round(track, h / 2))
+            using (var fill = new SolidBrush(!Enabled ? Color.FromArgb(226, 228, 235) : Checked ? Theme.Accent : Color.FromArgb(188, 192, 206))) g.FillPath(fill, p);
+            g.FillEllipse(Brushes.White, Checked ? track.Right - h + 3 : track.Left + 3, track.Top + 3, h - 6, h - 6);
+            if (!Focused || !ShowFocusCues) return;
+            track.Inflate(2, 2);
+            using (GraphicsPath p = Theme.Round(track, h / 2 + 2)) using (var pen = new Pen(Theme.AccentDark)) g.DrawPath(pen, p);
+        }
+    }
+
     static class Theme
     {
         public static readonly Color Accent = Color.FromArgb(88, 101, 242);
@@ -18,6 +47,39 @@ namespace HoboDeck
         public static readonly Color Border = Color.FromArgb(208, 211, 222);
         public static readonly Color Muted = Color.FromArgb(105, 110, 128);
         public static readonly Color Ink = Color.FromArgb(32, 34, 42);
+
+        public static GraphicsPath Round(Rectangle r, int radius)
+        {
+            var p = new GraphicsPath();
+            int d = radius * 2;
+            p.AddArc(r.Left, r.Top, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        // The background of one line of a list in a side pane, rounded.
+        public static void ListRow(DrawItemEventArgs e, Color colour)
+        {
+            e.Graphics.FillRectangle(Brushes.White, e.Bounds);
+            Rectangle r = e.Bounds;
+            r.Inflate(-2, -1);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var fill = new SolidBrush(colour)) using (GraphicsPath p = Round(r, 6)) e.Graphics.FillPath(fill, p);
+        }
+
+        // A small button that is only a symbol, for the row under a list.
+        public static Button Symbol(string code, string says, ToolTip tip)
+        {
+            var b = new Button { FlatStyle = FlatStyle.Flat, Image = Icons.Draw("g:" + code, 15, Ink), AccessibleName = says, Cursor = Cursors.Hand, BackColor = Color.White };
+            b.FlatAppearance.BorderSize = 0;
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 238, 255);
+            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(222, 226, 255);
+            tip.SetToolTip(b, says);
+            return b;
+        }
 
         static Icon icon;
 
@@ -73,8 +135,8 @@ namespace HoboDeck
             if (box != null && box.ScrollBars == ScrollBars.None) box.BorderStyle = BorderStyle.FixedSingle;
             else if (box != null) Frame(box);
             var list = c as ListBox;
-            if (list != null) list.BorderStyle = BorderStyle.FixedSingle;
-            if (c is CheckBox) c.BackColor = Back;
+            if (list != null && list.BorderStyle != BorderStyle.None) list.BorderStyle = BorderStyle.FixedSingle;
+            if (c is CheckBox && !(c is Switch)) c.BackColor = Back;
             foreach (Control child in c.Controls) Style(child, form);
             CaptionsBehind(c);
         }

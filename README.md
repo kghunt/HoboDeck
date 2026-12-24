@@ -49,20 +49,22 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 
 This is for Windows. On Linux, follow [HoboDeck on Linux](linux/README.md) instead.
 
-1. Download `HoboDeck.zip` from the [latest release](../../releases/latest) and unzip it into a folder of its own.
-   HoboDeck keeps its settings beside the exe. Run `HoboDeck.exe`; it lives in the tray, by the clock.
-   Windows may warn about an unknown publisher, because the exe is not signed.
+1. Download `HoboDeck-Setup.msi` from the [latest release](../../releases/latest) and open it. It installs HoboDeck for you
+   alone, with no admin rights needed, adds it to the Start menu and starts it; it lives in the tray, by the clock.
+   Windows may warn about an unknown publisher, because HoboDeck is not signed. If you had an unzipped HoboDeck that starts
+   with Windows, it offers to bring your tiles and settings over. If you would rather not install anything, unzip
+   `HoboDeck.zip` into a folder of its own instead and run `HoboDeck.exe`; keep the `.dll` files beside it.
 2. **Install the firmware.** Plug in the deck, open **Settings** and choose **Install firmware on deck...**, then click
    **Install**. If it asks, hold BOOT on the board, tap RST, then let go of BOOT. This replaces whatever was on
    the board. Only the first install needs the buttons: from firmware 13, the deck updates itself over USB.
 3. **Connect your other apps** (optional) on the **Connections** tab: [Discord](#setting-up-discord), [OBS](#obs), [Home
    Assistant](#home-assistant), [Twitch](#twitch) and your [calendar](#calendar). Until Discord is set up, the deck simply
    has no Discord page.
-4. Tick **Start with Windows** in **Settings** if you want it to start at sign-in.
+4. Turn on **Start with Windows** in **Settings** if you want it to start at sign-in.
 
 ## The app window
 
-Double-click the HoboDeck icon in the tray, or right-click it and choose **Tiles...** or **Settings...**. The
+Open HoboDeck from the Start menu or double-click its icon in the tray, or right-click it and choose **Tiles...** or **Settings...**. The
 right-click menu also shows the deck's port, Discord's state and the current game, **Update to v...** when a new
 release is out, and **Exit** (Discord puts its own volumes back while HoboDeck is not running).
 
@@ -76,9 +78,9 @@ tab has:
 | --- | --- |
 | **Screen** | Landscape or portrait, either way up, brightness, **Invert colours** and a fix for pale colours (see [Screen](#screen)). |
 | **Sounds** | Which output [sound tiles](#sounds) play through, and a second one if you want it. |
-| **Deck** | Which deck you are setting up, its name, the page it starts on and whether it follows your apps (see [Several decks](#several-decks)). **Install firmware on deck...** puts the firmware that came with this version on it. |
+| **Deck** | Which deck you are setting up if you have several, its name, the page it starts on and whether it follows your apps (see [Several decks](#several-decks)). |
+| **Versions** | The HoboDeck you have, and **Check for updates...** to ask GitHub straight away. **Install firmware on deck...** puts the firmware that came with this version on it. |
 | **Starting up** | **Start with Windows**, and **Start as administrator**, needed for CPU temperature and fan tiles (see [below](#cpu-temperature-and-fans)). |
-| **Updates** | The version you have, and **Check for updates...** to ask GitHub straight away. |
 
 When the deck needs newer firmware, a notification says so; click it to install. From firmware 13 there are no
 buttons to press: the deck takes the update over USB, checks it and restarts. If it is interrupted, the deck keeps
@@ -114,14 +116,14 @@ Discord desktop app.
 4. In HoboDeck, open **Connections > Discord setup...**, paste them in and click **Connect**.
 5. Click **Authorise** in the Discord window that appears.
 
-Untick **Show the Discord page** on the **Tiles** tab to hide the page. Whisper, mic and call volume tiles still work.
+Turn off **Show the Discord page, before your own** on the **Tiles** tab to hide the page. Whisper, mic and call volume tiles still work.
 
 ## Your own tiles
 
 Open the **Tiles** tab. Changes go to the deck straight away. With more than one deck, choose which one you are working
-on under **Deck** at the top; each has [its own pages](#several-decks).
+on at the top left; each has [its own pages](#several-decks).
 
-- **Pages:** **Add**, **Rename**, **Delete**, and **Up** and **Down** to change their order. The buttons at
+- **Pages:** they are listed on the left. The buttons under the list add, rename, move up, move down and delete. The buttons at
   the top left and right of the deck go back and forward a page and name the page they go to, with the page you are on
   (or your Discord call) between them. The Discord page, if shown, comes first, and after the last page comes the first
   again. The back button needs firmware 17.
@@ -129,16 +131,16 @@ on under **Deck** at the top; each has [its own pages](#several-decks).
   works inside a submenu too.
 - **Submenus:** a **Submenu** square opens more buttons over the squares around it, and tapping it again closes them.
   Choose a line of 3, a 2 x 2 block or the whole page, then click **Edit its buttons...** to fill it in, and click the
-  lit square to go back. Tick **Close once a button is pressed** to have it close by itself; volume tiles leave it open.
+  lit square to go back. Turn on **Close once a button is pressed** to have it close by itself; volume tiles leave it open.
 - **Discord in a submenu:** **Submenu: Discord call volumes** opens everyone in your call the same way, with **Mic** and
   **Whisper** in spare squares and **More** when they do not all fit. It works with the Discord page turned off.
-- **Page to start on:** the page the deck shows when HoboDeck starts or the deck is plugged in. A
+- **Start on this page:** marks the page, with a star in the list, that the deck shows when HoboDeck starts or the deck is plugged in. A
   [page for an app](#pages-for-apps-and-games) still takes over while that app is in use.
 - **Squares:** click one of the six squares, then choose what it does when tapped. Drag one onto another to swap them, or onto
   a page's name in the list to move it to that page. Each square also has a
   **Label** (blank uses the default), a **Colour** and an **Icon**. In portrait, the squares run two to a row.
 - **Icons:** new squares get the usual icon for what they do. Click the **Icon** button for another, for none, or for
-  a picture of your own, which is shrunk to 40 x 40 in 15 colours. **Add usual icons** gives them to every square of a
+  a picture of your own, which is shrunk to 40 x 40 in 15 colours. **Give this page's tiles their usual icons** gives them to every square of a
   page made before there were icons. Volume tiles have no room for one.
 - **Hold:** click **When held** to choose a second thing for a tile to do when you hold it for a moment, such as **Next
   track** on **Now playing**. The deck marks those tiles in the corner. Volume tiles already mute when held.
@@ -300,8 +302,8 @@ Lets friends in a call hear your sound tiles as well as you. HoboDeck mixes your
 plays the result into a virtual cable, and Discord uses the cable as its microphone.
 
 1. Install [VB-CABLE](https://vb-audio.com/Cable/), which is free (the **Get VB-CABLE** button opens its page), and restart the PC.
-2. In HoboDeck, open the **Call audio** tab, choose your microphone and tick **Send my microphone and sound tiles to
-   calls**.
+2. In HoboDeck, open the **Call audio** tab, turn on **Send my microphone and sound tiles to
+   calls** and choose your microphone.
 3. Play a sound tile. **Going to Discord** shows what is reaching the cable, and the line under it says whether your
    call can hear it. **Hear what friends hear** plays it back to you.
 
@@ -325,15 +327,17 @@ microphone yourself.
 
 ### Pages for apps and games
 
-Under the page list, **Show with these apps** takes programs such as `photoshop.exe` or `SnowRunner.exe`, separated by
-commas, or click **Add an app or game...** and pick an open app or one of your
+Under the squares, **Show with these apps** takes programs such as `photoshop.exe` or `SnowRunner.exe`, separated by
+commas, or click **Add...** and pick an open app or one of your
 Steam games. The deck shows that page while the app is in front, or while its
 game is being played, then goes back to the page you were on (unless you changed page in the meantime).
 
 ### Backup and sharing
 
-- **Save to a file...** saves the page you are editing, to give to a friend.
-- **Back up...** saves all the pages of the deck you are working on. **Open a file...** adds the pages in a file after yours or, for a backup, puts
+Use the buttons under the page list:
+
+- **Save...** saves the page you are editing, to give to a friend, or all the pages of the deck you are working on as a backup.
+- **Open...** adds the pages in a file after yours or, for a backup, puts
   them in their place.
 
 Your Discord, OBS, Home Assistant, Twitch and calendar details never go into these files. Webhook, value, macro and toggle
@@ -344,14 +348,14 @@ web requests: only add pages from someone you trust.
 ### Several decks
 
 Plug in as many decks as you like. Each has its own pages, and its own choice of whether to show the Discord page, so
-adding, changing or deleting a page on one leaves the others alone. Choose the deck you are working on under **Deck** at
-the top of the **Tiles** tab. One that is not plugged in is listed too, and shows your changes when it next is.
+adding, changing or deleting a page on one leaves the others alone. Choose the deck you are working on at
+the top left of the **Tiles** tab. One that is not plugged in is listed too, and shows your changes when it next is.
 
-A deck starts with a copy of the first deck's pages, for you to change. **Copy or move to a deck...** puts the page you are
+A deck starts with a copy of the first deck's pages, for you to change. **Copy or move...** puts the page you are
 editing on another deck too, or instead, after the pages it has. Check its **Change page** tiles there, as the other deck
 may not have the pages they go to.
 
-Each deck also keeps its own name, start page and screen settings, under **Settings > Deck**. Untick **Change page to suit
+Each deck also keeps its own name, start page and screen settings, under **Settings > Deck**. Turn off **Change page to suit
 the app or game in use** for a deck that should stay where you put it. Decks with firmware older than 9 cannot say which
 one they are, so they share the first deck's pages until updated.
 
@@ -360,18 +364,18 @@ one they are, so they share the first deck's pages until updated.
 Windows only lets a driver read these, so they need two extra steps:
 
 1. Install the free [PawnIO](https://pawnio.eu) driver (the tile editor has a **Get PawnIO** button).
-2. Choose **Start as administrator** in **Settings**. HoboDeck then starts with admin rights at
+2. Turn on **Start as administrator** in **Settings**. HoboDeck then starts with admin rights at
    sign-in, through a scheduled task instead of the Startup shortcut.
 
 The readings come from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), which
-is built into HoboDeck.exe; see `companion/lib/THIRD-PARTY-NOTICES.txt`.
+comes with HoboDeck as the `.dll` files beside it; see `companion/lib/THIRD-PARTY-NOTICES.txt`.
 
 ## Updates
 
 HoboDeck checks GitHub for a new release a minute after it starts and then once a day, and shows a notification
 when there is one. Click it, or **Update to ...** in the tray menu, to see what is new and choose **Update now**,
 **Later** or **Skip this**. It downloads the release from this repository, checks it against GitHub's checksum,
-swaps in the new HoboDeck.exe and restarts, with admin rights if it had them. If the deck needs new firmware, it
+swaps in the new files and restarts, with admin rights if it had them. If the deck needs new firmware, it
 offers that next. If anything goes wrong, the version you had stays, and it offers the release page instead.
 
 ## Screen
@@ -440,7 +444,10 @@ Never share `hobodeck.json` or `hobodeck.log` (it lists Discord user IDs).
 
 ## Uninstalling
 
-Untick **Start with Windows** in **Settings**, which removes the startup shortcut or the administrator task,
+If you used the installer, uninstall HoboDeck in Windows' **Settings > Apps**. That closes it and stops it starting with
+Windows, but leaves your settings in `%LOCALAPPDATA%\Programs\HoboDeck`, which you can delete.
+
+If you unzipped it, turn off **Start with Windows** in **Settings**, which removes the startup shortcut or the administrator task,
 whichever is in use. Then choose **Exit** and delete the folder. To use the board for something else, flash
 other firmware over it.
 
@@ -448,10 +455,10 @@ other firmware over it.
 
 1. Compile `HoboDeck.ino` for "ESP32 Dev Module" into `build\`, with TFT_eSPI (its `User_Setup.h` set
    for the CYD) and XPT2046_Touchscreen.
-2. Run `companion\build.ps1`, adding `-Zip` to make `release\HoboDeck.zip`. It uses the compiler built
-   into Windows and puts the firmware, the icon and the libraries inside the exe. Exit the tray app first.
+2. Run `companion\build.ps1`, adding `-Zip` to make `release\HoboDeck.zip` and the installer, `release\HoboDeck-Setup.msi`. It uses
+   only what is built into Windows, puts the firmware and the icon inside the exe, and the libraries beside it. Exit the tray app first.
 3. For a release, raise `Version` in `companion/Updater.cs` to match the new tag, commit, and push a `v*` tag;
-   GitHub Actions publishes the zip with `release/NOTES.md` as the notes.
+   GitHub Actions publishes them with `release/NOTES.md` as the notes.
 
 `HoboDeck.exe --demo` shows made-up people. `companion/icon/MakeIcon.cs` redraws `HoboDeck.ico`.
 

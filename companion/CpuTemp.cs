@@ -10,23 +10,37 @@ using Microsoft.Win32;
 
 namespace HoboDeck
 {
-    static class Bundled
+    // The way in to CpuTemp for everything else: .NET cannot even look at that class until the DLLs beside the exe are there.
+    static class Sensors
     {
-        // Loads the packed DLLs when .NET asks for them. Call before anything uses CpuTemp.
-        public static void Hook()
+        static bool here;
+
+        static bool Ready { get { return here || (here = !Libraries.Missing(Copies.Folder)); } }
+
+        public static double Cpu(out string why)
         {
-            AppDomain.CurrentDomain.AssemblyResolve += (sender, e) => {
-                string name = "lib." + new AssemblyName(e.Name).Name + ".dll";
-                using (Stream s = typeof(Bundled).Assembly.GetManifestResourceStream(name))
-                {
-                    if (s == null) return null;
-                    var bytes = new byte[s.Length];
-                    s.Read(bytes, 0, bytes.Length);
-                    return Assembly.Load(bytes);
-                }
-            };
+            if (Ready) return CpuTemp.Shared.Read(out why);
+            why = "Files missing";
+            return -1;
+        }
+
+        public static double FanRpm(string id, out double duty, out string why)
+        {
+            if (Ready) return CpuTemp.Shared.FanRpm(id, out duty, out why);
+            duty = -1;
+            why = "Files missing";
+            return -1;
+        }
+
+        public static System.Collections.Generic.List<Fan> Fans(out string why)
+        {
+            if (Ready) return CpuTemp.Shared.Fans(out why);
+            why = "Files missing";
+            return new System.Collections.Generic.List<Fan>();
         }
     }
+
+    class Fan { public string Id, Name; public double Rpm; }
 
     class CpuTemp
     {
@@ -58,8 +72,6 @@ namespace HoboDeck
         Computer computer;
         DateTime retryAt = DateTime.MinValue;
         readonly System.Collections.Generic.Dictionary<IHardware, DateTime> updated = new System.Collections.Generic.Dictionary<IHardware, DateTime>();
-
-        public class Fan { public string Id, Name; public double Rpm; }
 
         // Opens the sensors once: processor, motherboard (fans) and graphics cards.
         bool Ready(out string why)
@@ -194,6 +206,25 @@ namespace HoboDeck
                     return p.ExitCode == 0;
                 }
                 catch { return false; }
+            }
+        }
+
+        // The exe the task starts, or null if there is no task.
+        public static string Program
+        {
+            get
+            {
+                try
+                {
+                    var p = Process.Start(new ProcessStartInfo("schtasks.exe", "/Query /XML /TN " + Task) {
+                        UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+                    });
+                    string xml = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(5000);
+                    var m = System.Text.RegularExpressions.Regex.Match(xml, "<Command>(.*?)</Command>");
+                    return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Trim('"') : null;
+                }
+                catch (Exception e) { Log.Write("task: " + e.Message); return null; }
             }
         }
 

@@ -7,20 +7,23 @@ using System.Windows.Forms;
 
 namespace HoboDeck
 {
-    class ConnectionsPage : Panel
+    class ConnectionsPage : CardPage
     {
-        class Row { public Label State; public Func<string> Status; }
-        readonly System.Collections.Generic.List<Row> rows = new System.Collections.Generic.List<Row>();
+        class Link { public Label State; public Func<string> Status; }
+        readonly System.Collections.Generic.List<Link> links = new System.Collections.Generic.List<Link>();
+        readonly Card card;
 
         public ConnectionsPage(Config config, AppActions app)
         {
             Services s = app.Services ?? new Services(config);
-            Controls.Add(new Label { Text = "All of these are optional. Passwords and tokens are stored encrypted on this PC, and never go into page files.", ForeColor = SystemColors.GrayText, Location = new Point(14, 14), Size = new Size(930, 20) });
+            card = Group(Across, "Other apps and accounts");
             Add("Discord", "Call volumes, whisper and your Discord mic.", app.DiscordStatus, app.DiscordSetup, () => app.ShowHelp("setting-up-discord"));
             Add("OBS", "Stream, record, switch scenes and mute sources.", app.ObsStatus, app.ObsSetup, () => app.ShowHelp("obs"));
             Add("Home Assistant", "Lights, switches, scenes, sensors and more, picked from a list.", () => s.Home.Status, () => new HomeSetup(config, s.Home).ShowDialog(FindForm()), () => app.ShowHelp("home-assistant"));
             Add("Twitch", "Viewers, followers, clips, stream markers and chat messages.", () => s.Twitch.Status, () => new TwitchSetup(config, s.Twitch).ShowDialog(FindForm()), () => app.ShowHelp("twitch"));
             Add("Calendar", "Your next event, from Google, Outlook, iCloud and others.", () => s.Calendar.Status, () => new CalendarSetup(config, s.Calendar).ShowDialog(FindForm()), () => app.ShowHelp("calendar"));
+            card.Add(null, "All of these are optional. Passwords and tokens are stored encrypted on this PC, and never go into page files.");
+            Arrange();
             var timer = new System.Windows.Forms.Timer { Interval = 1000, Enabled = true };
             timer.Tick += delegate { if (Visible) ShowState(); };
             Disposed += delegate { timer.Dispose(); };
@@ -29,26 +32,22 @@ namespace HoboDeck
 
         void Add(string name, string what, Func<string> status, Action setup, Action help)
         {
-            int y = 56 + rows.Count * 98;
-            var state = new Label { AutoEllipsis = true, Location = new Point(14, y + 48), Size = new Size(700, 20) };
-            var b = new Button { Text = name + " setup...", Bounds = new Rectangle(746, y + 14, 200, 30) };
-            b.Click += delegate { setup(); ShowState(); };
-            Controls.Add(new Label { Text = name, AutoSize = true, Font = new Font("Segoe UI Semibold", 11f), Location = new Point(14, y) });
-            Controls.Add(new Label { Text = what, ForeColor = SystemColors.GrayText, Location = new Point(14, y + 25), Size = new Size(700, 20) });
-            Controls.Add(state);
-            Controls.Add(b);
-            var link = new LinkLabel { Text = "How to set it up", AutoSize = true, Location = new Point(746, y + 48) };
+            Label state = Value(210);
+            var link = new LinkLabel { Text = "How to set it up", AutoSize = false, Size = new Size(104, 18), TextAlign = ContentAlignment.MiddleRight, AccessibleName = "How to set up " + name };
             link.LinkClicked += delegate { help(); };
-            Controls.Add(link);
-            rows.Add(new Row { State = state, Status = status });
+            card.Add(name, what, state, link, Press(name + " setup...", 170, delegate { setup(); ShowState(); }));
+            links.Add(new Link { State = state, Status = status });
         }
 
         void ShowState()
         {
-            foreach (Row r in rows)
+            foreach (Link l in links)
             {
-                string text = "Status: " + r.Status();
-                if (r.State.Text != text) r.State.Text = text;
+                string text = l.Status() ?? "";
+                if (text != "") text = char.ToUpper(text[0]) + text.Substring(1);
+                if (l.State.Text == text) continue;
+                l.State.Text = text;
+                l.State.ForeColor = Theme.Muted;
             }
         }
     }

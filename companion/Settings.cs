@@ -28,7 +28,7 @@ namespace HoboDeck
         public Action<int, int> SubmenuShown = delegate { };         // page, and the square whose submenu is being edited, or -1
     }
 
-    class SettingsPage : Panel
+    class SettingsPage : CardPage
     {
         static readonly int[] Rotations = { 1, 3, 0, 2 };
         static readonly string[] RotationNames = { "Landscape", "Landscape, upside down", "Portrait", "Portrait, upside down" };
@@ -39,89 +39,67 @@ namespace HoboDeck
         readonly AppActions app;
         bool loading;
 
-        readonly ComboBox rotation = List(), gamma = List(), main = List(), also = List(), deck = List(), start = List();
-        readonly CheckBox invert = new CheckBox { Text = "Invert colours (if black shows as white)", AutoSize = true };
-        readonly TrackBar brightness = new TrackBar { Minimum = 1, Maximum = 20, TickFrequency = 5, AutoSize = false, AccessibleName = "Brightness" };
-        readonly Label level = new Label { AutoSize = true };
-        readonly Button rename = new Button { Text = "Rename..." };
-        readonly CheckBox follow = new CheckBox { Text = "Change page to suit the app or game in use", AutoSize = true };
+        readonly ComboBox rotation = List(210), gamma = List(210), main = List(250), also = List(250), deck = List(250), start = List(250);
+        readonly CheckBox invert = Flip("Invert colours"), follow = Flip("Change page to suit the app or game in use");
+        readonly TrackBar brightness = Slide(1, 20, 200, "Brightness");
+        readonly Label level = Value(40), name = Value(200), gameLine = Value(250);
         readonly List<string> startArgs = new List<string>();
         string id;   // the deck on show
-        readonly Label gameLine = new Label { AutoEllipsis = true };
-        // Clicks go to the tray, which may ask or refuse, so the ticks follow what really happened.
-        readonly CheckBox startup = new CheckBox { Text = "Start with Windows", AutoSize = true, AutoCheck = false };
-        readonly CheckBox admin = new CheckBox { Text = "Start as administrator (for CPU temp and fans)", AutoSize = true, AutoCheck = false };
+        // Clicks go to the tray, which may ask or refuse, so the switches follow what really happened.
+        readonly CheckBox startup = Flip("Start with Windows", false), admin = Flip("Start as administrator", false);
         readonly List<string> mainIds = new List<string>(), alsoIds = new List<string>();
-
-        static ComboBox List() { return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; }
+        readonly Card screenCard;
+        readonly Row noDeck, whichDeck, naming, starts, follows, game;
 
         public SettingsPage(Config config, AppActions app)
         {
             this.config = config;
             this.app = app;
-            const int left = 14, right = 494, wide = 452;
 
-            Heading("Screen", left, 12);
-            Caption("Which way up", left, 44);
-            foreach (string n in RotationNames) rotation.Items.Add(n);
-            Place(rotation, left + 110, 40, 336, 24);
-            rotation.SelectedIndexChanged += delegate { SaveScreen(); };
-            level.Location = new Point(left, 80);
-            Controls.Add(level);
-            Place(brightness, left + 104, 72, 348, 34);
-            brightness.ValueChanged += delegate { ShowLevel(); SaveScreen(); };
-            invert.Location = new Point(left + 110, 110);
-            invert.CheckedChanged += delegate { SaveScreen(); };
-            Controls.Add(invert);
-            Caption("Colours", left, 142);
-            foreach (string n in GammaNames) gamma.Items.Add(n);
-            Place(gamma, left + 110, 138, 336, 24);
-            gamma.SelectedIndexChanged += delegate { SaveScreen(); };
-            Note("If colours look pale or muted, try the washed-out fix, then the others. Boards that need inverted colours often need it. Each deck keeps its own screen settings.",
-                 left + 110, 168, 336, 64);
-
-            Heading("Sounds", left, 286);
-            Caption("Play through", left, 318);
-            Place(main, left + 110, 314, 336, 24);
-            main.SelectedIndexChanged += delegate { SaveSounds(); };
-            Caption("Also play through", left, 350);
-            Place(also, left + 110, 346, 336, 24);
-            also.SelectedIndexChanged += delegate { SaveSounds(); };
-            Note("Where you hear your sound tiles, and a second output if you want one, such as speakers as well as a headset. To let friends in a call hear them, use the Call audio tab.",
-                 left + 110, 376, 336, 100);
-
-            Heading("Deck", right, 12);
-            Caption("Setting up", right, 44);
-            Place(deck, right + 90, 40, 250, 24);
+            Card c = Group(First, "Deck");
+            noDeck = c.Add("No deck is plugged in", "Its name, screen and start page can be set here once it is. A new board needs its firmware first.");
+            whichDeck = c.Add("Setting up", null, deck);
             deck.SelectedIndexChanged += delegate { if (!loading && deck.SelectedIndex >= 0 && deck.SelectedIndex < decks.Count) { app.ChooseDeck(decks[deck.SelectedIndex].Id); app.EditDeck(decks[deck.SelectedIndex].Id); Reload(); } };
-            Place(rename, right + 348, 39, 104, 26);
-            rename.Click += delegate {
-                string name = TilesForm.Ask(FindForm(), "Name for this deck:", config.ScreenOf(id).Name);
-                if (name == null) return;
-                config.ChangeDeck(id, s => s.Name = name);
+            naming = c.Add("Name", null, name, Press("Rename...", 90, delegate {
+                string to = TilesForm.Ask(FindForm(), "Name for this deck:", config.ScreenOf(id).Name);
+                if (to == null) return;
+                config.ChangeDeck(id, s => s.Name = to);
                 Reload();
-            };
-            Caption("Starts on", right, 76);
-            Place(start, right + 90, 72, 250, 24);
+            }));
+            starts = c.Add("Starts on", null, start);
             start.SelectedIndexChanged += delegate { if (!loading && start.SelectedIndex >= 0) config.ChangeDeck(id, s => s.Start = startArgs[start.SelectedIndex]); };
-            follow.Location = new Point(right, 106);
-            follow.CheckedChanged += delegate { if (!loading) config.ChangeDeck(id, s => s.FollowApps = follow.Checked); };
-            Controls.Add(follow);
-            Note("Each deck has its own pages, name and screen settings. Choose a deck on the Tiles tab to change its pages.", right, 132, wide, 36);
-            Place(gameLine, right + 200, 180, 252, 20);
-            Link("Install firmware on deck...", right, 174, 190, app.InstallFirmware);
+            follows = c.Fill(follow, "Pages set to show with an app come up by themselves while you use it.");
+            follow.CheckedChanged += delegate { if (!loading) { config.ChangeDeck(id, s => s.FollowApps = follow.Checked); ShowState(); } };
+            game = c.Add("Game being played", null, gameLine);
 
-            Heading("Starting up", right, 266);
-            startup.Location = new Point(right, 296);
+            c = screenCard = Group(First, "Screen");
+            foreach (string n in RotationNames) rotation.Items.Add(n);
+            c.Add("Which way up", null, rotation);
+            rotation.SelectedIndexChanged += delegate { SaveScreen(); };
+            c.Add("Brightness", null, brightness, level);
+            brightness.ValueChanged += delegate { ShowLevel(); SaveScreen(); };
+            c.Fill(invert, "If black shows as white.");
+            invert.CheckedChanged += delegate { SaveScreen(); };
+            foreach (string n in GammaNames) gamma.Items.Add(n);
+            c.Add("Colours", "If they look pale, try the washed-out fix, then the others.", gamma);
+            gamma.SelectedIndexChanged += delegate { SaveScreen(); };
+
+            c = Group(Second, "Sounds");
+            c.Add("Play through", null, main);
+            main.SelectedIndexChanged += delegate { SaveSounds(); };
+            c.Add("Also play through", null, also);
+            also.SelectedIndexChanged += delegate { SaveSounds(); };
+            c.Add(null, "Where you hear your sound tiles. To let friends in a call hear them, use the Call audio tab.");
+
+            c = Group(Second, "Starting up");
+            c.Fill(startup, "In the background, with its icon by the clock.");
             startup.Click += delegate { app.ToggleStartup(); ShowState(); };
-            Controls.Add(startup);
-            admin.Location = new Point(right, 322);
+            c.Fill(admin, "Only needed for CPU temperature and fan tiles, or to press keys in a game that runs as administrator.");
             admin.Click += delegate { app.ToggleAdmin(); ShowState(); };
-            Controls.Add(admin);
 
-            Heading("Updates", right, 398);
-            Place(new Label { Text = "HoboDeck v" + Updater.Version + ", firmware " + Firmware.Version + ". Checked once a day." }, right, 430, wide, 20);
-            Link("Check for updates...", right, 456, 190, app.CheckForUpdate);
+            c = Group(Second, "Versions");
+            c.Add("HoboDeck v" + Updater.Version, "Looks for a new version once a day.", Press("Check for updates...", 180, app.CheckForUpdate));
+            c.Add("Firmware " + Firmware.Version, "For a new board, or to put it on again.", Press("Install firmware on deck...", 180, app.InstallFirmware));
 
             Reload();
             var timer = new Timer { Interval = 1000, Enabled = true };
@@ -131,19 +109,7 @@ namespace HoboDeck
             VisibleChanged += delegate { if (Visible) Reload(); };
         }
 
-        void Place(Control c, int x, int y, int w, int h) { c.SetBounds(x, y, w, h); Controls.Add(c); }
-        void Caption(string text, int x, int y) { Controls.Add(new Label { Text = text, AutoSize = true, Location = new Point(x, y) }); }
-        void Note(string text, int x, int y, int w, int h) { Place(new Label { Text = text, ForeColor = SystemColors.GrayText }, x, y, w, h); }
-        void Heading(string text, int x, int y) { Controls.Add(new Label { Text = text, AutoSize = true, Location = new Point(x, y), Font = new Font("Segoe UI Semibold", 11f) }); }
-
-        void Link(string text, int x, int y, int w, Action action)
-        {
-            var b = new Button { Text = text };
-            b.Click += delegate { action(); };
-            Place(b, x, y, w, 28);
-        }
-
-        void ShowLevel() { level.Text = "Brightness " + brightness.Value * 5 + "%"; }
+        void ShowLevel() { level.Text = brightness.Value * 5 + "%"; }
 
         List<DeckInfo> decks = new List<DeckInfo>();
         string shown;   // the decks and screen settings on show, to notice when that changes
@@ -158,14 +124,17 @@ namespace HoboDeck
             decks = app.Decks();
             deck.Items.Clear();
             foreach (DeckInfo d in decks) deck.Items.Add(d.Name);
-            if (decks.Count == 0) deck.Items.Add("No deck found");
-            deck.SelectedIndex = Math.Max(0, decks.FindIndex(d => d.Id == id));
+            if (decks.Count > 0) deck.SelectedIndex = Math.Max(0, decks.FindIndex(d => d.Id == id));
             ScreenSettings s = config.ScreenOf(id);
             // A deck with firmware too old to say which one it is cannot have settings of its own.
-            rename.Enabled = start.Enabled = follow.Enabled = id != null;
+            Show(decks.Count == 0, noDeck);
+            Show(decks.Count > 1, whichDeck);
+            Show(decks.Count > 0 && id != null, naming, starts, follows);
+            Show(decks.Count > 0, screenCard);
+            name.Text = string.IsNullOrWhiteSpace(s.Name) ? "None yet" : s.Name;
             start.Items.Clear();
             startArgs.Clear();
-            start.Items.Add("The usual page");
+            start.Items.Add("The one marked on the Tiles tab");
             startArgs.Add("");
             string pages = config.ProfileOf(id);
             if (config.DiscordIn(pages)) { start.Items.Add("Discord"); startArgs.Add("discord"); }
@@ -186,12 +155,13 @@ namespace HoboDeck
         void ShowState()
         {
             if (shown != Now()) { Reload(); return; }
-            Set(gameLine, "Game: " + app.GameStatus());
+            string playing = app.GameStatus();
+            if (gameLine.Text != playing) gameLine.Text = playing;
+            Show(decks.Count > 0 && playing != "" && playing != "none", game);
             startup.Checked = app.StartsWithWindows();
             admin.Checked = app.StartsAsAdmin();
+            Arrange();
         }
-
-        static void Set(Label l, string text) { if (l.Text != text) l.Text = text; }
 
         void SaveScreen()
         {

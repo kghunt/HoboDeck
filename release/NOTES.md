@@ -1,28 +1,32 @@
-**Steam tiles, with no account to link.**
+**A Windows installer, and a tidier window.**
 
-Set a square to **Steam** and choose what it does. HoboDeck reads the list of games Steam keeps on your PC.
+**On Windows**
 
-- **Play a game:** pick one of your installed games. The tile has the game's own icon, lights up while you play and shows when an update is waiting.
-- **Close a game:** hold a play tile, then hold it again within 10 seconds to confirm. This closes the game as its X would, so save first. If it has not gone, do the same again to force it. This is new and has had little testing with real games. Anti-cheat may block forcing.
-- **Recent games:** the last four you played.
-- **Updates, friends, library, downloads and Big Picture,** and showing yourself as online, away or invisible.
-- **People playing a game:** how many are on it now, across Steam.
-- **Pages for games:** **Add an app or game...** under the page list now offers your Steam games, so a page can come up while you play one.
+- **Installer:** open `HoboDeck-Setup.msi`. It needs no admin rights, adds HoboDeck to the Start menu, and can be removed in Windows' **Settings > Apps**. If you have an unzipped HoboDeck that starts with Windows, it offers to bring your tiles, settings and connections over.
+- **A clearer window:** the pages are listed down the left of the **Tiles** tab, and only the settings a tile uses are shown. **Settings**, **Call audio** and **Connections** are grouped to match, with on/off switches.
+- **Opening HoboDeck again** shows the window of the one already running.
+- The libraries for CPU temperature and fans are now separate `.dll` files beside `HoboDeck.exe`.
 
-**Now on Linux too.** The same deck, firmware and page files, with an app that lives in the system tray. Download the package for your distro below:
+**On Linux**
+
+- HoboDeck tells you when a new version is out.
+
+**On both**
+
+- **Mute icons follow their state:** sound, microphone, Discord mic and OBS mute tiles are crossed out only while muted.
+
+**No new firmware** if your deck already has 17, which came with v1.19.
+
+**To update on Windows:** HoboDeck v1.7 and later offer this update themselves. The first time it starts, it downloads the new `.dll` files from this page and restarts once. If you would rather have the installed version, open the installer instead: exit the old HoboDeck when it asks.
+
+**To update on Linux:** install the newer package below.
 
 - **Ubuntu 24.04, Debian 12, Linux Mint 22 or later:** the `.deb`
 - **Fedora and openSUSE Tumbleweed:** the `.rpm`
 - **Arch and Manjaro:** the `.pkg.tar.zst`
 
-[HoboDeck on Linux](https://github.com/kghunt/HoboDeck/blob/main/linux/README.md) has the install commands and what differs from Windows. This is its first release, and some parts have had little testing with real accounts and apps.
+[HoboDeck on Linux](https://github.com/kghunt/HoboDeck/blob/main/linux/README.md) has the install commands and what differs from Windows.
 
-**Fixed:** GPU tiles could stay stuck until HoboDeck was restarted.
+**Prefer not to install?** Unzip `HoboDeck.zip` into a folder of its own, keep the files together and run `HoboDeck.exe`.
 
-**No new firmware** if your deck already has 17, which came with v1.19. HoboDeck offers the update to older decks when they connect.
-
-**To update on Windows:** HoboDeck v1.7 and later offer this update themselves. From older versions, exit HoboDeck, replace `HoboDeck.exe` with the one in the zip and keep `hobodeck.json` beside it. Your pages are kept.
-
-**New to HoboDeck on Windows?** Unzip `HoboDeck.zip` into a folder of its own, run `HoboDeck.exe`, and follow the README or the Help tab.
-
-`HoboDeck.zip` needs 64-bit Windows. The Discord page and tiles need the Discord desktop app. The exe is not signed, so Windows may warn about an unknown publisher. `THIRD-PARTY-NOTICES.txt` lists the licences of the built-in libraries.
+The Windows version needs 64-bit Windows 10 or 11. The Discord page and tiles need the Discord desktop app. HoboDeck is not signed, so Windows may warn about an unknown publisher. `THIRD-PARTY-NOTICES.txt` lists the licences of the libraries.
