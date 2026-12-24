@@ -1,23 +1,21 @@
-**Smart tiles, a macro recorder, and a tile list you can search.**
-
-**Smart tiles, on Windows and Linux**
-
-- A smart tile checks something when you tap it, then does **one thing or another**. For example: if OBS is open, save a replay, otherwise open OBS.
-- It can check whether an app is open or in front, a game or music is playing, your microphone or PC sound is muted, you are in a Discord call, OBS is recording or showing a scene, something in Home Assistant is on, or it is between two times.
-- The tile shows what a tap would do now, and lights up while the check is true. It only acts when you tap it.
+**Your deck can use Wi-Fi, so it only needs a USB charger.**
 
 **On Windows**
 
-- **Record keys...** under a macro's or toggle's steps turns what you press into steps, with the pauses if you want them. Mouse clicks are not recorded. Do not type passwords while recording: steps are saved as plain text.
-- **The list of what a tile does is in alphabetical order,** with a box at the top to filter it. It finds related words too, such as "music" or "ifttt".
+- **Set it up once, over USB:** open **Settings**, click **Set up...** beside **Wi-Fi**, pick your network and type its password. Then plug the deck into any USB charger.
+- Tiles, pictures and firmware updates work as they do over the cable. Plug the deck back into the PC and it uses the cable again.
+- **A symbol in the deck's top bar** shows that it is on Wi-Fi and how strong the signal is.
+- **The link is encrypted,** with a key that is only ever sent down the cable.
+- The deck can only use **2.4 GHz** networks, and the PC must be on the same home network. A deck works over Wi-Fi with one PC.
+- The deck keeps your Wi-Fi password unencrypted. Click **Turn off** before you give a deck away, and it forgets the network.
 
-**On both**
+**This needs firmware 20 on the deck.** HoboDeck offers it once it has updated itself: click the notification with the deck plugged in. There are no buttons to press from firmware 13 onwards.
 
-- **A new macro step, `hold W 800`,** holds a key down for that many milliseconds.
+Wi-Fi is new and has had only a short trial on one deck and one network. If yours drops out or will not come back, please [say](https://github.com/kghunt/HoboDeck/issues). The cable works as before.
 
-The Linux list is in order too, but there is no recorder there. The new Linux window has not been tried on a real desktop yet, so if something looks wrong, please [say](https://github.com/kghunt/HoboDeck/issues).
+**On Linux**
 
-The deck needs no new firmware if it already has 18, from v1.27.
+- The app does not have Wi-Fi yet. It works with firmware 20 over the cable, and nothing else has changed.
 
 **To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 

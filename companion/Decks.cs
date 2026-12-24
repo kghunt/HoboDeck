@@ -1,6 +1,7 @@
-// Finds HoboDecks on the USB ports and keeps each one linked, showing its own page.
+// Finds HoboDecks on the USB ports and on Wi-Fi, and keeps each one linked, showing its own page.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.IO.Ports;
 using System.Management;
 using System.Text;
@@ -22,16 +23,50 @@ namespace HoboDeck
         public volatile int TabBefore = -1, AppTab = -1;
     }
 
+    // What a deck's lines go through.
+    interface IWire : IDisposable { string ReadExisting(); void Write(string text); }
+
+    class UsbWire : IWire
+    {
+        readonly SerialPort port;
+
+        public UsbWire(string name)
+        {
+            // Both lines low keeps the ESP32 out of reset and bootloader mode.
+            port = new SerialPort(name, 115200) { DtrEnable = false, RtsEnable = false, WriteTimeout = 2000, Encoding = Encoding.ASCII };
+            try { port.Open(); } catch { port.Dispose(); throw; }
+        }
+
+        public string ReadExisting() { return port.ReadExisting(); }
+        public void Write(string text) { port.Write(text); }
+        public void Dispose() { port.Dispose(); }
+    }
+
+    class WifiWire : IWire
+    {
+        readonly WifiStream stream;
+        public WifiWire(WifiStream stream) { this.stream = stream; }
+        public string ReadExisting() { return stream.ReadExisting(); }
+        public void Write(string text) { byte[] b = Encoding.ASCII.GetBytes(text); stream.Write(b, 0, b.Length); }
+        public void Dispose() { stream.Dispose(); }
+    }
+
     // The link to one deck, from its first hello until it is unplugged.
     class Deck
     {
         readonly Decks owner;
-        public readonly string Name;      // the port, such as COM5
+        public readonly string Name;      // the port, such as COM5, or wifi: and the deck's id
         public volatile string Port;      // the same, once a deck has answered on it
         public volatile int Version;      // the deck's firmware
         public volatile DeckView View;
         public volatile bool Stop;
         public Thread Thread;
+        public volatile string WifiState; // what the deck last said of its Wi-Fi: off, joining, on, missing, password, failed
+        public volatile List<string> Networks;   // the ones it can see, strongest first, once it has looked
+        List<string> seeing = new List<string>();
+
+        public bool OnWifi { get { return Name.StartsWith(Wifi.Prefix); } }
+        public string Where { get { return OnWifi ? "Wi-Fi" : Name; } }
 
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly Queue<string> outbox = new Queue<string>();
@@ -52,14 +87,8 @@ namespace HoboDeck
 
         public void Link()
         {
-            using (var port = new SerialPort(Name, 115200))
+            using (IWire port = OnWifi ? (IWire)new WifiWire(owner.OpenWifi(Name)) : new UsbWire(Name))
             {
-                // Both lines low keeps the ESP32 out of reset and bootloader mode.
-                port.DtrEnable = port.RtsEnable = false;
-                port.WriteTimeout = 2000;
-                port.Encoding = Encoding.ASCII;
-                port.Open();
-
                 // Only listen until it introduces itself, so other serial boards are never written to.
                 var pending = new StringBuilder();
                 DateTime lastSeen = DateTime.UtcNow, lastPing = DateTime.MinValue;
@@ -79,10 +108,11 @@ namespace HoboDeck
                             Version = version;
                             if (Port == null)
                             {
-                                Log.Write("deck found on " + Name + ", firmware " + version);
+                                Log.Write("deck found on " + Where + ", firmware " + version);
                                 View = owner.Hello(f);
                                 View.Firmware = version;
                                 Port = Name;
+                                if (!OnWifi) owner.PluggedIn(this);
                                 owner.Linked(this);
                             }
                             dirty = true;
@@ -98,6 +128,17 @@ namespace HoboDeck
                             List<string> piece = Pictures.Answer(f);
                             if (piece != null) port.Write(string.Join("\n", piece) + "\n");
                         }
+                        else if (f[0] == "WIFI" && f.Length >= 3)
+                        {
+                            WifiState = f[1];
+                            if (f[1] == "on") owner.Moved(View.Id, f[2]);
+                        }
+                        else if (f[0] == "NET" && f.Length >= 2)
+                        {
+                            try { string net = Encoding.UTF8.GetString(Convert.FromBase64String(f[1])); if (!seeing.Contains(net)) seeing.Add(net); }
+                            catch (FormatException) { }
+                        }
+                        else if (f[0] == "NETS") { Networks = seeing; seeing = new List<string>(); }
                         else if (f[0] == "PIC") dirty = true;   // it was busy saving a picture, and may have missed something
                         else if (f[0] == "ICON" && f.Length == 2)
                         {
@@ -106,9 +147,9 @@ namespace HoboDeck
                         }
                     }
                     if (pending.Length > 4096) pending.Clear();
-                    if ((DateTime.UtcNow - lastSeen).TotalSeconds > 5)
+                    if ((DateTime.UtcNow - lastSeen).TotalSeconds > (OnWifi ? 8 : 5))
                     {
-                        if (Port != null) Log.Write("deck on " + Name + " stopped answering");
+                        if (Port != null) Log.Write("deck on " + Where + " stopped answering");
                         return;
                     }
 
@@ -141,10 +182,13 @@ namespace HoboDeck
         public Func<string[], DeckView> Hello;                       // a deck's introduction, before anything is sent to it
         public Action<Deck, string, char> Touched = delegate { };
         public Action<Deck> Linked = delegate { };
+        public Func<List<PairedDeck>> Paired = () => new List<PairedDeck>();   // the ones set up for Wi-Fi
+        public Action<string, string> Moved = delegate { };                    // a deck's id, and its address on the network
 
         readonly object gate = new object();
         readonly Dictionary<string, Deck> links = new Dictionary<string, Deck>();   // by port, deck or not
         readonly HashSet<string> paused = new HashSet<string>();
+        readonly Dictionary<string, DateTime> notBefore = new Dictionary<string, DateTime>();   // when to try a deck on Wi-Fi again
 
         public void Start() { new Thread(Run) { IsBackground = true, Name = "decks" }.Start(); }
 
@@ -169,13 +213,50 @@ namespace HoboDeck
         public void WithPort(string port, Action action)
         {
             Deck d;
-            lock (gate) { paused.Add(port); links.TryGetValue(port, out d); }
+            string also = null;   // it must not come back over Wi-Fi meanwhile
+            lock (gate)
+            {
+                links.TryGetValue(port, out d);
+                if (d != null && d.View != null && d.View.Id != null) also = Wifi.Prefix + d.View.Id;
+                paused.Add(port);
+                if (also != null) paused.Add(also);
+            }
             try
             {
                 if (d != null) { d.Close(); d.Thread.Join(10000); }
                 action();
             }
-            finally { lock (gate) paused.Remove(port); }
+            finally { lock (gate) { paused.Remove(port); if (also != null) paused.Remove(also); } }
+        }
+
+        public WifiStream OpenWifi(string name)
+        {
+            PairedDeck p = Paired().Find(x => Wifi.Prefix + x.Id == name);
+            if (p == null) throw new IOException("this deck is not set up for Wi-Fi");
+            return Wifi.Open(p, address => Moved(p.Id, address));
+        }
+
+        // The cable comes first: the deck itself has just dropped its link over Wi-Fi.
+        public void PluggedIn(Deck deck)
+        {
+            Deck d;
+            lock (gate) links.TryGetValue(Wifi.Prefix + deck.View.Id, out d);
+            if (d != null) d.Close();
+        }
+
+        // Looks for the decks on Wi-Fi that are not here already.
+        void BeginWifi()
+        {
+            List<Deck> now = Now;
+            foreach (PairedDeck p in Paired())
+            {
+                string name = Wifi.Prefix + p.Id;
+                DateTime then;
+                lock (gate) if (notBefore.TryGetValue(name, out then) && then > DateTime.UtcNow) continue;
+                if (now.Exists(d => d.View.Id == p.Id)) continue;
+                lock (gate) notBefore[name] = DateTime.UtcNow.AddSeconds(4);
+                Begin(name);
+            }
         }
 
         void Run()
@@ -194,6 +275,7 @@ namespace HoboDeck
                     if (all != before) { before = all; changed = DateTime.UtcNow; }
                     if ((DateTime.UtcNow - changed).TotalSeconds < 15 || Now.Count == 0) found = Candidates();
                     foreach (string name in found) Begin(name);
+                    BeginWifi();
                 }
                 catch (Exception e) { Log.Write("decks: " + e.Message); }
                 Thread.Sleep(2000);
@@ -209,7 +291,13 @@ namespace HoboDeck
                 links[name] = d = new Deck(this, name);
                 d.Thread = new Thread(() => {
                     try { d.Link(); }
-                    catch (Exception e) { if (d.Port != null) Log.Write("deck " + name + ": " + e.Message); }
+                    catch (WrongKeyException e)
+                    {
+                        // It was set up with another PC since, or has been reset. Setting it up again here is the cure.
+                        Log.Write("deck on Wi-Fi: " + e.Message);
+                        lock (gate) notBefore[name] = DateTime.UtcNow.AddMinutes(2);
+                    }
+                    catch (Exception e) { if (d.Port != null && !d.Stop) Log.Write("deck on " + d.Where + ": " + e.Message); }
                     finally { lock (gate) links.Remove(name); }
                 }) { IsBackground = true, Name = "deck " + name };
             }

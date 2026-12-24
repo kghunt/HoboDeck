@@ -63,6 +63,7 @@ namespace HoboDeck
         public string Start = "";          // the page it starts on: discord, go|<page name>, or empty for the usual one
         public bool FollowApps = true;     // change page to suit the app or game in use
         public string Profile = "";        // which set of pages is its own
+        public string WifiEnc, WifiAddress;   // the key shared with it for Wi-Fi, if that is set up, and where it was last
 
         public ScreenSettings Copy() { return (ScreenSettings)MemberwiseClone(); }
     }
@@ -330,6 +331,29 @@ namespace HoboDeck
             SoundBoard.Also = SoundAlso;
         }
 
+        // The decks set up for Wi-Fi with this PC.
+        public List<PairedDeck> Paired()
+        {
+            var list = new List<PairedDeck>();
+            lock (gate)
+                foreach (KeyValuePair<string, ScreenSettings> s in Screens)
+                    if (s.Value != null && s.Value.WifiEnc != null)
+                        try { list.Add(new PairedDeck { Id = s.Key, Address = s.Value.WifiAddress, Key = Convert.FromBase64String(Decrypt(s.Value.WifiEnc)) }); }
+                        catch (Exception e) { if (!(e is CryptographicException || e is FormatException)) throw; }   // the file came from another PC or user
+            return list;
+        }
+
+        public void DeckMoved(string id, string address)
+        {
+            lock (gate)
+            {
+                ScreenSettings s;
+                if (id == null || !Screens.TryGetValue(id, out s) || s == null || s.WifiEnc == null || s.WifiAddress == address) return;
+                s.WifiAddress = address;
+                Save();
+            }
+        }
+
         // The CFG command for a deck.
         public string ScreenLine(string id)
         {
@@ -428,6 +452,8 @@ namespace HoboDeck
 
             decks.Render = Render;
             decks.Touched = OnTouch;
+            decks.Paired = config.Paired;
+            decks.Moved = config.DeckMoved;
             discord.Changed += decks.Refresh;
             discord.Changed += call.Follow;
             discord.SpeakingChanged += decks.Speaking;
@@ -521,7 +547,7 @@ namespace HoboDeck
         string DeckStatus()
         {
             List<Deck> now = decks.Now;
-            return now.Count == 0 ? "not found" : now.Count == 1 ? "connected on " + now[0].Port : now.Count + " connected (" + string.Join(", ", now.ConvertAll(d => d.Port)) + ")";
+            return now.Count == 0 ? "not found" : now.Count == 1 ? "connected on " + now[0].Where : now.Count + " connected (" + string.Join(", ", now.ConvertAll(d => d.Where)) + ")";
         }
 
         // The deck being set up in the app window: the one picked there, otherwise the first.
@@ -537,7 +563,7 @@ namespace HoboDeck
             foreach (Deck d in decks.Now)
             {
                 string name = config.ScreenOf(d.View.Id).Name;
-                list.Add(new DeckInfo { Id = d.View.Id, Name = (string.IsNullOrWhiteSpace(name) ? "Deck" : name) + " on " + d.Port, Firmware = d.Version });
+                list.Add(new DeckInfo { Id = d.View.Id, Name = (string.IsNullOrWhiteSpace(name) ? "Deck" : name) + " on " + d.Where, Firmware = d.Version, OnWifi = d.OnWifi });
             }
             return list;
         }
@@ -733,6 +759,7 @@ namespace HoboDeck
                 ToggleStartup = ToggleStartup, ToggleAdmin = ToggleAdmin,
                 ObsSetup = ShowObsSetup, ObsScenes = () => obs.Scenes, ObsInputs = () => obs.Inputs,
                 UpdateDeck = id => { Deck d = decks.ById(id); if (d != null) ShowFlash(d.Version >= UsbUpdate.Since, d.Port); },
+                WifiSetup = SetUpWifi,
                 DiscordSetup = ShowSetup, InstallFirmware = () => { Deck d = Chosen(); ShowFlash(false, d == null ? null : d.Port); }, CheckForUpdate = () => CheckForUpdate(true),
                 ScreenChanged = () => { Deck d = Chosen(); if (d != null) d.Send(config.ScreenLine(d.View.Id)); },
                 TilesSwapped = SwapState,
@@ -1202,6 +1229,16 @@ namespace HoboDeck
 
         FlashForm flash;
 
+        void SetUpWifi(string id, IWin32Window owner)
+        {
+            string name = config.ScreenOf(id).Name;
+            using (var form = new WifiSetup(string.IsNullOrWhiteSpace(name) ? "For the deck on USB" : name,
+                () => decks.Now.Find(d => d.View.Id == id && !d.OnWifi && d.Version >= Wifi.Since),
+                () => config.ScreenOf(id).WifiEnc != null,
+                key => config.ChangeDeck(id, s => { s.WifiEnc = key == null ? null : Config.Encrypt(Convert.ToBase64String(key)); s.WifiAddress = null; })))
+                form.ShowDialog(owner);
+        }
+
         void ShowFlash(bool startNow, string port)
         {
             if (flash != null) { flash.Activate(); return; }
@@ -1278,7 +1315,7 @@ namespace HoboDeck
                 if (view.AppTab < 0) view.TabBefore = view.Tab;
                 view.AppTab = view.Tab = page + pages.Offset;
                 view.Sub = null;
-                Log.Write("app page " + (page + 1) + " on " + deck.Port);
+                Log.Write("app page " + (page + 1) + " on " + deck.Where);
             }
             else if (view.AppTab >= 0)
             {

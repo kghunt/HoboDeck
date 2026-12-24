@@ -15,7 +15,7 @@ namespace HoboDeck
 {
     static class Firmware
     {
-        public const int Version = 18;   // raise together with FIRMWARE_VERSION in the sketch
+        public const int Version = 20;   // raise together with FIRMWARE_VERSION in the sketch
 
         // The whole flash image from address 0.
         public static byte[] Image()
@@ -65,7 +65,7 @@ namespace HoboDeck
                 }
                 progress(100 * (i + 1) / blocks);
             }
-            Log.Write("flash over USB verified, " + app.Length + " bytes, " + resent + " blocks resent");
+            Log.Write("flash: verified, " + app.Length + " bytes, " + resent + " blocks resent");
             status("Restarting the deck");
             return true;
         }
@@ -139,6 +139,7 @@ namespace HoboDeck
         public Action<string> Status = delegate { };
         public Action<int> Progress = delegate { };
         public volatile bool Cancelled;
+        public Func<string, WifiStream> OpenWifi;
 
         SerialPort port;
 
@@ -146,6 +147,13 @@ namespace HoboDeck
         public void Run(string portName, bool overUsb)
         {
             byte[] image = Firmware.Image();
+            if (portName.StartsWith(Wifi.Prefix))
+            {
+                Status("Asking the deck to update...");
+                using (WifiStream s = OpenWifi(portName))
+                    if (!UsbUpdate.Run(s, b => { }, image, Status, Progress)) throw new IOException("The deck did not take the update. Plug it into this PC and try again.");
+                return;
+            }
             using (port = new SerialPort(portName, 115200))
             {
                 port.DtrEnable = port.RtsEnable = false;
@@ -360,6 +368,9 @@ namespace HoboDeck
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9f);
             foreach (string p in Decks.Candidates()) ports.Items.Add(p);
+            foreach (Deck d in decks.Now) if (d.OnWifi) ports.Items.Add(d.Name);
+            ports.FormattingEnabled = true;
+            ports.Format += delegate(object s, ListControlConvertEventArgs e) { if (((string)e.ListItem).StartsWith(Wifi.Prefix)) e.Value = "Wi-Fi"; };
             if (port != null) ports.SelectedItem = port;
             else if (ports.Items.Count == 1) ports.SelectedIndex = 0;
             go.Enabled = ports.SelectedIndex >= 0;
@@ -388,7 +399,7 @@ namespace HoboDeck
             string port = (string)ports.SelectedItem;
             go.Enabled = ports.Enabled = false;
             bool overUsb = OverUsb(port);   // before the link is paused
-            flasher = new Flasher();
+            flasher = new Flasher { OpenWifi = decks.OpenWifi };
             flasher.Status = s => { Log.Write("flash: " + s); Ui(() => status.Text = s); };
             int shown = -1;
             flasher.Progress = n => { if (n != shown) { shown = n; Ui(() => bar.Value = n); } };
@@ -402,7 +413,7 @@ namespace HoboDeck
                 catch (Exception e)
                 {
                     result = e.Message;
-                    if (overUsb) { useButtons = true; result += " Click Install to try again using the buttons."; }
+                    if (overUsb && !port.StartsWith(Wifi.Prefix)) { useButtons = true; result += " Click Install to try again using the buttons."; }
                 }
                 Log.Write("flash: " + result);
                 Ui(() => {

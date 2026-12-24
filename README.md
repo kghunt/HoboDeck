@@ -5,7 +5,7 @@
 Set up pages of tiles that show live readings from your PC and run anything at a tap: shortcuts, media keys,
 mute, screenshots, apps, timers, macros, toggles and webhooks, the song playing, the weather, your next event and
 your smart lights. Pages can switch by themselves to suit the app or game in use, and a Discord page sets the volume of everyone in your call and of
-the game you are playing. It runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB, with a small Windows
+the game you are playing. It runs on an ESP32-2432S028R ("Cheap Yellow Display") over USB or Wi-Fi, with a small Windows
 tray app or a [Linux app](linux/README.md), and needs no account or subscription.
 
 <p>
@@ -31,6 +31,7 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 - **Pages for apps and games** that show themselves when one is in use.
 - **Page files** to back up your pages, move to another PC or share one with a friend.
 - **Several decks** at once, each with its own pages.
+- **Wi-Fi:** put the deck anywhere with a USB charger, with an encrypted link to your PC (Windows app).
 - **OBS:** stream, record, save replays, switch scenes and mute sources, with live status.
 - **Discord:** call volumes, mute and a one-tap **Whisper**, plus the current game's volume, with your volumes
   remembered per person.
@@ -78,12 +79,12 @@ tab has:
 | --- | --- |
 | **Screen** | Landscape or portrait, either way up, brightness, **Invert colours** and a fix for pale colours (see [Screen](#screen)). |
 | **Sounds** | Which output [sound tiles](#sounds) play through, and a second one if you want it. |
-| **Deck** | Which deck you are setting up if you have several, its name, the page it starts on and whether it follows your apps (see [Several decks](#several-decks)). |
+| **Deck** | Which deck you are setting up if you have several, its name, the page it starts on, whether it follows your apps (see [Several decks](#several-decks)), and [Wi-Fi](#wi-fi). |
 | **Versions** | The HoboDeck you have, and **Check for updates...** to ask GitHub straight away. **Install firmware on deck...** puts the firmware that came with this version on it. |
 | **Starting up** | **Start with Windows**, and **Start as administrator**, needed for CPU temperature and fan tiles (see [below](#cpu-temperature-and-fans)). |
 
 When the deck needs newer firmware, a notification says so; click it to install. From firmware 13 there are no
-buttons to press: the deck takes the update over USB, checks it and restarts. If it is interrupted, the deck keeps
+buttons to press: the deck takes the update over USB or Wi-Fi, checks it and restarts. If it is interrupted, the deck keeps
 the firmware it had.
 
 ## The Discord page
@@ -408,6 +409,26 @@ Each deck also keeps its own name, start page and screen settings, under **Setti
 the app or game in use** for a deck that should stay where you put it. Decks with firmware older than 9 cannot say which
 one they are, so they share the first deck's pages until updated.
 
+### Wi-Fi
+
+A deck with firmware 19 or later can use Wi-Fi in place of the cable, so it can stand anywhere with a USB charger. Set it up once, with
+the deck plugged into the PC:
+
+1. Open **Settings** and, beside **Wi-Fi**, click **Set up...**. The list shows the networks the deck can see.
+2. Pick yours, type its password and click **Connect**.
+3. When it says the deck is on Wi-Fi, unplug it and plug it into any USB charger. It takes a few seconds to come back.
+
+- While it is on Wi-Fi, a symbol in the deck's top bar shows the signal: up to three arcs, and an orange dot when it is very weak.
+- The deck can only use **2.4 GHz** networks. Most routers have both kinds, often under one name.
+- The PC must be on the same home network, by Wi-Fi or cable. A guest network usually keeps devices apart, so it will not do.
+- Everything works as it does over USB, including firmware updates. To change its Wi-Fi settings, plug it into the PC.
+- The cable comes first: plug the deck into a PC running HoboDeck and it uses that, then goes back to Wi-Fi when you unplug it.
+- A deck works over Wi-Fi with one PC, the last one that set it up.
+- The link is encrypted, with a new key made for each setup and passed down the cable. HoboDeck does not keep your Wi-Fi password. The
+  **deck does, unencrypted**, so click **Turn off** before you give the deck away, which makes it forget the network.
+
+The Linux app does not have this yet, and uses the cable.
+
 ### CPU temperature and fans
 
 Windows only lets a driver read these, so they need two extra steps:
@@ -478,6 +499,8 @@ goes only to the virtual cable; nothing is recorded. HoboDeck only goes online f
 - the update check, an ordinary request for this repository's latest release;
 - the addresses you put in ping, value and webhook tiles.
 
+With [Wi-Fi](#wi-fi) on, HoboDeck also looks for your deck on your home network.
+
 Never share `hobodeck.json` or `hobodeck.log` (it lists Discord user IDs).
 
 ## Troubleshooting
@@ -485,6 +508,9 @@ Never share `hobodeck.json` or `hobodeck.log` (it lists Discord user IDs).
 - **No deck found:** try another USB cable (some only charge) and port. The board's USB chip is a CH340; Windows
   usually installs its driver by itself.
 - **"The deck did not enter install mode":** click **Install** again, and when it says so, hold BOOT on the board, tap RST, then let go of BOOT.
+- **The deck does not come back over Wi-Fi:** see what it says under its logo. **Joining** means it cannot reach your network. **Waiting for the PC
+  app on Wi-Fi** means it can, but the PC cannot reach it: check that both are on the same network and that it is not a guest one. If you
+  set the deck up with another PC since, set it up again with this one.
 - **Colours look wrong or washed out:** see [Screen](#screen).
 - **CPU temperature or fans show nothing:** check PawnIO is installed and HoboDeck was started as administrator.
 - **A shortcut does nothing in a game:** some games ignore keys sent by other programs while they run as

@@ -1,7 +1,7 @@
 // HoboDeck: Discord volume and custom tile deck for the ESP32-2432S028R "Cheap Yellow Display".
 //
 // The PC companion owns all state; this sketch only draws it and reports touches.
-// Tab-separated lines over USB serial at 115200:
+// Tab-separated lines over USB serial at 115200, or encrypted over Wi-Fi (see WifiLink.h):
 //   PC -> deck   BEGIN <title> <message> <whisper 0/1> <page name, empty if it is the only one>
 //                      <D = Discord page, C = custom page> <page before> <page after>
 //                U <id> <name> <vol> <mute> <speaking> | G <name> <vol> <mute>   (Discord page)
@@ -19,11 +19,13 @@
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
 //                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
+//                WIFI | WIFI SCAN | WIFI SET <network> <password> <key> | WIFI OFF   (over USB only; the three are base64)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page) | BACK (the one before)
 //                T <id> p (a custom tile was tapped) | T <id> h (one was held) | ICON <key> (send this one)
 //                PIC <key> <width> <height> <offset> (send up to PIC_PIECE bytes of this picture) | PIC kept (one was saved;
 //                draw the page again, as the serial link can miss something while the flash is busy)
+//                WIFI <state> <address> <signal> (once asked, and when it changes) | NET <name> <signal> <locked 0/1> | NETS (that was all)
 //
 // Needs TFT_eSPI configured for the CYD (User_Setup.h: pins 12-15, DC 2, BL 21, USE_HSPI_PORT).
 
@@ -35,9 +37,10 @@
 #include <esp_partition.h>
 #include <esp_rom_crc.h>
 #include <mbedtls/base64.h>
+#include "WifiLink.h"
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 18;
+static const int FIRMWARE_VERSION = 20;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -46,7 +49,7 @@ static const int TX_MIN = 200, TX_MAX = 3700, TY_MIN = 240, TY_MAX = 3800;
 static const int HEADER_H = 32;
 static const int USERS_PER_PAGE = 5, GAME_SLOT = 5, MAX_USERS = 50;
 static const int PEOPLE_SLOT = -1, WHISPER_SLOT = -2, NEXT_SLOT = -3, NO_SLOT = -4, BACK_SLOT = -5;  // the top bar
-static const uint32_t HOLD_MS = 600, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, SLEEP_MS = 60000;
+static const uint32_t HOLD_MS = 600, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, WIFI_TIMEOUT_MS = 8000, SLEEP_MS = 60000;
 
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 static const uint16_t C_BG = RGB(18, 19, 24), C_TILE = RGB(43, 45, 56), C_PRESS = RGB(75, 78, 96);
@@ -95,10 +98,20 @@ Tile custom[6], incomingCustom[6];
 char mode = 'D', incomingMode = 'D';    // D = Discord page, C = custom page
 char tabName[24] = "", incomingTab[24];  // empty when there is only one page
 char backName[24] = "", incomingBack[24], nextName[24] = "", incomingNext[24];
-uint32_t lastRx = 0, lastHello = 0, lastActive = 0;
+char waitText[64] = "";                  // under the logo, while there is no PC
+uint32_t wifiLooked = 0, lastRx = 0, lastHello = 0, lastActive = 0;
 
-char line[256];
-size_t lineLen = 0;
+// Where the PC is. USB always wins, as plugging the deck in is a choice somebody has just made.
+WifiLink wifi;
+Stream *pc = &Serial;
+bool wifiAsked = false;    // the PC on USB wants to know about changes
+String wifiTold;
+
+// A line for each link, as they may both be sending.
+struct LineIn {
+  char text[256];
+  size_t len = 0;
+} usbLine, wifiLine;
 
 bool pressed = false, holdFired = false;
 int pressSlot = -1, pressX = 0, pressY = 0;
@@ -238,7 +251,7 @@ void askPicture(const char *key) {
   if (!picGot) picAnswered = false;
   picEnd = min(picGot + PIC_PIECE, picSize);
   picAskedAt = millis();
-  Serial.printf("PIC\t%s\t%d\t%d\t%u\n", picKey, picW, picH, (unsigned)picGot);
+  pc->printf("PIC\t%s\t%d\t%d\t%u\n", picKey, picW, picH, (unsigned)picGot);
 }
 
 int pageCount() { return userCount == 0 ? 1 : (userCount + USERS_PER_PAGE - 1) / USERS_PER_PAGE; }
@@ -273,7 +286,9 @@ int sideW() {
   int most = cols == 3 ? (showWhisper() ? 76 : 98) : (showWhisper() ? 58 : 76);
   return constrain(max(tft.textWidth(backName, 2), tft.textWidth(nextName, 2)) + 30, 58, most);
 }
-int nameX() { return sideW() + 4; }
+int wifiArcs = -1;   // how strong the Wi-Fi is, 0 to 3, or -1 while it is not in use
+int signalW() { return linked && wifiArcs >= 0 ? 24 : 0; }
+int nameX() { return sideW() + 4 + signalW(); }
 int whisperW() { return cols == 3 ? 66 : 58; }
 int whisperX() { return screenW - sideW() - 4 - whisperW(); }
 int nameW() { return (showWhisper() ? whisperX() : screenW - sideW()) - 4 - nameX(); }
@@ -354,6 +369,32 @@ uint16_t headerButton(int slot, int x, int w, bool lit) {
   return fill;
 }
 
+// The usual fan, with as many of its arcs lit as the signal is strong. Orange means it is only just holding on.
+void drawSignal() {
+  int x = nameX() - signalW() + 13, y = HEADER_H / 2 + 7;
+  tft.fillRect(x - 12, 2, 24, HEADER_H - 4, C_BG);
+  uint16_t on = wifiArcs ? TFT_WHITE : C_GAME;
+  tft.fillSmoothCircle(x, y, 2, on, C_BG);
+  for (int i = 1; i <= 3; i++) tft.drawArc(x, y, 3 + i * 4, 1 + i * 4, 135, 225, i <= wifiArcs ? on : C_PRESS, C_BG, true);
+}
+
+// Looks at the signal. It has to change by a few dBm past a step, so the arcs do not flicker between two.
+void checkSignal() {
+  static const int steps[] = {-80, -70, -60};
+  int was = wifiArcs, now = -1;
+  if (linked && pc == &wifi) {
+    int dbm = WiFi.RSSI();
+    now = 0;
+    if (!dbm) now = max(was, 0);   // it is just joining again
+    else for (int i = 0; i < 3; i++) if (dbm >= steps[i] + (was > i ? -3 : 0)) now = i + 1;
+  }
+  if (now == was) return;
+  wifiArcs = now;
+  if (!linked || !awake) return;
+  if ((was < 0) != (now < 0)) drawHeader();   // the name moves over for it
+  else drawSignal();
+}
+
 void drawHeader() {
   tft.fillRect(0, 0, screenW, HEADER_H, C_BG);
   tft.setTextDatum(MC_DATUM);
@@ -383,6 +424,7 @@ void drawHeader() {
     name = String(page + 1) + "/" + String(pageCount());
     room -= tft.textWidth(name, 2) + 14;
   }
+  if (signalW()) drawSignal();
   if (room >= 40) name = fit(tft, mode == 'C' && tabName[0] ? tabName : title, room, 2) + (name.length() ? "  " + name : name);
   tft.drawString(name, nameX() + nameW() / 2, mid, 2);
   tft.setTextColor(TFT_WHITE, C_BG);
@@ -633,12 +675,17 @@ void idleSplash(uint32_t now) {
   float levels[3];
   for (int i = 0; i < 3; i++) levels[i] = LOGO_LEVELS[i] + swing * sinf(t * (1.7f + 0.45f * i) + 2 * i);
   drawLogo(levels);
-  if (!waitShown && t > 2.5f) {
-    waitShown = true;
-    tft.setTextDatum(MC_DATUM);
-    tft.setTextColor(C_DIM, C_BG);
-    tft.drawString("Waiting for the PC app", screenW / 2, splashTop() + 214, 2);
-  }
+  if (t <= 2.5f) return;
+  char says[64] = "Waiting for the PC app";
+  if (wifi.joined()) snprintf(says, sizeof says, "Waiting for the PC app on Wi-Fi");
+  else if (wifi.on) snprintf(says, sizeof says, "Joining %s", wifi.network());
+  if (waitShown && !strcmp(says, waitText)) return;
+  waitShown = true;
+  strcpy(waitText, says);
+  tft.fillRect(0, splashTop() + 204, screenW, 20, C_BG);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(C_DIM, C_BG);
+  tft.drawString(fit(tft, says, screenW - 8, 2), screenW / 2, splashTop() + 214, 2);
 }
 
 void drawAll() {
@@ -667,19 +714,20 @@ void drawAll() {
 // Sends the panel's own memory back as hex, so the display can be checked from the PC.
 void screenshot() {
   static uint16_t row[320];
-  Serial.printf("SHOT %d %d\n", screenW, screenH);
+  pc->printf("SHOT %d %d\n", screenW, screenH);
   for (int y = 0; y < screenH; y++) {
     tft.readRect(0, y, screenW, 1, row);
-    for (int x = 0; x < screenW; x++) Serial.printf("%04x", row[x]);
-    Serial.println();
+    static char hex[320 * 4 + 1];
+    for (int x = 0; x < screenW; x++) sprintf(hex + x * 4, "%04x", row[x]);
+    pc->println(hex);
   }
-  Serial.println("SHOTEND");
+  pc->println("SHOTEND");
   lastRx = millis();
 }
 
 void copyText(char *dst, size_t size, const char *src) { strlcpy(dst, src ? src : "", size); }
 
-// ---- New firmware over USB, with no buttons to press ----
+// ---- New firmware from the PC, with no buttons to press ----
 // It goes into the half of the flash not in use, and the deck only switches to it once the MD5 of the
 // whole thing matches. Until then, unplugging the deck just leaves it on the firmware it had.
 //   PC -> deck   blocks of <number, 4 bytes> <2048 bytes, padded> <CRC32 of both, 4 bytes>, little endian
@@ -708,9 +756,9 @@ size_t readBlock() {
   size_t got = 0;
   uint32_t last = millis();
   while (got < sizeof updateBuf) {
-    int n = Serial.available() ? Serial.read(updateBuf + got, sizeof updateBuf - got) : 0;
+    int n = pc->available();
     if (n > 0) {
-      got += n;
+      while (n-- > 0 && got < sizeof updateBuf) updateBuf[got++] = pc->read();
       last = millis();
     } else {
       if (millis() - last > (got ? 200 : 10000)) break;
@@ -722,15 +770,15 @@ size_t readBlock() {
 
 void receiveUpdate(uint32_t size, const char *md5) {
   if (!size || strlen(md5) != 32 || !Update.begin(size)) {
-    Serial.println("UPDATE\tNO");
+    pc->println("UPDATE\tNO");
     return;
   }
   Update.setMD5(md5);
   setAwake(true);
   drawUpdate(0);
-  Serial.println("UPDATE\tREADY");
-  Serial.flush();
-  Serial.updateBaudRate(UPDATE_BAUD);
+  pc->println("UPDATE\tREADY");
+  pc->flush();
+  if (pc == &Serial) Serial.updateBaudRate(UPDATE_BAUD);
 
   uint32_t done = 0;
   bool ok = false;
@@ -744,13 +792,13 @@ void receiveUpdate(uint32_t size, const char *md5) {
     bool good = got == sizeof updateBuf && crc == esp_rom_crc32_le(0, updateBuf, 4 + UPDATE_BLOCK);
     uint32_t next = done / UPDATE_BLOCK;
     if (good && number + 1 == next) {  // the PC missed the last answer
-      Serial.write('K');
+      pc->write('K');
       continue;
     }
     if (!good || number != next) {
       delay(30);
-      while (Serial.available()) Serial.read();
-      Serial.write('N');
+      while (pc->available()) pc->read();
+      pc->write('N');
       continue;
     }
     uint32_t len = min(UPDATE_BLOCK, size - done);
@@ -760,19 +808,19 @@ void receiveUpdate(uint32_t size, const char *md5) {
       ok = Update.end();  // checks the MD5
       break;
     }
-    Serial.write('K');
+    pc->write('K');
     int percent = 100ULL * done / size;
     if (percent != shown) drawUpdate(shown = percent);
   }
-  Serial.write(ok ? 'D' : 'E');
-  Serial.flush();
+  pc->write(ok ? 'D' : 'E');
+  pc->flush();
   if (ok) {
     drawUpdate(100);
     delay(300);
     ESP.restart();
   }
   Update.abort();
-  Serial.updateBaudRate(115200);
+  if (pc == &Serial) Serial.updateBaudRate(115200);
   linked = false;
   lastActive = millis();
   drawAll();
@@ -795,7 +843,7 @@ void askIcon() {
     if (!strcmp(iconAsked, t->icon) && millis() - iconAskedAt < 1500) return;
     strcpy(iconAsked, t->icon);
     iconAskedAt = millis();
-    Serial.printf("ICON\t%s\n", t->icon);
+    pc->printf("ICON\t%s\n", t->icon);
     return;
   }
 }
@@ -811,7 +859,7 @@ void pictureCame() {
   char key[9];
   strcpy(key, picKey);
   forgetComing();
-  Serial.println("PIC\tkept");
+  pc->println("PIC\tkept");
   for (int s = 0; s < 6; s++) {
     Tile *t = tileAt(s);
     if (linked && t && isButton(t) && !strcmp(t->icon, key)) drawTile(s);
@@ -827,7 +875,7 @@ void handleLine(char *s) {
   lastRx = millis();
 
   if (!strcmp(cmd, "PING")) {
-    Serial.println("PONG");
+    pc->println("PONG");
   } else if (!strcmp(cmd, "BEGIN")) {
     incomingCount = 0;
     incomingGame = Tile();
@@ -945,6 +993,12 @@ void handleLine(char *s) {
     }
   } else if (!strcmp(cmd, "UPDATE") && n >= 3) {
     receiveUpdate(strtoul(f[1], nullptr, 10), f[2]);
+  } else if (!strcmp(cmd, "WIFI") && pc == &Serial) {   // never over Wi-Fi: the cable is what makes it safe
+    wifiAsked = true;
+    wifiTold = "";
+    if (n >= 5 && !strcmp(f[1], "SET")) wifi.set(f[2], f[3], f[4]);
+    else if (n >= 2 && !strcmp(f[1], "OFF")) wifi.forget();
+    else if (n >= 2 && !strcmp(f[1], "SCAN")) wifi.scan();
   } else if (!strcmp(cmd, "SHOT")) {
     screenshot();
   } else if (!strcmp(cmd, "CFG") && n >= 3) {
@@ -972,22 +1026,38 @@ void handleLine(char *s) {
   }
 }
 
-void readSerial() {
-  while (Serial.available()) {
-    char c = Serial.read();
+// Whether a line on USB is from HoboDeck, rather than noise or some other program.
+bool fromPc(const char *s) {
+  return !strncmp(s, "BEGIN\t", 6) || !strncmp(s, "CFG\t", 4) || !strncmp(s, "WIFI", 4) || !strncmp(s, "UPDATE\t", 7) || !strcmp(s, "PING") || !strcmp(s, "SHOT");
+}
+
+void readLines(Stream &from, LineIn &line) {
+  while (from.available()) {
+    char c = from.read();
     if (c == '\n') {
-      line[lineLen] = 0;
-      if (lineLen) handleLine(line);
-      lineLen = 0;
-    } else if (c != '\r' && lineLen < sizeof line - 1) {
-      line[lineLen++] = c;
+      line.text[line.len] = 0;
+      bool any = line.len;
+      line.len = 0;
+      if (&from == &Serial && pc != &Serial) {
+        if (!fromPc(line.text)) continue;
+        pc = &Serial;
+        wifi.drop();
+      }
+      if (any && pc == &from) handleLine(line.text);
+    } else if (c != '\r' && line.len < sizeof line.text - 1) {
+      line.text[line.len++] = c;
     }
   }
 }
 
+void sayHello(Print &to) {
+  // The chip's own id lets the PC keep separate screen settings for each deck.
+  to.printf("CYDDECK\t%d\t%012llx\t%d\t%d\t%d\t%d\n", FIRMWARE_VERSION, ESP.getEfuseMac(), rotation, invertColours ? 1 : 0, brightness, gammaMode);
+}
+
 void sendTouch(int slot, char action) {
   Tile *t = tileAt(slot);
-  if (t && t->vol >= 0) Serial.printf("T\t%s\t%c\n", t->id, action);
+  if (t && t->vol >= 0) pc->printf("T\t%s\t%c\n", t->id, action);
 }
 
 void readTouch() {
@@ -1018,7 +1088,7 @@ void readTouch() {
       sendTouch(pressSlot, 'm');
     } else if (linked && !holdFired && pressSlot >= 0 && isButton(tileAt(pressSlot)) && tileAt(pressSlot)->hold && now - pressAt > HOLD_MS) {
       holdFired = true;
-      Serial.printf("T\t%s\th\n", tileAt(pressSlot)->id);
+      pc->printf("T\t%s\th\n", tileAt(pressSlot)->id);
       // Let go of it on screen, to show that the hold has been felt.
       int slot = pressSlot;
       pressSlot = NO_SLOT;
@@ -1032,20 +1102,20 @@ void readTouch() {
   if (!linked) return;
   if (pressSlot == NO_SLOT) return;
   if (pressSlot == NEXT_SLOT || pressSlot == BACK_SLOT) {
-    if (!holdFired) Serial.println(pressSlot == NEXT_SLOT ? "TAB" : "BACK");
+    if (!holdFired) pc->println(pressSlot == NEXT_SLOT ? "TAB" : "BACK");
     drawHeader();
     return;
   }
   if (isButton(tileAt(pressSlot))) {
     Tile *t = tileAt(pressSlot);
-    if (!holdFired && t) Serial.printf("T\t%s\tp\n", t->id);
+    if (!holdFired && t) pc->printf("T\t%s\tp\n", t->id);
     if (t) drawTile(pressSlot);
     return;
   }
   if (pressSlot == WHISPER_SLOT) {
     if (!holdFired) {
       whisper = !whisper;  // shown at once; the PC's next redraw confirms it
-      Serial.println("W");
+      pc->println("W");
     }
     drawHeader();
     return;
@@ -1076,6 +1146,7 @@ void setup() {
   if (gammaMode) applyGamma();
   applyScreen();
   openPictures();
+  wifi.begin(prefs);
   touchSpi.begin(T_CLK, T_MISO, T_MOSI, T_CS);
   ts.begin(touchSpi);
   ts.setRotation(1);
@@ -1091,7 +1162,27 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
-  readSerial();
+  readLines(Serial, usbLine);
+  if (wifi.loop(linked && pc == &Serial, Serial)) {
+    pc = &wifi;
+    wifiLine.len = 0;
+    lastRx = now;
+    sayHello(wifi);
+  }
+  if (pc == &wifi) readLines(wifi, wifiLine);
+  if (wifiAsked && linked && pc == &Serial && now - wifiLooked > 250) {
+    wifiLooked = now;
+    String is = wifi.state();
+    if (is.substring(0, is.lastIndexOf('\t')) != wifiTold) {   // the signal alone is always changing
+      wifiTold = is.substring(0, is.lastIndexOf('\t'));
+      Serial.println(is);
+    }
+  }
+  static uint32_t signalAt = 0;
+  if (now - signalAt > 1000 || (linked && (pc == &wifi) != (wifiArcs >= 0))) {
+    signalAt = now;
+    checkSignal();
+  }
   readTouch();
   now = millis();
   if (iconAsked[0] && now - iconAskedAt > 1500) askIcon();
@@ -1104,17 +1195,20 @@ void loop() {
     brightnessChanged = 0;
     prefs.putInt("brightness", brightness);
   }
-  if (linked && now - lastRx > LINK_TIMEOUT_MS) {
-    linked = false;
+  if (linked && (int32_t)(now - lastRx) > (int32_t)(pc == &wifi ? WIFI_TIMEOUT_MS : LINK_TIMEOUT_MS)) {
+    linked = wifiAsked = false;
+    wifi.drop();
+    pc = &Serial;
     lastActive = now;
     drawAll();
   }
+  // Over Wi-Fi it still says hello on USB, in case it is plugged into a PC.
+  if ((!linked || pc == &wifi) && now - lastHello > 1000) {
+    lastHello = now;
+    sayHello(Serial);
+    if (!linked && pc == &wifi) sayHello(wifi);
+  }
   if (!linked) {
-    if (now - lastHello > 1000) {
-      lastHello = now;
-      // The chip's own id lets the PC keep separate screen settings for each deck.
-      Serial.printf("CYDDECK\t%d\t%012llx\t%d\t%d\t%d\t%d\n", FIRMWARE_VERSION, ESP.getEfuseMac(), rotation, invertColours ? 1 : 0, brightness, gammaMode);
-    }
     if (awake && now - lastActive > SLEEP_MS) setAwake(false);
     if (awake) idleSplash(now);
   }

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace HoboDeck
 {
-    class DeckInfo { public string Id, Name; public int Firmware; }   // 0 while it is not connected
+    class DeckInfo { public string Id, Name; public int Firmware; public bool OnWifi; }   // 0 while it is not connected
 
     // What the app window needs from the tray, which owns the deck and Discord.
     class AppActions
@@ -22,6 +22,7 @@ namespace HoboDeck
         public Action ToggleStartup = delegate { }, ToggleAdmin = delegate { };
         public Action DiscordSetup = delegate { }, InstallFirmware = delegate { }, CheckForUpdate = delegate { };
         public Action ObsSetup = delegate { };
+        public Action<string, IWin32Window> WifiSetup = delegate { };     // the window that puts a deck on Wi-Fi
         public Action<string> UpdateDeck = delegate { };                  // puts this version's firmware on it
         public Func<List<string>> ObsScenes = () => new List<string>(), ObsInputs = () => new List<string>();
         public Action ScreenChanged = delegate { };
@@ -43,14 +44,15 @@ namespace HoboDeck
         readonly ComboBox rotation = List(210), gamma = List(210), main = List(250), also = List(250), deck = List(250), start = List(250);
         readonly CheckBox invert = Flip("Invert colours"), follow = Flip("Change page to suit the app or game in use");
         readonly TrackBar brightness = Slide(1, 20, 200, "Brightness");
-        readonly Label level = Value(40), name = Value(200), gameLine = Value(250);
+        readonly Label level = Value(40), name = Value(200), gameLine = Value(250), wifiLine = Value(200);
         readonly List<string> startArgs = new List<string>();
         string id;   // the deck on show
+        readonly Button wifiButton;
         // Clicks go to the tray, which may ask or refuse, so the switches follow what really happened.
         readonly CheckBox startup = Flip("Start with Windows", false), admin = Flip("Start as administrator", false);
         readonly List<string> mainIds = new List<string>(), alsoIds = new List<string>();
         readonly Card screenCard;
-        readonly Row noDeck, whichDeck, naming, starts, follows, game;
+        readonly Row noDeck, whichDeck, naming, starts, follows, game, wifi;
 
         public SettingsPage(Config config, AppActions app)
         {
@@ -69,8 +71,15 @@ namespace HoboDeck
             }));
             starts = c.Add("Starts on", null, start);
             start.SelectedIndexChanged += delegate { if (!loading && start.SelectedIndex >= 0) config.ChangeDeck(id, s => s.Start = startArgs[start.SelectedIndex]); };
-            follows = c.Fill(follow, "Pages set to show with an app come up by themselves while you use it.");
+            follows = c.Fill(follow, "Pages set to show with an app come up while you use it.");
             follow.CheckedChanged += delegate { if (!loading) { config.ChangeDeck(id, s => s.FollowApps = follow.Checked); ShowState(); } };
+            wifi = c.Add("Wi-Fi", null, wifiLine, wifiButton = Press("Set up...", 90, delegate {
+                DeckInfo d = decks.Find(x => x.Id == id);
+                if (d == null) return;
+                if (d.Firmware < Wifi.Since) { app.UpdateDeck(id); return; }
+                app.WifiSetup(id, FindForm());
+                ShowState();
+            }));
             game = c.Add("Game being played", null, gameLine);
 
             c = screenCard = Group(First, "Screen");
@@ -82,7 +91,7 @@ namespace HoboDeck
             c.Fill(invert, "If black shows as white.");
             invert.CheckedChanged += delegate { SaveScreen(); };
             foreach (string n in GammaNames) gamma.Items.Add(n);
-            c.Add("Colours", "If they look pale, try the washed-out fix, then the others.", gamma);
+            c.Add("Colours", "If they look pale, try the others.", gamma);
             gamma.SelectedIndexChanged += delegate { SaveScreen(); };
 
             c = Group(Second, "Sounds");
@@ -130,7 +139,7 @@ namespace HoboDeck
             // A deck with firmware too old to say which one it is cannot have settings of its own.
             Show(decks.Count == 0, noDeck);
             Show(decks.Count > 1, whichDeck);
-            Show(decks.Count > 0 && id != null, naming, starts, follows);
+            Show(decks.Count > 0 && id != null, naming, starts, follows, wifi);
             Show(decks.Count > 0, screenCard);
             name.Text = string.IsNullOrWhiteSpace(s.Name) ? "None yet" : s.Name;
             start.Items.Clear();
@@ -159,6 +168,15 @@ namespace HoboDeck
             string playing = app.GameStatus();
             if (gameLine.Text != playing) gameLine.Text = playing;
             Show(decks.Count > 0 && playing != "" && playing != "none", game);
+            DeckInfo now = app.Decks().Find(d => d.Id == id);
+            if (now != null)
+            {
+                bool old = now.Firmware < Wifi.Since;
+                string how = old ? "Needs firmware " + Wifi.Since : now.OnWifi ? "Connected" : config.ScreenOf(id).WifiEnc != null ? "Set up, using USB now" : "Off";
+                if (wifiLine.Text != how) wifiLine.Text = how;
+                string says = old ? "Update..." : "Set up...";
+                if (wifiButton.Text != says) wifiButton.Text = says;
+            }
             startup.Checked = app.StartsWithWindows();
             admin.Checked = app.StartsAsAdmin();
             Arrange();
