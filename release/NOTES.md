@@ -1,16 +1,18 @@
-**Epic Games tiles, on Windows.**
+**Cut the start and end off a sound.**
 
-Set a square to **Epic Games** and choose what it does. There is no account to link: HoboDeck reads the list of games Epic's launcher keeps on your PC.
+**On Windows**
 
-- **Play a game** you pick from a list. The tile has the game's own icon and lights up while you play.
-- **Close a game:** hold its play tile, and hold it again if it needs forcing. It closes the game straight away, so save first.
-- **Last game played,** and the two before it. Epic does not keep this, so HoboDeck remembers the games it sees you play from now on.
-- **Open the library or the store** in Epic's launcher.
-- **A page can appear while you play an Epic game:** use **Add...** beside **Show with these apps**.
+- **Sound tiles show the shape of the sound,** with a handle at each end. Drag a handle inwards to cut that end, and click **Test** to hear it. The arrow keys move a handle in small steps.
+- **The volume slider has a label** that shows its percentage. Each sound tile has its own volume, as before.
 
-**Please tell us how it goes.** These tiles have only been tested with made-up games so far, not with a real one from Epic. If something is wrong, please [say](https://github.com/kghunt/HoboDeck/issues), with the name of the game and what the tile said.
+**On Linux**
 
-The deck needs no new firmware if it already has 18, from v1.27. The Linux app has no changes in this version, and shows Epic tiles from a shared page as empty squares.
+- **Start at** and **Stop at,** in seconds, do the same.
+- This has not been tried on Linux yet: no sound has been played there with this version. If one does not play, or is cut in the wrong place, please [say](https://github.com/kghunt/HoboDeck/issues).
+
+Your sound files are not changed. The cuts belong to the tile, so two tiles can play different parts of one file. They also apply to loops and to sounds sent into a call.
+
+The deck needs no new firmware if it already has 18, from v1.27.
 
 **To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 

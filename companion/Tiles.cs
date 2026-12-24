@@ -925,6 +925,8 @@ namespace HoboDeck
 
         // Sound tiles: the file is in argBox.
         readonly ComboBox againBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        readonly SoundTrim soundTrim = new SoundTrim();
+        readonly Label soundLabel = new Label { AutoSize = false, TextAlign = System.Drawing.ContentAlignment.MiddleLeft };
         readonly TrackBar soundLevel = new TrackBar { Minimum = 0, Maximum = 20, TickFrequency = 5, AutoSize = false, AccessibleName = "Sound volume" };
         readonly Button testSound = new Button { Text = "Test" };
 
@@ -962,10 +964,14 @@ namespace HoboDeck
             help.Open(topic);
         }
 
+        void ShowSoundLevel() { soundLabel.Text = "Volume " + soundLevel.Value * 5 + "%"; }
+
         void SaveSound()
         {
             if (loading || Current.Kind != "sound") return;
-            Current.Arg = new SoundTile { File = argBox.Text.Trim().Trim('"'), Volume = soundLevel.Value * 5, Again = SoundTile.AgainArgs[Math.Max(0, againBox.SelectedIndex)] }.ToString();
+            string file = argBox.Text.Trim().Trim('"');
+            if (file != SoundTile.Parse(Current.Arg).File) soundTrim.Set(file, 0, 0);   // cuts belong to the file they were made in
+            Current.Arg = new SoundTile { File = file, From = soundTrim.From, To = soundTrim.To, Volume = soundLevel.Value * 5, Again = SoundTile.AgainArgs[Math.Max(0, againBox.SelectedIndex)] }.ToString();
             Commit();
         }
 
@@ -1300,14 +1306,19 @@ namespace HoboDeck
             };
             tiles.Controls.Add(outBox);
             browse.Location = new Point(x, 225);
-            soundLevel.SetBounds(x + 82, 224, w - 78, 30);
-            soundLevel.ValueChanged += delegate { SaveSound(); };
+            soundLabel.SetBounds(x, 258, 92, 26);
+            tiles.Controls.Add(soundLabel);
+            soundLevel.SetBounds(x + 90, 258, w - 86, 30);
+            soundLevel.ValueChanged += delegate { ShowSoundLevel(); SaveSound(); };
             tiles.Controls.Add(soundLevel);
+            soundTrim.SetBounds(x, 292, w, 64);
+            soundTrim.Changed = SaveSound;
+            tiles.Controls.Add(soundTrim);
             foreach (string n in SoundTile.AgainNames) againBox.Items.Add(n);
-            againBox.SetBounds(x, 257, w - 74, 24);
+            againBox.SetBounds(x, 364, w, 24);
             againBox.SelectedIndexChanged += delegate { SaveSound(); };
             tiles.Controls.Add(againBox);
-            testSound.SetBounds(x + w - 66, 256, 66, 26);
+            testSound.SetBounds(x + 82, 225, 66, 27);
             testSound.Click += delegate {
                 string arg = Current.Arg;
                 System.Threading.ThreadPool.QueueUserWorkItem(delegate {
@@ -1369,7 +1380,7 @@ namespace HoboDeck
             about.LinkClicked += delegate { ShowHelp(Help.For(Current.Kind)); };
             tiles.Controls.Add(about);
             var form = this.Controls;
-            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, pickGame, findPlace, fahrenheit, closeBox, editSub, presetBox, stepsBox, outBox, browse, soundLevel, againBox, testSound, getDriver })
+            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, pickGame, findPlace, fahrenheit, closeBox, editSub, presetBox, stepsBox, outBox, browse, soundLabel, soundLevel, soundTrim, againBox, testSound, getDriver })
                 settingAt[c] = c.Top;
             foreach (Control c in tiles.Controls) if (c is Label) c.BackColor = Color.Transparent;   // the panes behind are painted
 
@@ -2313,8 +2324,8 @@ namespace HoboDeck
             bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
             bool sound = t.Kind == "sound";
             SoundTile clip = sound ? SoundTile.Parse(t.Arg) : null;
-            Show(sound, soundLevel, againBox, testSound);
-            if (sound) { soundLevel.Value = clip.Volume / 5; againBox.SelectedIndex = Array.IndexOf(SoundTile.AgainArgs, clip.Again); }
+            Show(sound, soundLabel, soundLevel, soundTrim, againBox, testSound);
+            if (sound) { soundLevel.Value = clip.Volume / 5; ShowSoundLevel(); soundTrim.Set(clip.File, clip.From, clip.To); againBox.SelectedIndex = Array.IndexOf(SoundTile.AgainArgs, clip.Again); }
             showArgLabel |= countdown || choice || steps || outputs || sound || weather;
             Show(showArgLabel, argLabel);
             Show(TileKinds.Examples(t.Kind) != null, examples);
@@ -2352,7 +2363,7 @@ namespace HoboDeck
             {
                 case "keys": hint.Text = "Sent to whichever window is in front, so it reaches your game. Backspace clears it. Shortcuts Windows keeps for itself, such as Win+Alt+G, are in the list."; break;
                 case "screenshot": hint.Text = "Saved to " + TileActions.ScreenshotFolder + ". The screen in front is the one your game is on."; break;
-                case "sound": hint.Text = "WAV, MP3, M4A, WMA, FLAC and more. The slider sets this tile's volume. Lit while playing. Choose the output on the Settings tab. Friends hear it too with Call audio on."; break;
+                case "sound": hint.Text = "WAV, MP3, M4A, WMA, FLAC and more. The volume and cuts are for this tile only: your file is not changed. Choose the output on the Settings tab. Friends hear it too with Call audio on."; break;
                 case "soundstop": hint.Text = "Stops every sound tile that is playing."; break;
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;

@@ -19,7 +19,7 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 from dateutil import tz
 from fakedeck import FakeDeck
 
-from hobodeck import audio, config, deck, engine, extras, firmware, icons, ics, keys, obs, pictures, services, steam, system, tiles, update
+from hobodeck import audio, config, deck, engine, extras, firmware, icons, ics, keys, obs, pictures, services, sounds, steam, system, tiles, update
 
 T = tiles.new_tile
 
@@ -360,6 +360,14 @@ class WithWeb(WithDeck):
 
 
 class Parts(unittest.TestCase):
+    def test_cutting_sounds(self):
+        for arg, want in (("/a.wav", ("/a.wav", 100, "", 0, 0)), ("/a.wav\n60\nloop", ("/a.wav", 60, "loop", 0, 0)), ("/a.wav\n60\n\n0.5\n2.25", ("/a.wav", 60, "", 0.5, 2.25)),
+                          ("/a.wav\n60\n\n1.5\n0", ("/a.wav", 60, "", 1.5, 0)), ("/a.wav\n60\n\n3\n2", ("/a.wav", 60, "", 0, 0)), ("/a.wav\n60\n\nnan\n-4", ("/a.wav", 60, "", 0, 0)), ("/a.wav\n60\n\ninf\nx", ("/a.wav", 60, "", 0, 0))):
+            self.assertEqual(sounds.parse(arg), want)
+        self.assertEqual(sounds.setting("/a.wav", 60, "loop"), "/a.wav\n60\nloop")
+        self.assertEqual(sounds.setting("/a.wav", 60, "", 0.5, 2.25), "/a.wav\n60\n\n0.5\n2.25")
+        self.assertEqual(sounds.setting("/a.wav", 60, "", 123.456), "/a.wav\n60\n\n123.46\n0")
+
     def test_looking_for_a_new_version(self):
         def answer(tag, *names, page=update.PAGES + "tag/x"):
             return mock.patch.object(update.util, "http", return_value=json.dumps({"tag_name": tag, "html_url": page, "assets": [{"name": n} for n in names]}).encode())

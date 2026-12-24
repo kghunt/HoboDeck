@@ -311,7 +311,7 @@ minutes, though Google can take a few hours to put new events in that address.
 
 | Square | Does |
 | --- | --- |
-| **Sound** | Plays a file: WAV, MP3, M4A, WMA, FLAC and whatever else Windows can decode. Each has its own volume, and a second tap can stop it, restart it or, for a loop, end it. Lit while playing; several can play at once. |
+| **Sound** | Plays a file: WAV, MP3, M4A, WMA, FLAC and whatever else Windows can decode. Each has its own volume, and you can cut off the start or end by dragging the handles on its shape (your file is not changed). A second tap can stop it, restart it or, for a loop, end it. Lit while playing; several can play at once. |
 | **Stop all sounds** | Stops every sound tile. |
 
 **Settings > Sounds** chooses the output. To let friends in a call hear them, use [call audio](#call-audio).

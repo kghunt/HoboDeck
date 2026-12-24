@@ -119,6 +119,18 @@ def slider(title, value, low, high, changed, step=5, words="%d%%"):
     return row(title, s)
 
 
+def number(title, value, changed, subtitle=""):
+    """Seconds, to the hundredth."""
+    s = Gtk.SpinButton.new_with_range(0, 600, 0.1)
+    s.set_digits(2)
+    s.set_valign(Gtk.Align.CENTER)
+    s.set_value(value)
+    s.connect("value-changed", lambda *a: changed(round(s.get_value(), 2)))
+    r = row(title, s, subtitle=subtitle)
+    r.spin = s
+    return r
+
+
 def entry(title, text, changed, secret=False):
     e = (Adw.PasswordEntryRow if secret else Adw.EntryRow)(use_markup=False, title=title, text=text)
     e.connect("changed", lambda *a: changed(e.get_text()))
@@ -906,17 +918,27 @@ class Window(Adw.ApplicationWindow):
             more.append(writing(t["Arg"], wrote, 80 if kind == "web" else 120))
             more.append(wrong)
         elif kind == "sound":
-            f, volume, after = tiles.lines(t["Arg"])
-            now = {"f": f, "v": sounds.parse(t["Arg"])[1], "a": sounds.parse(t["Arg"])[2]}
+            f = tiles.lines(t["Arg"])[0]
+            _, volume, after, start, end = sounds.parse(t["Arg"])
+            now = {"f": f, "v": volume, "a": after, "s": start, "e": end}
 
             def sound(typing=False, **values):
                 now.update(values)
-                arg("%s\n%d\n%s" % (now["f"], now["v"], now["a"]), typing)
-            where = entry("Sound file", f, lambda text: sound(True, f=text))
+                arg(sounds.setting(now["f"], now["v"], now["a"], now["s"], now["e"]), typing)
+            cuts = [number("Start at", now["s"], lambda v: sound(True, s=v), "Seconds into the file"),
+                    number("Stop at", now["e"], lambda v: sound(True, e=v), "Seconds into the file, or 0 for its end")]
+
+            def other(text):
+                sound(True, f=text, s=0, e=0)   # cuts belong to the file they were made in
+                for c in cuts:
+                    c.spin.set_value(0)
+            where = entry("Sound file", f, other)
             where.add_suffix(button("document-open-symbolic", lambda: self.choose_file("Choose a sound", lambda p: where.set_text(p),
                              file_filter("Sounds", "*.wav", "*.mp3", "*.ogg", "*.oga", "*.opus", "*.flac", "*.m4a", "*.aac")), "flat", tip="Choose a file"))
             g.add(where)
             g.add(slider("Volume", now["v"], 0, 100, lambda v: sound(True, v=v)))
+            for c in cuts:
+                g.add(c)
             g.add(choice("A second tap", [("", "Stops it"), ("restart", "Starts it again"), ("loop", "Stops it (it repeats)")], now["a"], lambda a: sound(a=a)))
             tile = "try"
             g.add(row("Try it", button("Play", lambda: (self.commit(), e.extras.tap(tile, t)))))

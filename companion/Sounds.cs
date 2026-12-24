@@ -9,11 +9,12 @@ using System.Threading;
 
 namespace HoboDeck
 {
-    // A sound tile's setting: the file, the volume and what a second tap does, one per line.
+    // A sound tile's setting: the file, the volume, what a second tap does and, if it is cut, the start and end in seconds, one per line.
     class SoundTile
     {
         public string File = "", Again = "";   // Again: "" stops it, "restart" starts it over, "loop" repeats until tapped
         public int Volume = 100;               // percent
+        public double From, To;                // seconds into the file; To is 0 for the end of it
 
         public static readonly string[] AgainArgs = { "", "restart", "loop" };
         public static readonly string[] AgainNames = { "Tap again to stop", "Tap again to restart", "Loop until tapped" };
@@ -25,10 +26,22 @@ namespace HoboDeck
             int v;
             if (l.Length > 1 && int.TryParse(l[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) s.Volume = Math.Max(0, Math.Min(100, v));
             if (l.Length > 2 && Array.IndexOf(AgainArgs, l[2].Trim()) >= 0) s.Again = l[2].Trim();
+            if (l.Length > 3) s.From = Seconds(l[3]);
+            if (l.Length > 4) s.To = Seconds(l[4]);
+            if (s.To > 0 && s.To <= s.From) s.From = s.To = 0;
             return s;
         }
 
-        public override string ToString() { return File + "\n" + Volume + "\n" + Again; }
+        static double Seconds(string text)
+        {
+            double v;
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v > 0 && v <= 600 ? v : 0;
+        }
+
+        public override string ToString()
+        {
+            return File + "\n" + Volume + "\n" + Again + (From > 0 || To > 0 ? "\n" + From.ToString("0.##", CultureInfo.InvariantCulture) + "\n" + To.ToString("0.##", CultureInfo.InvariantCulture) : "");
+        }
     }
 
     static class SoundBoard
@@ -62,7 +75,9 @@ namespace HoboDeck
             catch (Exception e) { Log.Write("sound: " + e.Message); return "Can't play"; }
             if (clip.Pcm.Length == 0) return "Empty file";
 
-            byte[] pcm = Scale(clip.Pcm, s.Volume);
+            byte[] whole = Cut(clip.Pcm, clip.Rate, clip.Channels, s.From, s.To);
+            if (whole.Length == 0) return "Nothing left";   // the file is shorter than it was
+            byte[] pcm = Scale(whole, s.Volume);
             // While call audio is on the mixer sends the sound to the call, so nothing else may play into its cable.
             // It also plays the whole mix back while you listen in, and hearing the sound twice would be no use.
             string cable = CallMixer.Running ? CallMixer.CableId : null;
@@ -129,6 +144,54 @@ namespace HoboDeck
                 foreach (List<Playing> list in playing.Values) foreach (Playing p in list) p.Stop = true;
                 playing.Clear();
             }
+        }
+
+        // The part between two times. A cut in the middle of a sound would click, so it fades over a few milliseconds.
+        public static byte[] Cut(byte[] pcm, int rate, int channels, double from, double to)
+        {
+            if (from <= 0 && to <= 0) return pcm;
+            int frame = channels * 2, frames = pcm.Length / frame;
+            int start = (int)Math.Min(frames, Math.Round(from * rate)), end = to > 0 ? (int)Math.Min(frames, Math.Round(to * rate)) : frames;
+            if (end <= start) return new byte[0];
+            var part = new byte[(end - start) * frame];
+            Buffer.BlockCopy(pcm, start * frame, part, 0, part.Length);
+            int fade = Math.Min(rate / 200, (end - start) / 2);
+            for (int i = 0; i < fade; i++)
+                for (int c = 0; c < channels; c++)
+                {
+                    if (start > 0) Quieter(part, (i * channels + c) * 2, i, fade);
+                    if (end < frames) Quieter(part, ((end - start - 1 - i) * channels + c) * 2, i, fade);
+                }
+            return part;
+        }
+
+        static void Quieter(byte[] pcm, int at, int part, int of)
+        {
+            int v = (short)(pcm[at] | pcm[at + 1] << 8) * part / of;
+            pcm[at] = (byte)v;
+            pcm[at + 1] = (byte)(v >> 8);
+        }
+
+        // How loud a file is along its length, from 0 to 1, for drawing. Null when there is nothing in it.
+        public static float[] Shape(string path, int points, out double seconds)
+        {
+            Clip c = Load(path);
+            int frame = c.Channels * 2, frames = c.Pcm.Length / frame;
+            seconds = (double)frames / c.Rate;
+            if (frames == 0) return null;
+            var shape = new float[points];
+            float most = 0;
+            for (int p = 0; p < points; p++)
+            {
+                long a = (long)frames * p / points, b = Math.Max(a + 1, (long)frames * (p + 1) / points), step = Math.Max(1, (b - a) / 400);
+                int top = 0;
+                for (long i = a; i < b && i < frames; i += step) top = Math.Max(top, Math.Abs((int)(short)(c.Pcm[i * frame] | c.Pcm[i * frame + 1] << 8)));
+                shape[p] = top / 32768f;
+                most = Math.Max(most, shape[p]);
+            }
+            // A quiet file would otherwise be a flat line.
+            if (most > 0) for (int p = 0; p < points; p++) shape[p] /= most;
+            return shape;
         }
 
         static byte[] Scale(byte[] pcm, int percent)
