@@ -29,7 +29,7 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 - **Buttons:** keyboard shortcuts (including Game Bar and AMD clip saving), media keys, PC and microphone mute,
   screenshots, opening apps and links, stopwatch and countdown, and switching audio output.
 - **Soundboard:** your own sound files, on any output, with a volume for each, and into your calls.
-- **Icons:** 80 built in, or your own pictures, small or filling the whole tile. **Hold** a tile for a second action.
+- **Icons:** 80 built in, or your own pictures, small or filling the whole tile. **Hold** a tile for a second action, and **double-tap** it for a third.
 - **Now playing** with album art, **weather**, and your **next calendar event**.
 - **Home Assistant:** lights, switches, scenes and sensors, picked from a list.
 - **Twitch:** viewers, followers, clips, stream markers and chat messages.
@@ -159,7 +159,8 @@ on at the top left; each has [its own pages](#several-decks).
   deck shows a small picture and the label.
 - **Hold:** click **When held** to choose a second thing for a tile to do when you hold it for a moment, such as **Next
   track** on **Now playing**. The deck marks those tiles in the corner. Volume tiles already mute when held.
-- Icons and hold need firmware 16, which this version offers to install.
+- **Double tap:** click **Double tap** to choose one more thing, for two quick taps. The deck marks those tiles with two dots. On such a tile, a single tap takes about a third of a second to act, while the deck waits to see if another follows. Other tiles stay instant.
+- Icons and hold need firmware 16, and double tap needs firmware 21, which this version offers to install.
 - **Examples...:** webhook, macro, toggle, value, open and ping squares have a link above their box with
   ready-made settings (Home Assistant, Discord channel webhooks, IFTTT, ntfy, weather, game chat macros and
   more). Replace the words in capitals, such as `YOUR_TOKEN`, with your own.
@@ -180,6 +181,9 @@ zero).
 | **Clock**, **Date** | 24-hour or 12-hour clock. |
 | **Weather** | The temperature now, and today's high and low. Type a town, click **Find place** and pick it. In Celsius or Fahrenheit, from [Open-Meteo](https://open-meteo.com), with no account. |
 | **Calendar: next event** | Your next event and when it starts, lit when it is about to. See [Calendar](#calendar). |
+| **Game server** | How many people are on a server and which map it is running. Tap to join. Windows only. See [Game servers](#game-servers). |
+| **FPS** | The frame rate of the game you are playing, its 1% low, or the time each frame takes. Windows only. See [Frame rate](#frame-rate). |
+| **Game data** | Speed, gear, fuel, health, ammo, score and more, from games that share them. Windows only. See [Game data](#game-data). |
 | **Value from a web address or file** | Line 1: an `https://` address or a file path. Line 2: the JSON path of the value, such as `current.temperature_2m` or `players[0].score`. Line 3 (optional): one for the line under it. With no paths it shows the first line of the text. Web addresses are fetched every 10 seconds, files read every 2. |
 
 ### Buttons
@@ -219,7 +223,7 @@ replay, otherwise open OBS*. Choose **Smart tile** for a square, then set its pa
   its replay buffer on or is showing a scene, or something in Home Assistant is on.
 - **Then:** what a tap does when that is true.
 - **Otherwise:** what it does when it is not. Either can be left as **Nothing**.
-- **If held:** what holding it does, whatever the If says.
+- **Held** and **Double:** what holding or double-tapping it does, whatever the If says.
 
 Then and Otherwise can be anything a tile can do when held: shortcuts, macros, opening things, sounds, pages, OBS, Discord,
 Steam, webhooks and more. The tile shows what a tap would do now, with its icon, and is lit while the If is true.
@@ -338,6 +342,47 @@ Epic does not share friends, player counts or waiting updates with other apps, s
 
 To bring up a page while you play a game, see [Pages for apps and games](#pages-for-apps-and-games).
 
+### Game servers
+
+On Windows only. Set a square to **Game server** and pick one from the list, which has the servers Steam remembers: your favourites, with a star,
+and those you have played on. Each is asked for its name, game and player count, which takes a few seconds, and any that do not answer are left out.
+Or type an address in the box below it, such as `203.0.113.5:27015`. Use the server's query port if it
+has a separate one.
+
+- The tile shows how many people are on, out of how many it holds, with the map under it. It asks the server every 15 seconds.
+- It is lit while there are people on the server and room for you.
+- **Tap to join** through Steam. If you are already in a Steam game, it asks for a second tap first.
+
+It works with games that answer Steam's server list, such as *Hell Let Loose*, *DayZ* and *Counter-Strike 2* community servers. Some servers turn this off, and then
+the tile says **No answer**.
+
+### Frame rate
+
+On Windows only. Set a square to **FPS** and choose **Frames per second**, **1% low** or **Frame time**. The 1% low is the rate during the slowest one in a hundred frames
+of the last 30 seconds, so it shows stutter that an average hides.
+
+Windows does the measuring, as it does for tools such as PresentMon. HoboDeck adds nothing to the game and reads nothing from it. It follows the game
+that [Game detection](#game-detection) finds, and measures only while the tile is on show. Extra frames made by the graphics driver may not be counted.
+
+### Game data
+
+On Windows only. Set a square to **Game data** and choose what it shows. It follows whichever of these games is running, so one page of driving
+tiles suits them all. These games offer the figures to other programs themselves; HoboDeck never reads a game's memory.
+
+| Game | Shows | Setting up |
+| --- | --- | --- |
+| **Counter-Strike 2** | Health, armour, ammo, money, kills and deaths, and the score, lit once the bomb is planted | Click **Set up games...**, then **Add to CS2**, and restart the game |
+| **Euro Truck Simulator 2**, **American Truck Simulator** | Speed, gear, revs, fuel, speed limit, distance left and time until rest | Needs the free [scs-sdk-plugin](https://github.com/RenCloud/scs-sdk-plugin/releases), made by others: put its 64-bit `scs-telemetry.dll` in the game's `bin\win_x64\plugins` folder |
+| **Forza Horizon**, **Forza Motorsport** | Speed, gear, revs, fuel and position | In the game's settings, turn on **Data Out** to `127.0.0.1`, port `47801`. In Motorsport, choose the **Dash** format |
+| **BeamNG.drive**, **Live for Speed** | Speed, gear, revs and fuel | Turn on **OutGauge** to `127.0.0.1`, port `47801` |
+| **Assetto Corsa**, **Assetto Corsa Competizione** | Speed, gear, revs and fuel | Nothing |
+| **Elite Dangerous** | Fuel, cargo and credits | Nothing |
+
+- Each tile names the game under the figure, such as **ETS2, limit 80 km/h**. With nothing to show, it says why, such as **CS2: set it up first**, or
+  **Not in SnowRunner** for a game that does not share its figures.
+- Some tiles light up as a warning: low fuel, low health, few rounds left, near the red line or over a truck's speed limit.
+- The figures change about five times a second while a game is sending them.
+
 ### Calendar
 
 Open **Connections > Calendar setup...** and paste your calendar's private iCal address; the window says where Google,
@@ -411,6 +456,7 @@ web requests: only add pages from someone you trust.
 Plug in as many decks as you like. Each has its own pages, and its own choice of whether to show the Discord page, so
 adding, changing or deleting a page on one leaves the others alone. Choose the deck you are working on at
 the top left of the **Tiles** tab. One that is not plugged in is listed too, and shows your changes when it next is.
+Click the pencil beside the list to rename the deck. To remove one you no longer use, choose it while it is not connected and click the bin. That deletes its pages and settings.
 
 A deck starts with a copy of the first deck's pages, for you to change. **Copy or move...** puts the page you are
 editing on another deck too, or instead, after the pages it has. Check its **Change page** tiles there, as the other deck
@@ -509,8 +555,11 @@ goes only to the virtual cable; nothing is recorded. HoboDeck only goes online f
 - Home Assistant and Twitch, if you set them up, and the calendar addresses you give it;
 - [Open-Meteo](https://open-meteo.com), for weather tiles: it is sent the town you search for and its position;
 - Steam, for tiles that show how many people are playing a game: it is sent the game's number and nothing about you;
+- the servers you choose for game server tiles, which you also join when you tap;
 - the update check, an ordinary request for this repository's latest release;
 - the addresses you put in ping, value and webhook tiles.
+
+With a game data tile, HoboDeck listens for games on port 47801, from this PC only.
 
 With [Wi-Fi](#wi-fi) on, HoboDeck also looks for your deck on your home network.
 

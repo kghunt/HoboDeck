@@ -129,6 +129,16 @@ class Linking(WithDeck):
         self.deck.touch("p0s0")
         until(lambda: self.tile()["detail"] == "Tap to pause" and self.tile()["lit"])
 
+    def test_double_tap_does_something_else(self):
+        t = T("timer")
+        t["Double"] = T("mic")
+        self.begin(page("One", t))
+        self.assertEqual((self.tile()["hold"], self.tile()["twice"]), (False, True))
+        self.deck.touch("p0s0", "d")
+        until(lambda: self.engine.audio.muted(True))
+        self.assertEqual(self.tile()["detail"], "Tap to start")
+        self.assertIsNone(tiles.normalise_tile({**t, "Double": T("cpu")})["Double"])
+
     def test_mute_icons_follow_what_they_mute(self):
         key = lambda code: icons.get("g:" + code).key
         own = {**T("mic"), "Icon": "g:E735"}
@@ -428,7 +438,7 @@ class Parts(unittest.TestCase):
         with mock.patch.object(engine, "log") as log:
             for kind in tiles.NAMES:
                 line = e._tile_line(view, "p0s0", 0, tiles.normalise_tile(T(kind)))
-                self.assertEqual(line.count("\t"), 11)
+                self.assertEqual(line.count("\t"), 12)
                 self.assertLess(len(line), 250)
         self.assertEqual(log.call_args_list, [])
 

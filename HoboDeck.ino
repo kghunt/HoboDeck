@@ -9,7 +9,8 @@
 //                A tenth field makes it a volume tile set to <bar %>, which sends +, - and m. It adds up:
 //                1 always, 2 muted, 4 goes up to 200%, 8 speaking (SPK then works on it by id).
 //                On the Discord page K puts a tile in a square with nobody in it.
-//                An eleventh field is an icon's key, and a twelfth is 1 if holding the button does something else.
+//                An eleventh field is an icon's key, a twelfth is 1 if holding the button does something else,
+//                and a thirteenth is 1 if a double tap does. Only then does a tap wait to see whether another follows.
 //                ICON <key> <M = 16 strengths of white, P = palette, 0 is see-through> <16 colours, RGB565 hex>
 //                I <key> <offset> <base64>   (its pixels, two to a byte, left one high, in order; see handleLine)
 //                An icon's key that starts with p is a picture that fills the tile instead, with only the value over it,
@@ -22,7 +23,7 @@
 //                WIFI | WIFI SCAN | WIFI SET <network> <password> <key> | WIFI OFF   (over USB only; the three are base64)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page) | BACK (the one before)
-//                T <id> p (a custom tile was tapped) | T <id> h (one was held) | ICON <key> (send this one)
+//                T <id> p (a custom tile was tapped) | T <id> h (one was held) | T <id> d (one was tapped twice) | ICON <key> (send this one)
 //                PIC <key> <width> <height> <offset> (send up to PIC_PIECE bytes of this picture) | PIC kept (one was saved;
 //                draw the page again, as the serial link can miss something while the flash is busy)
 //                WIFI <state> <address> <signal> (once asked, and when it changes) | NET <name> <signal> <locked 0/1> | NETS (that was all)
@@ -40,7 +41,7 @@
 #include "WifiLink.h"
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 20;
+static const int FIRMWARE_VERSION = 21;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -49,7 +50,7 @@ static const int TX_MIN = 200, TX_MAX = 3700, TY_MIN = 240, TY_MAX = 3800;
 static const int HEADER_H = 32;
 static const int USERS_PER_PAGE = 5, GAME_SLOT = 5, MAX_USERS = 50;
 static const int PEOPLE_SLOT = -1, WHISPER_SLOT = -2, NEXT_SLOT = -3, NO_SLOT = -4, BACK_SLOT = -5;  // the top bar
-static const uint32_t HOLD_MS = 600, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, WIFI_TIMEOUT_MS = 8000, SLEEP_MS = 60000;
+static const uint32_t HOLD_MS = 600, DOUBLE_MS = 300, RELEASE_MS = 40, LINK_TIMEOUT_MS = 5000, WIFI_TIMEOUT_MS = 8000, SLEEP_MS = 60000;
 
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 static const uint16_t C_BG = RGB(18, 19, 24), C_TILE = RGB(43, 45, 56), C_PRESS = RGB(75, 78, 96);
@@ -73,6 +74,7 @@ struct Tile {
   bool lit;         // an action that is on, such as a muted mic
   char icon[9];     // key of its icon, empty for none
   bool hold;        // holding it does something else
+  bool twice;       // so does tapping it twice
 };
 
 // Landscape is 3 columns of 2 tiles, portrait 2 columns of 3; applyScreen() sets these.
@@ -116,6 +118,8 @@ struct LineIn {
 bool pressed = false, holdFired = false;
 int pressSlot = -1, pressX = 0, pressY = 0;
 uint32_t pressAt = 0, lastTouch = 0;
+char tapped[24] = "";      // a tile that was tapped once, and may be about to be tapped again
+uint32_t tappedAt = 0;
 
 // Icons come from the PC, which draws them. The last few are kept, so going back to a page is instant.
 static const int ICON = 40, ICON_BYTES = ICON * ICON / 2, MAX_ICONS = 18;
@@ -490,6 +494,7 @@ void drawCustom(int slot, Tile *t) {
   spr.fillRoundRect(0, 0, tileW, tileH, 8, bg);
   outline(2, down && t->lit ? TFT_WHITE : accent);
   if (t->hold) spr.fillTriangle(tileW - 14, 5, tileW - 6, 5, tileW - 6, 13, t->lit ? TFT_WHITE : accent);  // a corner: hold for more
+  if (t->twice) for (int x = 9; x <= 16; x += 7) spr.fillCircle(x, 9, 2, t->lit ? TFT_WHITE : accent);  // two dots: tap twice for more
   spr.setTextDatum(MC_DATUM);
   if (t->value[0] || t->bar >= 0) {
     // A reading: label, big figure, detail, bar.
@@ -868,9 +873,9 @@ void pictureCame() {
 }
 
 void handleLine(char *s) {
-  char *f[12] = {};
+  char *f[13] = {};
   int n = 0;
-  for (char *p = s; p && n < 12;) f[n++] = strsep(&p, "\t");
+  for (char *p = s; p && n < 13;) f[n++] = strsep(&p, "\t");
   const char *cmd = f[0];
   lastRx = millis();
 
@@ -918,6 +923,7 @@ void handleLine(char *s) {
     t.speaking = volume & 8;
     copyText(t.icon, sizeof t.icon, n >= 11 ? f[10] : "");
     t.hold = n >= 12 && f[11][0] == '1';
+    t.twice = n >= 13 && f[12][0] == '1';
   } else if (!strcmp(cmd, "ICON") && n >= 3) {
     Icon *icon = newIcon(f[1]);
     icon->mask = f[2][0] == 'M';
@@ -1060,8 +1066,15 @@ void sendTouch(int slot, char action) {
   if (t && t->vol >= 0) pc->printf("T\t%s\t%c\n", t->id, action);
 }
 
+// Says that the waiting tap was only one.
+void sendTapped() {
+  if (tapped[0] && linked) pc->printf("T\t%s\tp\n", tapped);
+  tapped[0] = 0;
+}
+
 void readTouch() {
   uint32_t now = millis();
+  if (tapped[0] && !pressed && now - tappedAt > DOUBLE_MS) sendTapped();
   if (ts.touched()) {
     TS_Point p = ts.getPoint();
     lastTouch = now;
@@ -1081,6 +1094,14 @@ void readTouch() {
       lastActive = now;
       if (!awake) setAwake(true);
       pressSlot = slotAt(pressX, pressY);
+      if (tapped[0]) {
+        Tile *t = linked && pressSlot >= 0 && isButton(tileAt(pressSlot)) ? tileAt(pressSlot) : nullptr;
+        if (t && !strcmp(t->id, tapped)) {
+          tapped[0] = 0;
+          holdFired = true;  // this touch has done its work
+          pc->printf("T\t%s\td\n", t->id);
+        } else sendTapped();
+      }
       if (linked && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
       if (linked && pressSlot < 0 && pressSlot != NO_SLOT) drawHeader();
     } else if (linked && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
@@ -1108,7 +1129,10 @@ void readTouch() {
   }
   if (isButton(tileAt(pressSlot))) {
     Tile *t = tileAt(pressSlot);
-    if (!holdFired && t) pc->printf("T\t%s\tp\n", t->id);
+    if (!holdFired && t && t->twice) {
+      strlcpy(tapped, t->id, sizeof tapped);
+      tappedAt = lastTouch;
+    } else if (!holdFired && t) pc->printf("T\t%s\tp\n", t->id);
     if (t) drawTile(pressSlot);
     return;
   }

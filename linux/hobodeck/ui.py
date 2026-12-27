@@ -733,10 +733,10 @@ class Window(Adw.ApplicationWindow):
         inside = self.inner is not None
 
         def kind(k):
-            hold = t["Hold"] if tiles.can_hold(k) else None
+            hold, twice = (t["Hold"], t["Double"]) if tiles.can_hold(k) else (None, None)
             keep = t["Label"]
             t.clear()
-            t.update(tiles.normalise_tile({**tiles.new_tile(k, label=keep), "Hold": hold}, inside))
+            t.update(tiles.normalise_tile({**tiles.new_tile(k, label=keep), "Hold": hold, "Double": twice}, inside))
             self.changed()
             GLib.idle_add(lambda: self._draw_editor() and False)
         kinds = [(k, n) for k, n, _ in tiles.KINDS if not (inside and k in tiles.MENUS)]
@@ -761,16 +761,17 @@ class Window(Adw.ApplicationWindow):
         self.editor.append(look)
 
         if tiles.can_hold(t["Kind"]):
-            def hold(k):
-                t["Hold"] = tiles.new_tile(k) if k else None
-                self.changed()
-                GLib.idle_add(lambda: self._draw_editor() and False)
             kinds = [(k, "Nothing more" if not k else tiles.NAMES[k]) for k in tiles.HOLD_KINDS]
-            held = group("When held", choice("What it does", kinds, t["Hold"]["Kind"] if t["Hold"] else "", hold))
-            self.editor.append(held)
-            if t["Hold"]:
-                for w in self._setting(t["Hold"], held):
-                    self.editor.append(w)
+            for which, title in (("Hold", "When held"), ("Double", "When tapped twice quickly")):
+                def second(k, which=which):
+                    t[which] = tiles.new_tile(k) if k else None
+                    self.changed()
+                    GLib.idle_add(lambda: self._draw_editor() and False)
+                part = group(title, choice("What it does", kinds, t[which]["Kind"] if t[which] else "", second))
+                self.editor.append(part)
+                if t[which]:
+                    for w in self._setting(t[which], part):
+                        self.editor.append(w)
 
     def _icon_row(self, t):
         shown = Adw.Bin(valign=Gtk.Align.CENTER)

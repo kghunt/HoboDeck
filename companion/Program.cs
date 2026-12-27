@@ -196,6 +196,36 @@ namespace HoboDeck
             return all;
         }
 
+        // Unlike ChangeDeck, this leaves the settings a new deck starts with alone.
+        public void RenameDeck(string id, string name)
+        {
+            lock (gate)
+            {
+                ScreenSettings s;
+                if (id == null || !Screens.TryGetValue(id, out s) || s == null) return;
+                s = s.Copy();
+                s.Name = name;
+                Screens[id] = s;
+                Save();
+            }
+        }
+
+        // Forgets a deck: its settings, its Wi-Fi key, and its pages unless another deck uses them too. The last one always stays.
+        public bool RemoveDeck(string id)
+        {
+            lock (gate)
+            {
+                if (id == null || !Screens.ContainsKey(id) || Screens.Count < 2) return false;
+                string its = ProfileOf(id);
+                Screens.Remove(id);
+                foreach (string other in Screens.Keys) if (ProfileOf(other) == its) { Save(); return true; }
+                Pages = Pages.FindAll(p => p.Profile != its);
+                Profiles.RemoveAll(p => p.Name == its);
+                Save();
+                return true;
+            }
+        }
+
         DeckProfile Profile(string name) { return Profiles.Find(p => p.Name == name) ?? Profiles[0]; }
 
         // The set of pages a deck has. One too old to say which it is shares the first deck's.
@@ -535,6 +565,7 @@ namespace HoboDeck
         {
             try { call.Leave(); }
             catch (Exception e) { Log.Write("leaving: " + e.Message); }
+            services.Fps.Stop();
             base.ExitThreadCore();
         }
 
@@ -848,9 +879,11 @@ namespace HoboDeck
         // Keeps custom pages current: readings every second, and lit buttons such as the mic.
         void PollTiles()
         {
-            while (true)
+            bool quick = false;   // speed and revs are no use a second late
+            for (int tick = 1; ; tick++)
             {
-                Thread.Sleep(1000);
+                Thread.Sleep(quick ? 200 : 1000);
+                bool second = !quick || tick % 5 == 0;
                 try
                 {
                     var kinds = new List<string>();
@@ -863,7 +896,11 @@ namespace HoboDeck
                         on.Add(d);
                         foreach (KeyValuePair<string, TileDef> x in Squares(d.View, index, page)) kinds.Add(x.Value.Kind);
                     }
+                    if (kinds.Contains("gamedata")) services.Data.Playing = games.Current;
+                    quick = kinds.Contains("gamedata") && services.Data.Now() != null;
                     if (on.Count == 0) continue;
+                    if (!second) { foreach (Deck d in on) d.Refresh(); continue; }
+                    if (kinds.Contains("fps")) { GameState g = games.Current; services.Fps.Want(g == null ? null : g.Path); }
                     stats.WantCpuTemp = kinds.Contains("ctemp");
                     if (kinds.Exists(TileKinds.IsStat)) stats.Sample();
                     if (kinds.Contains("net")) extras.Net.Sample();
@@ -915,6 +952,13 @@ namespace HoboDeck
                 t = t.Hold;
                 id += "h";
             }
+            bool twice = action == 'd';
+            if (twice)
+            {
+                if (t.Double == null || !TileKinds.CanHold(t.Kind)) return;
+                t = t.Double;
+                id += "d";
+            }
             if (t.Kind == "smart")
             {
                 bool yes = Holds(t, true);
@@ -927,7 +971,7 @@ namespace HoboDeck
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "gamevol") { games.Apply(action); return; }
             if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
-            if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg, held)) || (t.Kind == "epic" && services.Epic.Asks(id, t.Arg, held))) menu = null;   // stay open for the second tap
+            if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg, held)) || (t.Kind == "epic" && services.Epic.Asks(id, t.Arg, held)) || (t.Kind == "server" && services.Servers.Asks(id))) menu = null;   // stay open for the second tap
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
@@ -939,11 +983,12 @@ namespace HoboDeck
             Func<bool> stillOpen = () => t.Kind == "epic" ? services.Epic.StillOpen() : services.Steam.StillOpen();
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : t.Kind == "epic" ? services.Epic.Tap(id, t.Arg, held) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
+                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : t.Kind == "epic" ? services.Epic.Tap(id, t.Arg, held) : t.Kind == "server" ? services.Servers.Tap(id, t.Arg) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 if (note != null && held) note = note.Replace("Tap again", "Hold again");
+                if (note != null && twice) note = note.Replace("Tap again to", "Double-tap to");
                 lock (notes)
-                    if (note != null) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(game && note.Contains(" again to ") ? GameCloser.AskFor : 2));
+                    if (note != null) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(note.EndsWith(" to join") ? GameServers.AskFor : game && note.EndsWith(" to close") ? GameCloser.AskFor : 2));
                     else notes.Remove(tile);   // such as "Tap again", now that it has been
                 Thread.Sleep(150);   // give Windows a moment, so a mute shows its new state
                 decks.Refresh();
@@ -952,7 +997,7 @@ namespace HoboDeck
                 for (int i = 0; i < 16 && stillOpen(); i++) Thread.Sleep(500);
                 bool open = stillOpen();
                 Log.Write(t.Kind + ": the game " + (open ? "is still open" : "has closed"));
-                lock (notes) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(!open ? "Closed" : held ? "Hold to force it" : "Tap to force it", DateTime.UtcNow.AddSeconds(open ? GameCloser.ForceFor - 10 : 2));
+                lock (notes) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(!open ? "Closed" : held ? "Hold to force it" : twice ? "Double-tap to force" : "Tap to force it", DateTime.UtcNow.AddSeconds(open ? GameCloser.ForceFor - 10 : 2));
                 decks.Refresh();
             });
         }
@@ -1174,7 +1219,7 @@ namespace HoboDeck
                 }
             if (picture == null && full == "") picture = Icons.Get(icon);
             return string.Join("\t", "K", slot, id, Text.Field(label ?? TileKinds.Label(t), 30), Text.Field(value, 14),
-                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, t.Hold != null && TileKinds.CanHold(t.Kind) ? 1 : 0);
+                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, t.Hold != null && TileKinds.CanHold(t.Kind) ? 1 : 0, t.Double != null && TileKinds.CanHold(t.Kind) ? 1 : 0);
         }
 
         static string Gb(double gb) { return gb.ToString(gb < 10 ? "0.0" : "0", CultureInfo.InvariantCulture); }

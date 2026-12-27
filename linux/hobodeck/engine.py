@@ -34,8 +34,8 @@ def call_buttons(people, game, mic, whisper, app):
     return tuple(out)
 
 
-def k_line(slot, tile, label, value="", detail="", bar=-1, colour=0, lit=False, volume=0, icon="", hold=False):
-    return "\t".join(str(x) for x in ("K", slot, tile, field(label, 30), field(value, 14), field(detail, 22), bar, colour % 6, int(lit), volume, icon, int(hold)))
+def k_line(slot, tile, label, value="", detail="", bar=-1, colour=0, lit=False, volume=0, icon="", hold=False, twice=False):
+    return "\t".join(str(x) for x in ("K", slot, tile, field(label, 30), field(value, 14), field(detail, 22), bar, colour % 6, int(lit), volume, icon, int(hold), int(twice)))
 
 
 def volume_line(slot, tile, label, app, colour):
@@ -287,7 +287,8 @@ class Engine:
             elif note:
                 del self.notes[tile]
         picture = None if full else v.icon if v.icon and t["Icon"] == "auto" else icons.get(icon)
-        return k_line(slot, tile, v.label or label, v.value, v.detail, v.bar, colour, v.lit, 0, full or (picture.key if picture else ""), bool(t["Hold"]) and tiles.can_hold(kind))
+        return k_line(slot, tile, v.label or label, v.value, v.detail, v.bar, colour, v.lit, 0, full or (picture.key if picture else ""), bool(t["Hold"]) and tiles.can_hold(kind),
+                      bool(t["Double"]) and tiles.can_hold(kind))
 
     def _describe(self, view, tile, t, own):
         kind, arg, s, V = t["Kind"], t["Arg"], self.stats, ex.TileView
@@ -407,6 +408,10 @@ class Engine:
             if not t["Hold"]:
                 return
             t, tile = t["Hold"], tile + "h"
+        elif action == "d":
+            if not t["Double"]:
+                return
+            t, tile = t["Double"], tile + "d"
         if t["Kind"] == "smart":
             yes = self.holds(t["Arg"])
             log("smart tile: %s %s" % (tiles.looks_at(t), "yes" if yes else "no"))

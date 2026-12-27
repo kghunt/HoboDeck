@@ -90,13 +90,13 @@ class FakeDeck:
         elif c == "G":
             self.coming["game"] = (f[1], int(f[2]), f[3] == "1")
         elif c == "K":
-            if len(f) != 12:
+            if len(f) != 13:
                 self.problems.append("K has %d fields" % len(f))
             for i, most in ((2, 23), (3, 31), (4, 15), (5, 23), (10, 8)):
                 if len(f[i]) > most:
                     self.problems.append("K field %d too long: %s" % (i, f[i]))
             self.coming["tiles"][int(f[1])] = {"id": f[2], "label": f[3], "value": f[4], "detail": f[5], "bar": int(f[6]), "colour": int(f[7]),
-                                               "lit": f[8] == "1", "volume": int(f[9]), "icon": f[10], "hold": f[11] == "1"}
+                                               "lit": f[8] == "1", "volume": int(f[9]), "icon": f[10], "hold": f[11] == "1", "twice": f[12] == "1"}
         elif c == "END":
             self.shown, self.linked = self.coming, True
             self.frames += 1

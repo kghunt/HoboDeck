@@ -1,21 +1,20 @@
-**Your deck can use Wi-Fi, so it only needs a USB charger.**
+**Three new tiles for games, and a double tap for every tile.**
 
 **On Windows**
 
-- **Set it up once, over USB:** open **Settings**, click **Set up...** beside **Wi-Fi**, pick your network and type its password. Then plug the deck into any USB charger.
-- Tiles, pictures and firmware updates work as they do over the cable. Plug the deck back into the PC and it uses the cable again.
-- **A symbol in the deck's top bar** shows that it is on Wi-Fi and how strong the signal is.
-- **The link is encrypted,** with a key that is only ever sent down the cable.
-- The deck can only use **2.4 GHz** networks, and the PC must be on the same home network. A deck works over Wi-Fi with one PC.
-- The deck keeps your Wi-Fi password unencrypted. Click **Turn off** before you give a deck away, and it forgets the network.
+- **Game server:** shows who is on a server, its map and whether there is room. Pick from the servers Steam remembers, listed by game and name, or type an address. Tap to join through Steam.
+- **FPS:** the frame rate of the game you are playing, its 1% low or its frame time. There is nothing to install, and it does not touch the game.
+- **Game data:** speed, gear, fuel, health, ammo, score and more from *Counter-Strike 2*, *Euro Truck* and *American Truck Simulator*, *Forza*, *BeamNG.drive*, *Live for Speed*, *Assetto Corsa* and *Elite Dangerous*. Some need setting up once: click **Set up games...**.
+- **Double tap:** give a tile a third action, beside **When tapped** and **When held**. Only tiles that have one wait a moment to see if a second tap is coming.
+- **Remove or rename a deck** from the list on the **Tiles** tab, even one that is not plugged in.
 
-**This needs firmware 20 on the deck.** HoboDeck offers it once it has updated itself: click the notification with the deck plugged in. There are no buttons to press from firmware 13 onwards.
+**Double tap needs firmware 21 on the deck.** HoboDeck offers it once it has updated itself: click the notification with the deck connected. There are no buttons to press from firmware 13 onwards. The new tiles work without it.
 
-Wi-Fi is new and has had only a short trial on one deck and one network. If yours drops out or will not come back, please [say](https://github.com/kghunt/HoboDeck/issues). The cable works as before.
+Joining a server from the tile, and game data from a real game, have not been tried yet; they were tested with made-up data. If one does not work for you, please [say](https://github.com/kghunt/HoboDeck/issues) which game it was.
 
 **On Linux**
 
-- The app does not have Wi-Fi yet. It works with firmware 20 over the cable, and nothing else has changed.
+- Tiles can have a **double tap** too, with firmware 21. The three new tiles are only on Windows for now.
 
 **To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 

@@ -163,6 +163,9 @@ namespace HoboDeck
         public readonly Twitch Twitch;
         public readonly Steam Steam = new Steam();
         public readonly Epic Epic;
+        public readonly GameServers Servers = new GameServers();
+        public readonly GameData Data = new GameData();
+        public readonly Fps Fps = new Fps();
 
         public Services(Config config)
         {
@@ -172,11 +175,11 @@ namespace HoboDeck
             Epic = new Epic(config);
         }
 
-        public static bool Has(string kind) { return kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch" || kind == "steam" || kind == "epic"; }
+        public static bool Has(string kind) { return kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch" || kind == "steam" || kind == "epic" || kind == "server" || kind == "fps" || kind == "gamedata"; }
 
         public static bool Tappable(TileDef t)
         {
-            return t.Kind == "playing" || t.Kind == "epic" || (t.Kind == "ha" && HomeAssistant.Tappable(t.Arg)) || (t.Kind == "twitch" && Twitch.Tappable(t.Arg)) || (t.Kind == "steam" && Steam.Tappable(t.Arg));
+            return t.Kind == "playing" || t.Kind == "epic" || t.Kind == "server" || (t.Kind == "ha" && HomeAssistant.Tappable(t.Arg)) || (t.Kind == "twitch" && Twitch.Tappable(t.Arg)) || (t.Kind == "steam" && Steam.Tappable(t.Arg));
         }
 
         public TileView Describe(TileDef t)
@@ -189,6 +192,9 @@ namespace HoboDeck
                 case "ha": return Home.Describe(t.Arg);
                 case "steam": return Steam.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
                 case "epic": return Epic.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
+                case "server": return Servers.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
+                case "fps": return Fps.Describe(t.Arg);
+                case "gamedata": return Data.Describe(t.Arg);
                 default: return Twitch.Describe(t.Arg);
             }
         }

@@ -20,19 +20,29 @@ namespace HoboDeck
         public int Colour = 0;      // 0-5, the deck's palette
         public string Icon = "";    // see Icons: empty for none, auto for the usual one for what the tile does
         public TileDef Hold;        // what holding it down does (only Kind and Arg count), or null
+        public TileDef Double;      // the same for tapping it twice quickly
 
         public List<TileDef> Sub;   // a submenu's buttons, always five; how many are used depends on its size. Or a smart tile's Then and Otherwise
 
         public TileDef Copy()
         {
-            return new TileDef { Kind = Kind, Label = Label, Arg = Arg, Colour = Colour, Icon = Icon, Hold = Hold == null ? null : Hold.Copy(),
+            return new TileDef { Kind = Kind, Label = Label, Arg = Arg, Colour = Colour, Icon = Icon, Hold = Hold == null ? null : Hold.Copy(), Double = Double == null ? null : Double.Copy(),
                                  Sub = Sub == null ? null : Sub.ConvertAll(t => t == null ? new TileDef() : t.Copy()) };
         }
 
-        // Looks at what holding does, and inside submenus, too.
+        // Looks at what holding and double tapping do, and inside submenus, too.
         public bool Has(Predicate<TileDef> test)
         {
-            return test(this) || (Hold != null && Hold.Has(test)) || ((Kind == "submenu" || Kind == "smart") && Sub != null && Sub.Exists(t => t != null && t.Has(test)));
+            return test(this) || (Hold != null && Hold.Has(test)) || (Double != null && Double.Has(test)) || ((Kind == "submenu" || Kind == "smart") && Sub != null && Sub.Exists(t => t != null && t.Has(test)));
+        }
+
+        // What holding or double tapping does, or null if that is nothing it can do.
+        TileDef Second(TileDef t)
+        {
+            if (t == null || !TileKinds.CanHold(Kind)) return null;
+            t.Hold = t.Double = null;
+            t.Normalise();
+            return t.Kind == "" || Array.IndexOf(TileKinds.HoldKinds, t.Kind) < 0 ? null : t;
         }
 
         public void Normalise()
@@ -42,19 +52,15 @@ namespace HoboDeck
             Kind = Kind ?? ""; Label = Label ?? ""; Arg = Arg ?? ""; Icon = Icon ?? "";
             if (Colour < 0 || Colour > 5) Colour = 0;
             if (Icon.Length > 20000) Icon = "";
-            if (Hold != null)
-            {
-                Hold.Hold = null;
-                Hold.Normalise();
-                if (!TileKinds.CanHold(Kind) || Hold.Kind == "" || Array.IndexOf(TileKinds.HoldKinds, Hold.Kind) < 0) Hold = null;
-            }
+            Hold = Second(Hold);
+            Double = Second(Double);
             if (Kind == "smart")
             {
                 if (Sub == null) Sub = new List<TileDef>();
                 for (int i = 0; i < Sub.Count; i++)
                 {
                     TileDef t = Sub[i] ?? new TileDef();
-                    t.Hold = null;
+                    t.Hold = t.Double = null;
                     t.Normalise();
                     Sub[i] = Array.IndexOf(TileKinds.HoldKinds, t.Kind) < 0 ? new TileDef() : t;
                 }
@@ -139,9 +145,9 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "smart" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "smart", "server", "fps", "gamedata" };
         // What holding a tile can do: things that happen at once, with nothing to show.
-        public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "webhook" };
+        public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook" };
         // Volume tiles already mute when held.
         public static bool CanHold(string kind) { return kind != "" && kind != "appvol" && kind != "gamevol" && kind != "callmic" && kind != "callsnd"; }
         public static readonly string[] Names = {
@@ -150,7 +156,7 @@ namespace HoboDeck
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
             "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes", "Change page", "Game volume", "OBS (stream, record, scenes...)", "Call audio: on / off", "Call audio: my microphone", "Call audio: sound tiles",
-            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)", "Epic Games (play or close a game)", "Smart tile (if..., then...)"
+            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)", "Epic Games (play or close a game)", "Smart tile (if..., then...)", "Game server (players, map, join)", "FPS (game frame rate)", "Game data (speed, health, ammo...)"
         };
         // The same kinds as the editor lists them: by name, with the empty one first.
         public static readonly string[] Sorted = ByName(All), SortedHold = ByName(HoldKinds);
@@ -205,6 +211,9 @@ namespace HoboDeck
                 case "ha": return "smart home switch sensor script";
                 case "twitch": return "followers stream marker";
                 case "steam": case "epic": return "launch open start";
+                case "server": return "steam hell let loose dayz online";
+                case "fps": return "frames stutter 1% low performance";
+                case "gamedata": return "telemetry gear rpm fuel counter-strike cs2 forza truck ets2 assetto corsa beamng elite";
                 case "smart": return "condition else otherwise when ifttt automation";
                 default: return "";
             }
@@ -354,6 +363,9 @@ namespace HoboDeck
                     return t.Arg == "followers" ? "Followers" : t.Arg == "clip" ? "Clip" : t.Arg == "marker" ? "Marker" : "Viewers";
                 case "steam": return Steam.DefaultLabel(t.Arg);
                 case "epic": return Epic.DefaultLabel(t.Arg);
+                case "server": return GameServers.DefaultLabel(t.Arg);
+                case "fps": return Fps.DefaultLabel(t.Arg);
+                case "gamedata": return GameData.DefaultLabel(t.Arg);
                 case "obs":
                     int obs = Array.IndexOf(Obs.Actions, t.Arg), after = t.Arg.IndexOf('|');
                     return obs >= 0 ? new[] { "Stream", "Record", "Pause rec", "Save replay", "Replay", "Camera" }[obs] : after >= 0 ? t.Arg.Substring(after + 1) : "OBS";
@@ -395,6 +407,9 @@ namespace HoboDeck
                 case "playing": case "twitch": return 4;
                 case "weather": case "ha": return 1;
                 case "calendar": case "steam": case "epic": return 0;
+                case "server": return 2;
+                case "fps": return 3;
+                case "gamedata": return 1;
                 case "clock": case "date": return 0;
                 case "timer": case "countdown": return 2;
                 case "audioout": return 4;
@@ -999,6 +1014,7 @@ namespace HoboDeck
         readonly List<string> screenArgs = new List<string>();
         readonly Button browse = new Button { Text = "Browse...", AutoSize = true };
         readonly Button pickApp = new Button { Text = "Pick an open app..." }, record = new Button { Text = "Record keys..." };
+        readonly Button setUpData = new Button { Text = "Set up games..." };
         readonly Button getDriver = new Button { Text = "Get PawnIO...", AutoSize = true };
         readonly Label hint = new Label { AutoSize = false, ForeColor = SystemColors.GrayText };
         readonly ComboBox colourBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -1110,6 +1126,21 @@ namespace HoboDeck
                 EditDeck(deckIds[deckBox.SelectedIndex]);
             };
             tiles.Controls.Add(deckBox);
+            foreach (Button b in new[] { nameDeck, dropDeck })
+            {
+                b.FlatAppearance.BorderSize = 0;
+                b.Font = new Font("Segoe MDL2 Assets", 10);
+                b.BackColor = Color.White;
+            }
+            tip.SetToolTip(nameDeck, "Rename this deck");
+            nameDeck.Click += delegate {
+                string to = Ask(this, "Name for this deck:", config.ScreenOf(deckId).Name);
+                if (to != null) RenameDeck(to);
+            };
+            tiles.Controls.Add(nameDeck);
+            tip.SetToolTip(dropDeck, "Remove this deck");
+            dropDeck.Click += delegate { AskRemoveDeck(); };
+            tiles.Controls.Add(dropDeck);
             actions.EditDeck = EditDeck;
             ListDecks();
             discordBox.SetBounds(Mid + 14, CardTop + 2 * RowHigh + 6, 404, RowHigh - 12);
@@ -1162,7 +1193,7 @@ namespace HoboDeck
                 var menu = new ContextMenuStrip();
                 menu.Items.Add("This page...", null, delegate { SavePages(false); });
                 menu.Items.Add("All of this deck's pages, as a backup...", null, delegate { SavePages(true); });
-                menu.Show(save, new Point(0, save.Height));
+                menu.Show(save, new Point(0, 0), ToolStripDropDownDirection.AboveRight);   // the button is at the bottom of the window
             };
             files.AddRange(new[] { openFile, save });
             add.Click += delegate {
@@ -1257,13 +1288,13 @@ namespace HoboDeck
             const int x = Editor + 16, w = Wide - Editor - 32;
             kindLabel.Location = new Point(x - 3, 17);
             tiles.Controls.Add(kindLabel);
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 5; i++)
             {
-                bool hold = i == 1;
-                int then = i < 2 ? 0 : i - 1;
+                bool hold = i == 1 || i == 4, two = i == 4;
+                int then = i < 2 || i == 4 ? 0 : i - 1;
                 var b = new Button { FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
                 b.FlatAppearance.BorderColor = Theme.Border;
-                b.Click += delegate { if (holding != hold || part != then) { holding = hold; part = then; SelectSquare(slot, true); } };
+                b.Click += delegate { if (holding != hold || part != then || doubled != two) { holding = hold; doubled = two; part = then; SelectSquare(slot, true); } };
                 modes[i] = b;
                 tiles.Controls.Add(b);
             }
@@ -1284,7 +1315,7 @@ namespace HoboDeck
             examples.LinkClicked += delegate { ShowExamples(); };
             tiles.Controls.Add(examples);
             argBox.SetBounds(x, 195, w, 24);
-            argBox.TextChanged += delegate { if (!loading && (Current.Kind == "open" || Current.Kind == "ping" || Current.Kind == "countdown")) { Current.Arg = argBox.Text.Trim(); Commit(); } if (!loading && Current.Kind == "twitch") { Current.Arg = "say|" + argBox.Text; Commit(); } if (!loading && Current.Kind == "smart") { Current.Arg = Smart.What(Current.Arg) + "|" + argBox.Text.Trim(); Commit(); hint.Text = SmartHint(Current); loading = true; ListChoices(Current); loading = false; } SaveSound(); };
+            argBox.TextChanged += delegate { if (!loading && (Current.Kind == "open" || Current.Kind == "ping" || Current.Kind == "countdown")) { Current.Arg = argBox.Text.Trim(); Commit(); } if (!loading && Current.Kind == "twitch") { Current.Arg = "say|" + argBox.Text; Commit(); } if (!loading && Current.Kind == "server") { Current.Arg = GameServers.Typed(argBox.Text, Current.Arg); Commit(); } if (!loading && Current.Kind == "smart") { Current.Arg = Smart.What(Current.Arg) + "|" + argBox.Text.Trim(); Commit(); hint.Text = SmartHint(Current); loading = true; ListChoices(Current); loading = false; } SaveSound(); };
             argBox.KeyDown += RecordShortcut;
             tiles.Controls.Add(argBox);
             foreach (string n in TileKinds.MediaNames) mediaBox.Items.Add(n);
@@ -1312,7 +1343,7 @@ namespace HoboDeck
             choiceBox.SetBounds(x, 195, w, 24);
             // OBS may have opened, or gained a scene, since the list was made.
             choiceBox.DropDown += delegate {
-                if (Current.Kind != "obs" && Current.Kind != "ha" && Current.Kind != "smart") return;
+                if (Current.Kind != "obs" && Current.Kind != "ha" && Current.Kind != "smart" && Current.Kind != "server") return;
                 loading = true;
                 ListChoices(Current);
                 loading = false;
@@ -1320,7 +1351,7 @@ namespace HoboDeck
             choiceBox.SelectedIndexChanged += delegate {
                 if (loading || choiceBox.SelectedIndex < 0) return;
                 Current.Arg = choiceArgs[choiceBox.SelectedIndex];
-                if (Current.Kind == "twitch" || Current.Kind == "steam" || Current.Kind == "epic" || Current.Kind == "smart") { loading = true; ShowArg(); loading = false; }   // a message or game has a box of its own
+                if (Current.Kind == "twitch" || Current.Kind == "steam" || Current.Kind == "epic" || Current.Kind == "smart" || Current.Kind == "server" || Current.Kind == "gamedata") { loading = true; ShowArg(); loading = false; }   // a message or game has a box of its own
                 Commit();
             };
             tiles.Controls.Add(choiceBox);
@@ -1444,6 +1475,9 @@ namespace HoboDeck
             getDriver.Location = new Point(x, 225);
             getDriver.Click += delegate { CpuTemp.OpenDriverPage(); };
             tiles.Controls.Add(getDriver);
+            setUpData.SetBounds(x, 225, 146, 27);
+            setUpData.Click += delegate { if (app.Services != null) using (var f = new GameDataSetup(app.Services.Data)) f.ShowDialog(this); };
+            tiles.Controls.Add(setUpData);
             // After installing PawnIO in the browser, coming back here updates the hint and hides the button.
             Activated += delegate { if (Current.Kind == "ctemp" || Current.Kind == "fan") { loading = true; ShowArg(); loading = false; } };
             hint.SetBounds(x, 304, w, 110);
@@ -1481,7 +1515,7 @@ namespace HoboDeck
             about.LinkClicked += delegate { ShowHelp(Help.For(Current.Kind)); };
             tiles.Controls.Add(about);
             var form = this.Controls;
-            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, pickGame, findPlace, fahrenheit, closeBox, editSub, presetBox, stepsBox, record, pickApp, outBox, browse, soundLabel, soundLevel, soundTrim, againBox, testSound, getDriver })
+            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, pickGame, setUpData, findPlace, fahrenheit, closeBox, editSub, presetBox, stepsBox, record, pickApp, outBox, browse, soundLabel, soundLevel, soundTrim, againBox, testSound, getDriver })
                 settingAt[c] = c.Top;
             foreach (Control c in tiles.Controls) if (c is Label) c.BackColor = Color.Transparent;   // the panes behind are painted
 
@@ -1537,6 +1571,14 @@ namespace HoboDeck
         {
             int y = High - 12;
             deckBox.Visible = several;
+            // Only one that is not connected can go, as it would come straight back.
+            dropDeck.Visible = several && deckId != null && !app.Decks().Exists(d => d.Id == deckId);
+            nameDeck.Visible = several && deckId != null;
+            int right = Side - 12;
+            if (dropDeck.Visible) dropDeck.SetBounds(right -= 28, 10, 28, 28);
+            if (nameDeck.Visible) nameDeck.SetBounds(right -= 28, 10, 28, 28);
+            deckBox.Width = right - 12 - (nameDeck.Visible ? 4 : 0);
+            deckBox.DropDownWidth = Side + 40;   // the names are cut short in the box
             sendPage.Visible = others;
             if (others) { sendPage.SetBounds(12, y - 28, Side - 24, 28); y -= 34; }
             for (int i = 0; i < files.Count; i++) files[i].SetBounds(12 + i * 92, y - 28, 88, 28);
@@ -1662,18 +1704,21 @@ namespace HoboDeck
                 TileDef t = At(slot);
                 if (part > 0) return t.Sub[part - 1];
                 if (!holding) return t;
-                return t.Hold ?? (t.Hold = new TileDef());
+                return doubled ? t.Double ?? (t.Double = new TileDef()) : t.Hold ?? (t.Hold = new TileDef());
             }
         }
 
-        bool holding;
+        bool holding;                        // or double tapping
         int part;                            // a smart tile's Then (1) or Otherwise (2) is being edited
         string[] kinds = TileKinds.Sorted;   // the ones in the list now
-        readonly Button[] modes = new Button[4];   // tapped or If, held, Then, Otherwise
+        bool doubled;                        // while holding is set: what a double tap does, not a hold
+        readonly Button[] modes = new Button[5];   // tapped or If, held, Then, Otherwise, double tap
         readonly Button iconButton = new Button { ImageAlign = ContentAlignment.MiddleLeft };
         readonly Button findPlace = new Button { Text = "Find place" };
         readonly CheckBox fahrenheit = new Switch { Text = "Fahrenheit" };
 
+        internal const int DoubleSince = 21;   // the first firmware with double tap
+        internal bool TooOldForDouble(string id) { return app.Decks().Exists(d => d.Id == id && d.Firmware > 0 && d.Firmware < DoubleSince); }
         internal bool TooOldForPictures(string id) { return app.Decks().Exists(d => d.Id == id && d.Firmware > 0 && d.Firmware < Pictures.Since); }
 
         void ShowTileIcon()
@@ -1889,6 +1934,33 @@ namespace HoboDeck
             ArrangeSide(all.Count > 1, all.Exists(d => config.ProfileOf(d.Id) != profile));
         }
 
+        readonly Button dropDeck = new Button { Text = "\uE74D", FlatStyle = FlatStyle.Flat, AccessibleName = "Remove this deck" };
+
+        readonly Button nameDeck = new Button { Text = "\uE70F", FlatStyle = FlatStyle.Flat, AccessibleName = "Rename this deck" };
+
+        internal void RenameDeck(string to)
+        {
+            config.RenameDeck(deckId, to);
+            ListDecks();
+        }
+
+        void AskRemoveDeck()
+        {
+            int n = pages.Count;
+            if (MessageBox.Show(this, "Remove this deck from HoboDeck?\n\nIts " + (n == 1 ? "page" : n + " pages") + " and settings will be deleted, which cannot be undone. Your other decks are not affected.\n\n"
+                    + "To keep its pages, click No, then Save... to put them in a file.", "HoboDeck", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes) RemoveDeck();
+        }
+
+        internal void RemoveDeck()
+        {
+            if (app.Decks().Exists(d => d.Id == deckId)) { ListDecks(); return; }   // plugged in since
+            if (subOf >= 0) { submenuShown(Place, -1); subOf = -1; }
+            if (!config.RemoveDeck(deckId)) return;
+            string next = DeckChoices()[0].Id;
+            app.ChooseDeck(next);
+            EditDeck(next);
+        }
+
         readonly Button sendPage = new Button { Text = "Copy or move..." };
 
         void ShowSendMenu()
@@ -1907,7 +1979,7 @@ namespace HoboDeck
                 }
             }
             if (others.Count == 0) menu.Items.Add("Plug in another deck first").Enabled = false;
-            menu.Show(sendPage, new Point(0, sendPage.Height));
+            menu.Show(sendPage, new Point(0, 0), ToolStripDropDownDirection.AboveRight);
         }
 
         // Puts this page after another deck's own, and shows it there.
@@ -2092,7 +2164,7 @@ namespace HoboDeck
                 Button b = squares[i];
                 string kind = TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)].Split('(')[0].Trim();
                 b.Image = empty ? plus : i == subOf || !TileKinds.CanHold(t.Kind) ? null : Icons.Small(Icons.Resolve(t), Inside(i));
-                b.Text = empty ? "" : TileKinds.Label(t) + (t.Hold != null && t.Hold.Kind != "" ? "\nHold: " + TileKinds.Label(t.Hold) : b.Image == null && kind != TileKinds.Label(t) ? "\n" + kind : "");
+                b.Text = empty ? "" : TileKinds.Label(t) + (t.Hold != null && t.Hold.Kind != "" ? "\nHold: " + TileKinds.Label(t.Hold) : t.Double != null && t.Double.Kind != "" ? "\nTwice: " + TileKinds.Label(t.Double) : b.Image == null && kind != TileKinds.Label(t) ? "\n" + kind : "");
                 b.AccessibleName = "Square " + (i + 1) + ": " + (empty ? "empty" : TileKinds.Label(t) + ", " + kind);
                 b.TextImageRelation = TextImageRelation.ImageAboveText;
                 Bitmap full = b.Image != null && Inside(i) && Pictures.Is(t.Icon) ? Icons.Full(t.Icon, b.Width, b.Height) : null;
@@ -2137,22 +2209,24 @@ namespace HoboDeck
             slot = s;
             bool can = TileKinds.CanHold(At(s).Kind);
             holding = keepMode && holding && can;
+            doubled &= holding;
             bool smart = At(s).Kind == "smart";
             if (smart) At(s).Normalise();
             part = keepMode && smart && !holding ? part : 0;
             kindLabel.Visible = !can;
             int all = kindBox.Width, left = kindBox.Left;
-            foreach (int i in new[] { 0, 2, 3, 1 })
+            foreach (int i in new[] { 0, 2, 3, 1, 4 })
             {
-                modes[i].Visible = can && (smart || i < 2);
-                int wide = !smart ? all / 2 : i == 0 ? 46 : i == 2 ? 58 : i == 3 ? 88 : all - 192;
-                modes[i].Text = i == 0 ? (smart ? "If" : "When tapped") : i == 1 ? (smart ? "If held" : "When held") : i == 2 ? "Then" : "Otherwise";
+                bool shown = smart || i < 2 || i == 4;
+                modes[i].Visible = can && shown;
+                int wide = !smart ? (i == 0 ? 98 : i == 1 ? 86 : all - 184) : i == 0 ? 34 : i == 2 ? 46 : i == 3 ? 76 : i == 1 ? 50 : all - 206;
+                modes[i].Text = i == 0 ? (smart ? "If" : "When tapped") : i == 1 ? (smart ? "Held" : "When held") : i == 4 ? (smart ? "Double" : "Double tap") : i == 2 ? "Then" : "Otherwise";
                 modes[i].SetBounds(left, 12, wide, 28);
-                if (smart || i < 2) left += wide;
+                if (shown) left += wide;
             }
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 5; i++)
             {
-                bool on = i == 1 ? holding : !holding && part == (i == 0 ? 0 : i - 1);
+                bool on = i == 1 || i == 4 ? holding && doubled == (i == 4) : !holding && part == (i == 0 ? 0 : i - 1);
                 modes[i].BackColor = on ? Theme.Accent : Color.White;
                 modes[i].ForeColor = on ? Color.White : Theme.Ink;
             }
@@ -2303,12 +2377,16 @@ namespace HoboDeck
                 choiceArgs = Array.ConvertAll(Epic.Actions, a => a + (Epic.OneGame(a) ? rest : ""));
                 if (Epic.OneGame(t.Arg)) ListEpicGames(t.Arg);
             }
+            else if (t.Kind == "fps") { names = Fps.Names; choiceArgs = Fps.Args; }
+            else if (t.Kind == "gamedata") { names = GameData.Names; choiceArgs = GameData.Args; }
+            else if (t.Kind == "server") names = ListServers(t);
             else if (t.Kind == "smart") names = ListConditions(t);
             else if (t.Kind == "clock") { names = new[] { "24-hour (21:30)", "12-hour (9:30 PM)" }; choiceArgs = new[] { "", "12h" }; }
             else { names = new[] { "Download and upload", "Download only", "Upload only" }; choiceArgs = new[] { "", "down", "up" }; }
             choiceBox.Items.Clear();
             foreach (string n in names) choiceBox.Items.Add(n);
             choiceBox.SelectedIndex = Math.Max(0, Array.IndexOf(choiceArgs, t.Arg ?? ""));
+            choiceBox.DropDownWidth = t.Kind == "server" ? 460 : t.Kind == "gamedata" ? 400 : choiceBox.Width;   // these are long
         }
 
         string[] ListConditions(TileDef t)
@@ -2328,6 +2406,41 @@ namespace HoboDeck
             if (!args.Contains(t.Arg)) { names.Add((t.Arg.StartsWith("scene|") ? "OBS is showing: " : "On: ") + t.Arg.Substring(t.Arg.LastIndexOf('|') + 1)); args.Add(t.Arg); }
             choiceArgs = args.ToArray();
             return names.ToArray();
+        }
+
+        // The ones Steam remembers, once they have said what they are.
+        string[] ListServers(TileDef t)
+        {
+            var names = new List<string>();
+            var args = new List<string>();
+            List<KnownServer> seen = GameServers.Seen(ServersSeen);
+            if (seen != null)
+                foreach (KnownServer s in seen)
+                {
+                    bool chosen = GameServers.AddressIn(t.Arg) == s.Address;
+                    if (chosen && GameServers.Nameless(t.Arg)) { t.Arg = GameServers.Setting(s); Commit(); }
+                    names.Add(GameServers.Line(s));
+                    args.Add(chosen ? t.Arg : GameServers.Setting(s));
+                }
+            names.Insert(0, seen == null ? "Asking your servers..." : seen.Count == 0 ? "None found, so type an address below" : "Pick a server, or type an address below");
+            args.Insert(0, args.Contains(t.Arg) ? "" : t.Arg);
+            choiceArgs = args.ToArray();
+            return names.ToArray();
+        }
+
+        void ServersSeen()
+        {
+            try
+            {
+                BeginInvoke((Action)delegate {
+                    if (Current.Kind != "server") return;
+                    bool was = loading;
+                    loading = true;
+                    ListChoices(Current);
+                    loading = was;
+                });
+            }
+            catch (InvalidOperationException) { }   // the window has closed
         }
 
         void ListSteamGames(string arg)
@@ -2459,7 +2572,7 @@ namespace HoboDeck
             // A submenu's five buttons and a smart tile's two parts share a place, but are not each other's.
             if (t.Sub != null && ((kind == "smart" && t.Sub.Count != 2) || (kind == "submenu" && t.Sub.Count == 2))) t.Sub = null;
             t.Normalise();
-            t.Arg = kind == "smart" ? Smart.Args[0] : kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : kind == "submenu" ? "2x2" : kind == "callmenu" ? "page" : kind == "obs" ? "record" : kind == "twitch" ? (holding || part > 0 ? "clip" : "viewers") : kind == "steam" || kind == "epic" ? (holding ? "close" : "game") : "";
+            t.Arg = kind == "smart" ? Smart.Args[0] : kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : kind == "submenu" ? "2x2" : kind == "callmenu" ? "page" : kind == "obs" ? "record" : kind == "gamedata" ? "speed" : kind == "twitch" ? (holding || part > 0 ? "clip" : "viewers") : kind == "steam" || kind == "epic" ? (holding ? "close" : "game") : "";
             if (kind == "audioout")
                 try { t.Arg = string.Join("\n", AudioOutputs.All().ConvertAll(d => d.Id)); }   // every output, to start with
                 catch (Exception e) { Log.Write("audio outputs: " + e.Message); }
@@ -2467,6 +2580,8 @@ namespace HoboDeck
             t.Icon = "auto";
             Commit();
             SelectSquare(slot, true);
+            if (doubled && kind != "" && TooOldForDouble(deckId) && MessageBox.Show(this, "This deck needs new firmware before it can tell a double tap from two single ones.\n\nUpdate the deck now? "
+                    + "It takes under a minute, and it keeps your tiles.", "HoboDeck", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) app.UpdateDeck(deckId);
         }
 
         void ShowArg()
@@ -2481,7 +2596,9 @@ namespace HoboDeck
             Show(fan, fanBox);
             showArgLabel |= fan;
             if (fan) ListFans(t.Arg);
-            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || t.Kind == "page" || t.Kind == "obs" || t.Kind == "calendar" || t.Kind == "ha" || t.Kind == "twitch" || t.Kind == "steam" || t.Kind == "epic" || t.Kind == "smart" || TileKinds.IsMenu(t.Kind);
+            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || t.Kind == "page" || t.Kind == "obs" || t.Kind == "calendar" || t.Kind == "ha" || t.Kind == "twitch" || t.Kind == "steam" || t.Kind == "epic" || t.Kind == "smart" || t.Kind == "server" || t.Kind == "fps" || t.Kind == "gamedata" || TileKinds.IsMenu(t.Kind);
+            bool server = t.Kind == "server";
+            Show(t.Kind == "gamedata", setUpData);
             bool typed = t.Kind == "smart" && Smart.Typed(t.Arg);
             Show(typed && Smart.What(t.Arg) != "time", pickApp);
             Show(t.Kind == "macro" || t.Kind == "toggle", record);
@@ -2505,8 +2622,8 @@ namespace HoboDeck
             if (choice) ListChoices(t);
             if (steps) stepsBox.Text = (t.Arg ?? "").Replace("\n", "\r\n");
             if (outputs) ListOutputs(t.Arg);
-            Show(keys || open || ping || countdown || sound || weather || say || typed, argBox);
-            settingAt[argBox] = say || typed ? 225 : 195;
+            Show(keys || open || ping || countdown || sound || weather || say || typed || server, argBox);
+            settingAt[argBox] = say || typed || server ? 225 : 195;
             argBox.ReadOnly = keys;
             Show(keys, presetBox);
             if (keys)
@@ -2522,8 +2639,8 @@ namespace HoboDeck
                          : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : t.Kind == "page" ? "Go to" : t.Kind == "obs" ? "Action, scene or source" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
                          : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
                          : weather ? "Town" : t.Kind == "calendar" ? "Show" : t.Kind == "ha" ? "Light, switch, scene or sensor" : t.Kind == "twitch" || t.Kind == "steam" || t.Kind == "epic" ? "Show or do"
-                         : t.Kind == "smart" ? "If" : outputs ? "Outputs to switch between" : sound ? "Sound file" : "Action";
-            argBox.Text = keys || open || ping || countdown ? t.Arg : sound ? clip.File : weather ? t.Arg.Split('|')[0] : say ? t.Arg.Substring(4) : typed ? Smart.Detail(t.Arg) : "";
+                         : t.Kind == "smart" ? "If" : server ? "Server" : t.Kind == "fps" || t.Kind == "gamedata" ? "Show" : outputs ? "Outputs to switch between" : sound ? "Sound file" : "Action";
+            argBox.Text = keys || open || ping || countdown ? t.Arg : sound ? clip.File : weather ? t.Arg.Split('|')[0] : say ? t.Arg.Substring(4) : server ? GameServers.AddressIn(t.Arg) : typed ? Smart.Detail(t.Arg) : "";
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
             bool look = t.Kind != "" && !holding && part == 0;
             nameLabel.Visible = labelBox.Visible = colourLabel.Visible = colourBox.Visible = look;
@@ -2562,7 +2679,7 @@ namespace HoboDeck
                               : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the Settings tab." : "Read from the processor itself, as HWiNFO does.";
                     break;
                 case "smart": hint.Text = SmartHint(t); break;
-                case "": hint.Text = part > 0 ? "Choose what a tap does when the If is " + (part == 1 ? "true." : "not true.") + " Nothing is fine too." : holding ? "Choose something else for this tile to do when you hold it for a moment. The deck marks its corner. Needs firmware 16." : "Nothing is shown in this square."; break;
+                case "": hint.Text = part > 0 ? "Choose what a tap does when the If is " + (part == 1 ? "true." : "not true.") + " Nothing is fine too." : doubled ? "Choose something else for this tile to do when you tap it twice quickly. One tap then waits a moment, to see if another follows. Needs firmware 21." : holding ? "Choose something else for this tile to do when you hold it for a moment. The deck marks its corner. Needs firmware 16." : "Nothing is shown in this square."; break;
                 case "media": hint.Text = "Works with whichever player Windows is controlling, like the media keys on a keyboard."; break;
                 case "playing": hint.Text = "The song or video from Spotify, YouTube and most other players, with its picture. Tap to pause or play. Set Hold to Next track to skip."; break;
                 case "weather": hint.Text = "Type a town, click Find place, then pick it from the list. From Open-Meteo, which needs no account. Shows the temperature now, and today's high and low."; break;
@@ -2584,6 +2701,9 @@ namespace HoboDeck
                               : will == "close" ? (holding ? "Closes the game straight away" : "Asks for a second tap, then closes the game") + ", as its X would, so save first. If it is still open after a few seconds, do it again to force it."
                               : will.StartsWith("recent|") ? "Shows and starts the Epic game you played last, or one before it. It starts with the first game you play with HoboDeck open." : "Opens it in Epic's launcher on this PC.";
                     break;
+                case "server": hint.Text = "Lists the servers Steam remembers that are answering now, favourites with a star. Lit while people are on it and there is room. Tap to join through Steam. If you are in a game, it asks for a second tap."; break;
+                case "fps": hint.Text = "The frame rate of the game you are playing, measured by Windows. Nothing is added to the game. The 1% low covers the last 30 seconds."; break;
+                case "gamedata": hint.Text = "From " + GameData.GamesWith(t.Arg) + ". The tile names the one it is hearing from. Some need setting up once."; break;
                 case "clock": case "date": hint.Text = "Uses this PC's clock."; break;
                 case "timer": hint.Text = "Tap to start, tap to pause, tap again to reset."; break;
                 case "countdown": hint.Text = "Tap to start and to cancel. It lights up and beeps when it reaches zero."; break;

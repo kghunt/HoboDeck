@@ -67,6 +67,9 @@ namespace HoboDeck
                 case "twitch": return "twitch";
                 case "steam": return "steam";
                 case "epic": return "epic-games";
+                case "server": return "game-servers";
+                case "fps": return "frame-rate";
+                case "gamedata": return "game-data";
                 case "obs": return "obs";
                 case "sound": case "soundstop": return "sounds";
                 case "calllive": case "callmic": case "callsnd": return "call-audio";

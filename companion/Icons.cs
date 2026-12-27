@@ -138,6 +138,7 @@ namespace HoboDeck
                 case "playing": return "g:EC4F";
                 case "steam": return Steam.IconFor(arg);
                 case "epic": return Epic.IconFor(arg);
+                case "server": case "fps": case "gamedata": return "";   // all figures
                 case "ha":
                     return arg.StartsWith("light.") ? "g:EA80" : arg.StartsWith("lock.") ? "g:E72E" : arg.StartsWith("scene.") || arg.StartsWith("script.") ? "g:E945" : arg.Contains("sensor.") ? "" : "g:E7E8";
                 case "twitch": return arg == "clip" ? "g:E8B2" : arg == "marker" ? "g:E7C1" : arg.StartsWith("say|") ? "g:E8BD" : "";

@@ -63,7 +63,7 @@ def can_hold(kind):
 
 
 def new_tile(kind="", arg="", label=""):
-    return {"Kind": kind, "Label": label, "Arg": arg or ("app|" if kind == "smart" else ""), "Colour": COLOUR.get(kind, 0), "Icon": "auto" if kind else "", "Hold": None, "Sub": None}
+    return {"Kind": kind, "Label": label, "Arg": arg or ("app|" if kind == "smart" else ""), "Colour": COLOUR.get(kind, 0), "Icon": "auto" if kind else "", "Hold": None, "Double": None, "Sub": None}
 
 
 def normalise_tile(t, inside=False):
@@ -72,18 +72,19 @@ def normalise_tile(t, inside=False):
     text = lambda k: t.get(k) if isinstance(t.get(k), str) else ""
     n = {"Kind": text("Kind") if text("Kind") in NAMES else "", "Label": text("Label"), "Arg": text("Arg").replace("\r", ""),
          "Colour": t.get("Colour") if t.get("Colour") in range(6) else 0, "Icon": text("Icon") if len(text("Icon")) <= 20000 else "",
-         "Hold": None, "Sub": None}
+         "Hold": None, "Double": None, "Sub": None}
     if inside and n["Kind"] in MENUS:
         return new_tile()
-    if isinstance(t.get("Hold"), dict) and can_hold(n["Kind"]):
-        hold = normalise_tile({**t["Hold"], "Hold": None}, True)
-        n["Hold"] = hold if hold["Kind"] and hold["Kind"] in HOLD_KINDS else None
+    for k in ("Hold", "Double"):
+        if isinstance(t.get(k), dict) and can_hold(n["Kind"]):
+            second = normalise_tile({**t[k], "Hold": None, "Double": None}, True)
+            n[k] = second if second["Kind"] and second["Kind"] in HOLD_KINDS else None
     if n["Kind"] == "submenu":
         sub = t.get("Sub") if isinstance(t.get("Sub"), list) else []
         n["Sub"] = [normalise_tile(x, True) for x in (sub + [None] * 5)[:5]]
     if n["Kind"] == "smart":   # what to do when its If is true, then when it is not
         sub = t.get("Sub") if isinstance(t.get("Sub"), list) and len(t["Sub"]) == 2 else [None] * 2
-        parts = [normalise_tile({**x, "Hold": None} if isinstance(x, dict) else None, True) for x in sub]
+        parts = [normalise_tile({**x, "Hold": None, "Double": None} if isinstance(x, dict) else None, True) for x in sub]
         n["Sub"] = [x if x["Kind"] in HOLD_KINDS else new_tile() for x in parts]
     return n
 
@@ -123,14 +124,13 @@ def starter_page():
 
 
 def every_tile(pages):
-    """Each tile, with what holding does and what is inside submenus."""
+    """Each tile, with what holding and double tapping do and what is inside submenus."""
     for p in pages:
         stack = list(p["Tiles"])
         while stack:
             t = stack.pop()
             yield t
-            if t["Hold"]:
-                stack.append(t["Hold"])
+            stack += [t[k] for k in ("Hold", "Double") if t[k]]
             if t["Kind"] in ("submenu", "smart") and t["Sub"]:
                 stack += t["Sub"]
 
