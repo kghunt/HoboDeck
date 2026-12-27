@@ -373,7 +373,7 @@ namespace HoboDeck
         }
 
         // Follows a path such as current.temperature_2m, items[0].name or items.0.name.
-        static object Find(object json, string path)
+        internal static object Find(object json, string path)
         {
             object at = json;
             foreach (string raw in path.Replace("[", ".").Replace("]", "").Split(new[] { '.' }, StringSplitOptions.RemoveEmptyEntries))
@@ -395,7 +395,7 @@ namespace HoboDeck
             return at;
         }
 
-        static string Format(object o)
+        internal static string Format(object o)
         {
             if (o == null) return null;
             if (o is bool) return (bool)o ? "Yes" : "No";

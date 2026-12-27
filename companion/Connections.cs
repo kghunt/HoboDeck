@@ -19,9 +19,11 @@ namespace HoboDeck
             card = Group(Across, "Other apps and accounts");
             Add("Discord", "Call volumes, whisper and your Discord mic.", app.DiscordStatus, app.DiscordSetup, () => app.ShowHelp("setting-up-discord"));
             Add("OBS", "Stream, record, switch scenes and mute sources.", app.ObsStatus, app.ObsSetup, () => app.ShowHelp("obs"));
+            Add("Lights", "Philips Hue, Elgato Key Light, WLED and Govee.", () => s.Lights.Status, () => new LightsSetup(s.Lights).ShowDialog(FindForm()), () => app.ShowHelp("lights"));
             Add("Home Assistant", "Lights, switches, scenes, sensors and more, picked from a list.", () => s.Home.Status, () => new HomeSetup(config, s.Home).ShowDialog(FindForm()), () => app.ShowHelp("home-assistant"));
             Add("Twitch", "Viewers, followers, clips, stream markers and chat messages.", () => s.Twitch.Status, () => new TwitchSetup(config, s.Twitch).ShowDialog(FindForm()), () => app.ShowHelp("twitch"));
             Add("Calendar", "Your next event, from Google, Outlook, iCloud and others.", () => s.Calendar.Status, () => new CalendarSetup(config, s.Calendar).ShowDialog(FindForm()), () => app.ShowHelp("calendar"));
+            Add("Tile packs", "More tiles, made by other people, from a GitHub link.", () => s.Packs.Status, () => new PacksSetup(config, s.Packs).ShowDialog(FindForm()), () => app.ShowHelp("tile-packs"));
             card.Add(null, "All of these are optional. Passwords and tokens are stored encrypted on this PC, and never go into page files.");
             Arrange();
             var timer = new System.Windows.Forms.Timer { Interval = 1000, Enabled = true };

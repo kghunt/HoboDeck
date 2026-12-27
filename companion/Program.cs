@@ -114,6 +114,8 @@ namespace HoboDeck
         public string TwitchId = "", TwitchAccessEnc, TwitchRefreshEnc;
         public string CalendarEnc;                          // calendar addresses, one to a line; anyone with one can read the calendar
         public List<string> EpicPlayed = new List<string>();   // ids of Epic games, the last one played first
+        public List<SavedPack> Packs = new List<SavedPack>();      // replaced, never changed in place
+        public List<LightBox> LightBoxes = new List<LightBox>();   // replaced, never changed in place
         public string SkipVersion = "";   // a release the user chose to skip, such as v1.8
         public List<DeckProfile> Profiles = new List<DeckProfile>();
         public List<TilePage> Pages = new List<TilePage>();   // of every deck
@@ -130,6 +132,10 @@ namespace HoboDeck
             c.Pages.RemoveAll(p => p == null);
             foreach (TilePage p in c.Pages) p.Normalise();
             if (c.EpicPlayed == null) c.EpicPlayed = new List<string>();
+            if (c.Packs == null) c.Packs = new List<SavedPack>();
+            c.Packs.RemoveAll(p => p == null || string.IsNullOrEmpty(p.Id) || p.Json == null);
+            if (c.LightBoxes == null) c.LightBoxes = new List<LightBox>();
+            c.LightBoxes.RemoveAll(b => b == null || string.IsNullOrEmpty(b.Id));
             if (c.Profiles == null) c.Profiles = new List<DeckProfile>();
             c.Profiles.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Name));
             if (c.Profiles.Count == 0) c.Profiles.Add(new DeckProfile { Discord = c.DiscordEnabled });   // from before there were profiles
@@ -411,7 +417,7 @@ namespace HoboDeck
             return s == null ? null : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser));
         }
 
-        static string Decrypt(string s)
+        public static string Decrypt(string s)
         {
             return s == null ? null : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, DataProtectionScope.CurrentUser));
         }
@@ -469,6 +475,10 @@ namespace HoboDeck
         readonly Extras extras = new Extras();
         volatile string chosenId;         // the deck being set up in the app window
         bool discordStarted;
+        // What a hold or double tap has just done, by the tile it was on, which shows it for a moment.
+        class Flash { public TileDef Tile; public string Id; public DateTime Until; }
+        readonly Dictionary<string, Flash> flashes = new Dictionary<string, Flash>();
+        const int FlashMs = 1500;
         readonly Dictionary<string, KeyValuePair<string, DateTime>> notes = new Dictionary<string, KeyValuePair<string, DateTime>>();
 
         public Tray(bool demoMode, bool flashNow)
@@ -638,7 +648,7 @@ namespace HoboDeck
             get { return DiscordOn || (config.DiscordReady && config.CallOn) || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind) || Smart.NeedsDiscord(t)))); }
         }
 
-        bool ObsTiles { get { return config.PagesNow.Exists(p => p.Has(t => t.Kind == "obs" || Smart.NeedsObs(t))); } }
+        bool ObsTiles { get { return config.PagesNow.Exists(p => p.Has(t => t.Kind == "obs" || t.Kind == "obshealth" || Smart.NeedsObs(t))); } }
         string ObsStatus() { return ObsTiles || obsSetup != null ? obs.Status : "no OBS tiles yet"; }
 
         void StartDiscord()
@@ -972,12 +982,13 @@ namespace HoboDeck
             if (t.Kind == "gamevol") { games.Apply(action); return; }
             if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
             if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg, held)) || (t.Kind == "epic" && services.Epic.Asks(id, t.Arg, held)) || (t.Kind == "server" && services.Servers.Asks(id))) menu = null;   // stay open for the second tap
-            if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || TileKinds.IsStat(t.Kind)) return;
+            if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || t.Kind == "obshealth" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
             bool service = Services.Has(t.Kind);
             if (service && !Services.Tappable(t)) return;
             Log.Write("tile " + t.Kind);
+            if (held || twice) ShowDone(menu ?? tile, id, t);
             if (menu != null && view.Sub == menu) view.Sub = null;
             bool game = t.Kind == "steam" || t.Kind == "epic";
             Func<bool> stillOpen = () => t.Kind == "epic" ? services.Epic.StillOpen() : services.Steam.StillOpen();
@@ -1000,6 +1011,27 @@ namespace HoboDeck
                 lock (notes) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(!open ? "Closed" : held ? "Hold to force it" : twice ? "Double-tap to force" : "Tap to force it", DateTime.UtcNow.AddSeconds(open ? GameCloser.ForceFor - 10 : 2));
                 decks.Refresh();
             });
+        }
+
+        // The tile becomes the one its hold or double tap stands for, so nobody has to remember which that was.
+        void ShowDone(string tile, string id, TileDef does)
+        {
+            TileDef look = does.Copy();
+            if (look.Icon == "") look.Icon = "auto";
+            lock (flashes) flashes[tile] = new Flash { Tile = look, Id = id, Until = DateTime.UtcNow.AddMilliseconds(FlashMs) };
+            decks.Refresh();
+            var back = new System.Threading.Timer(delegate { decks.Refresh(); });
+            back.Change(FlashMs + 30, Timeout.Infinite);
+        }
+
+        string TileLine(DeckView view, string id, int slot, TileDef t)
+        {
+            Flash f;
+            lock (flashes)
+                if (flashes.TryGetValue(id, out f) && DateTime.UtcNow >= f.Until) { flashes.Remove(id); f = null; }
+            if (f == null) return TileLine(view, id, slot, t, t, id, false);
+            f.Tile.Colour = t.Colour;
+            return TileLine(view, id, slot, f.Tile, t, f.Id, true);
         }
 
         // Is a smart tile's If true now? fresh: do not make do with a look from up to a second ago.
@@ -1097,7 +1129,8 @@ namespace HoboDeck
             return string.Join("\t", "K", slot, kind, TileKinds.DefaultLabel(new TileDef { Kind = kind }), "", detail, -1, TileKinds.DefaultColour(kind), lit ? 1 : 0);
         }
 
-        string TileLine(DeckView view, string id, int slot, TileDef t)
+        // t is what to show in the square; own is the tile that lives there.
+        string TileLine(DeckView view, string id, int slot, TileDef t, TileDef own, string acts, bool flash)
         {
             string value = "", detail = "", label = null;
             IconData picture = null;
@@ -1172,6 +1205,12 @@ namespace HoboDeck
                     if (t.Icon == "auto" && does.Kind != "") picture = Icons.Get(Icons.For(does));
                     break;
                 case "obs": obs.Describe(t.Arg, out detail, out lit); break;
+                case "obshealth":
+                    TileView health = obs.Health(t.Arg);
+                    value = health.Value;
+                    detail = health.Detail;
+                    lit = health.Lit;
+                    break;
                 case "whisper":
                 case "dmic":
                     DescribeDiscord(t.Kind, out detail, out lit);
@@ -1200,13 +1239,19 @@ namespace HoboDeck
             if (lit && t.Icon == "auto") picture = Icons.Get(Icons.Muted(t));
             if (Extras.IsExtra(t.Kind) || Services.Has(t.Kind))
             {
-                TileView v = Extras.IsExtra(t.Kind) ? extras.Describe(id, t) : services.Describe(t);
+                TileView v = Extras.IsExtra(t.Kind) ? extras.Describe(acts, t) : services.Describe(t);
                 label = v.Label;
                 if (t.Icon == "auto") picture = v.Icon;
                 value = v.Value;
                 detail = v.Detail;
                 bar = v.Bar;
                 lit = v.Lit;
+            }
+            if (flash)
+            {
+                if (value == "--") value = "";
+                if (detail == "Loading") detail = "";
+                lit |= detail == "";   // with no on or off to tell, just stand out
             }
             string icon = Icons.Resolve(t), full = Pictures.Is(icon) && view.Firmware >= Pictures.Since ? Pictures.Key(icon) : "";
             if (full != "") detail = "";   // over a picture there is only a reading, or what a tap has just done
@@ -1219,7 +1264,7 @@ namespace HoboDeck
                 }
             if (picture == null && full == "") picture = Icons.Get(icon);
             return string.Join("\t", "K", slot, id, Text.Field(label ?? TileKinds.Label(t), 30), Text.Field(value, 14),
-                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, t.Hold != null && TileKinds.CanHold(t.Kind) ? 1 : 0, t.Double != null && TileKinds.CanHold(t.Kind) ? 1 : 0);
+                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, own.Hold != null && TileKinds.CanHold(own.Kind) ? 1 : 0, own.Double != null && TileKinds.CanHold(own.Kind) ? 1 : 0);
         }
 
         static string Gb(double gb) { return gb.ToString(gb < 10 ? "0.0" : "0", CultureInfo.InvariantCulture); }

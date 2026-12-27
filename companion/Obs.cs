@@ -29,6 +29,98 @@ namespace HoboDeck
             public Dictionary<string, bool> Mutes = new Dictionary<string, bool>();
         }
 
+        // What the stream health tile can show.
+        public static readonly string[] HealthArgs = { "", "dropped", "bitrate", "fps", "disk" };
+        public static readonly string[] HealthNames = { "How the stream is doing", "Frames lost on the way", "Upload speed", "OBS frame rate", "Disk space left to record" };
+
+        // OBS's counters at one look. They only ever go up, until a new stream starts.
+        public class Sample
+        {
+            public DateTime At;
+            public bool Stream, Record, Reconnecting;
+            public double Bytes, Lost, Sent, Lagged, Drawn, Skipped, Encoded, Fps, DiskGb, Congestion;
+        }
+
+        readonly List<Sample> samples = new List<Sample>();   // the last 10 seconds, oldest first; also its own lock
+
+        static double Share(double part, double whole) { return whole > 0 ? 100 * part / whole : 0; }
+
+        // The stream's health now, from the first and last of the recent samples.
+        public static TileView Judge(Sample a, Sample z, string arg)
+        {
+            double seconds = (z.At - a.At).TotalSeconds;
+            double lost = Share(z.Lost - a.Lost, z.Sent - a.Sent), lagged = Share(z.Lagged - a.Lagged, z.Drawn - a.Drawn), skipped = Share(z.Skipped - a.Skipped, z.Encoded - a.Encoded);
+            double mbps = seconds > 0 ? (z.Bytes - a.Bytes) * 8 / 1e6 / seconds : 0;
+            string rate = mbps.ToString(mbps < 100 ? "0.0" : "0", CultureInfo.InvariantCulture), fps = Math.Round(z.Fps).ToString(CultureInfo.InvariantCulture);
+            var v = new TileView();
+            switch (arg)
+            {
+                case "dropped":
+                    if (!z.Stream) { v.Value = "--"; v.Detail = "Off air"; break; }
+                    v.Value = Share(z.Lost, z.Sent).ToString("0.0", CultureInfo.InvariantCulture) + "%";
+                    v.Detail = z.Lost.ToString("0", CultureInfo.InvariantCulture) + " frames lost";
+                    v.Lit = lost >= 1;
+                    break;
+                case "bitrate":
+                    v.Value = z.Stream && seconds > 0 ? rate : "--";
+                    v.Detail = !z.Stream ? "Off air" : z.Reconnecting ? "Reconnecting" : "Mb/s";
+                    v.Lit = z.Stream && z.Reconnecting;
+                    break;
+                case "fps":
+                    v.Value = fps;
+                    v.Detail = lagged + skipped >= 0.1 ? (lagged + skipped).ToString("0.0", CultureInfo.InvariantCulture) + "% missed" : "None missed";
+                    v.Lit = lagged >= 1 || skipped >= 1;
+                    break;
+                case "disk":
+                    v.Value = z.DiskGb.ToString(z.DiskGb < 10 ? "0.0" : "0", CultureInfo.InvariantCulture) + " GB";
+                    v.Detail = "Free";
+                    v.Lit = z.DiskGb < 5;
+                    break;
+                default:
+                    if (!z.Stream && !z.Record) { v.Value = "Off air"; break; }
+                    v.Lit = true;
+                    if (z.Stream && z.Reconnecting) { v.Value = "Offline"; v.Detail = "Reconnecting"; }
+                    else if (z.Stream && lost >= 1) { v.Value = "Dropping"; v.Detail = lost.ToString("0", CultureInfo.InvariantCulture) + "% lost: internet"; }
+                    else if (skipped >= 1) { v.Value = "Overload"; v.Detail = "Encoder too slow"; }
+                    else if (lagged >= 1) { v.Value = "Lagging"; v.Detail = "Graphics card busy"; }
+                    else if (z.Record && z.DiskGb < 2) { v.Value = "Disk full"; v.Detail = "Under 2 GB left"; }
+                    else if (z.Stream && z.Congestion >= 0.8) { v.Value = "Strained"; v.Detail = "Internet is slow"; }
+                    else { v.Lit = false; v.Value = "Good"; v.Detail = (z.Stream ? rate + " Mb/s, " : "Recording, ") + fps + " fps"; }
+                    break;
+            }
+            return v;
+        }
+
+        public TileView Health(string arg)
+        {
+            if (now == null) return new TileView { Value = "--", Detail = Short() };
+            lock (samples) return samples.Count == 0 ? new TileView { Value = "--" } : Judge(samples[0], samples[samples.Count - 1], arg);
+        }
+
+        // Called with each look while there is a stream health tile.
+        void Measure(Dictionary<string, object> stream, bool record)
+        {
+            Dictionary<string, object> r = Ask("GetStats");
+            Add(new Sample {
+                At = DateTime.UtcNow, Record = record, Stream = Flag(stream, "outputActive"), Reconnecting = Flag(stream, "outputReconnecting"),
+                Bytes = Number(stream, "outputBytes"), Lost = Number(stream, "outputSkippedFrames"), Sent = Number(stream, "outputTotalFrames"), Congestion = Number(stream, "outputCongestion"),
+                Lagged = Number(r, "renderSkippedFrames"), Drawn = Number(r, "renderTotalFrames"), Skipped = Number(r, "outputSkippedFrames"), Encoded = Number(r, "outputTotalFrames"),
+                Fps = Number(r, "activeFps"), DiskGb = Number(r, "availableDiskSpace") / 1024
+            });
+        }
+
+        internal void Add(Sample s)
+        {
+            lock (samples)
+            {
+                // A new stream starts counting again.
+                Sample last = samples.Count == 0 ? null : samples[samples.Count - 1];
+                if (last != null && (s.Stream != last.Stream || s.Bytes < last.Bytes || s.Sent < last.Sent || s.Lost < last.Lost || s.Drawn < last.Drawn || s.Lagged < last.Lagged || s.Encoded < last.Encoded || s.Skipped < last.Skipped)) samples.Clear();
+                samples.RemoveAll(x => (s.At - x.At).TotalSeconds > 10);
+                samples.Add(s);
+            }
+        }
+
         class Refused : Exception { public int Code; public Refused(int code, string why) : base(why) { Code = code; } }
 
         readonly Config config;
@@ -83,6 +175,7 @@ namespace HoboDeck
                 finally
                 {
                     now = null;
+                    lock (samples) samples.Clear();
                     lock (gate) { if (socket != null) socket.Dispose(); socket = null; }
                 }
                 if (wrong && logged != status) Log.Write("obs: " + (logged = status));
@@ -135,13 +228,15 @@ namespace HoboDeck
         void Look()
         {
             var s = new State();
-            Dictionary<string, object> r = Ask("GetStreamStatus");
+            Dictionary<string, object> r = Ask("GetStreamStatus"), stream = r;
             s.Stream = Flag(r, "outputActive");
             s.StreamMs = Number(r, "outputDuration");
             r = Ask("GetRecordStatus");
             s.Record = Flag(r, "outputActive");
             s.Paused = Flag(r, "outputPaused");
             s.RecordMs = Number(r, "outputDuration");
+            if (config.PagesNow.Exists(p => p.Has(t => t.Kind == "obshealth"))) Measure(stream, s.Record);
+            else lock (samples) samples.Clear();
             // OBS refuses these when the feature is not set up.
             try { s.Buffer = Flag(Ask("GetReplayBufferStatus"), "outputActive"); } catch (Refused) { }
             try { s.Cam = Flag(Ask("GetVirtualCamStatus"), "outputActive"); } catch (Refused) { }

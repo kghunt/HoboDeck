@@ -1,20 +1,20 @@
-**Three new tiles for games, and a double tap for every tile.**
+**Stream health, lights, and tile packs you can add from a GitHub link.**
 
 **On Windows**
 
-- **Game server:** shows who is on a server, its map and whether there is room. Pick from the servers Steam remembers, listed by game and name, or type an address. Tap to join through Steam.
-- **FPS:** the frame rate of the game you are playing, its 1% low or its frame time. There is nothing to install, and it does not touch the game.
-- **Game data:** speed, gear, fuel, health, ammo, score and more from *Counter-Strike 2*, *Euro Truck* and *American Truck Simulator*, *Forza*, *BeamNG.drive*, *Live for Speed*, *Assetto Corsa* and *Elite Dangerous*. Some need setting up once: click **Set up games...**.
-- **Double tap:** give a tile a third action, beside **When tapped** and **When held**. Only tiles that have one wait a moment to see if a second tap is coming.
-- **Remove or rename a deck** from the list on the **Tiles** tab, even one that is not plugged in.
+- **Hold and double tap show what they did.** The tile turns into that action for a moment, with its name, icon and result, so you no longer have to remember what you set.
+- **Stream health:** says whether your OBS stream or recording is losing frames, and whether it is your internet, the encoder or the graphics card. It can also show dropped frames, upload speed, frame rate or free disk space.
+- **Lights:** switch and dim Philips Hue, Elgato Key Light, WLED and Govee lights. Find them once with **Connections > Lights setup...**.
+- **Tile packs:** add tiles other people have made by pasting a GitHub link. You see what a pack connects to before you add it. Packs have no code in them: they cannot run programs, press keys or read your files. Two to start with are for [GitHub](https://github.com/kghunt/HoboDeck/tree/main/packs/github) and [Minecraft servers](https://github.com/kghunt/HoboDeck/tree/main/packs/minecraft), and you can [make your own](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md).
+- Searching the **Help** tab finds the right page more often.
 
-**Double tap needs firmware 21 on the deck.** HoboDeck offers it once it has updated itself: click the notification with the deck connected. There are no buttons to press from firmware 13 onwards. The new tiles work without it.
+The deck needs no new firmware for any of this.
 
-Joining a server from the tile, and game data from a real game, have not been tried yet; they were tested with made-up data. If one does not work for you, please [say](https://github.com/kghunt/HoboDeck/issues) which game it was.
+Lights have only been tested with simulated ones, and stream health has not been seen during a live stream yet. If something does not work for you, please [say so](https://github.com/kghunt/HoboDeck/issues), with the make of light.
 
 **On Linux**
 
-- Tiles can have a **double tap** too, with firmware 21. The three new tiles are only on Windows for now.
+- Nothing has changed in this version. The new tiles are only on Windows for now.
 
 **To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 

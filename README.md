@@ -35,10 +35,12 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 - **Twitch:** viewers, followers, clips, stream markers and chat messages.
 - **Automation:** smart tiles that do one thing or another (if OBS is open, save a replay, otherwise open it), macros you can record, on/off toggles and webhooks for IFTTT, Discord and more.
 - **Pages for apps and games** that show themselves when one is in use.
+- **Lights** from Philips Hue, Elgato, WLED and Govee, switched and dimmed from a tile.
+- **Tile packs:** add tiles other people have made from a GitHub link, or [make your own](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md).
 - **Page files** to back up your pages, move to another PC or share one with a friend.
 - **Several decks** at once, each with its own pages.
 - **Wi-Fi:** put the deck anywhere with a USB charger, with an encrypted link to your PC (Windows app).
-- **OBS:** stream, record, save replays, switch scenes and mute sources, with live status.
+- **OBS:** stream, record, save replays, switch scenes and mute sources, with live status and stream health.
 - **Discord:** call volumes, mute and a one-tap **Whisper**, plus the current game's volume, with your volumes
   remembered per person.
 - Updates itself from this repository, including the deck's firmware.
@@ -160,6 +162,7 @@ on at the top left; each has [its own pages](#several-decks).
 - **Hold:** click **When held** to choose a second thing for a tile to do when you hold it for a moment, such as **Next
   track** on **Now playing**. The deck marks those tiles in the corner. Volume tiles already mute when held.
 - **Double tap:** click **Double tap** to choose one more thing, for two quick taps. The deck marks those tiles with two dots. On such a tile, a single tap takes about a third of a second to act, while the deck waits to see if another follows. Other tiles stay instant.
+- When you hold or double-tap a tile, it shows the name and icon of what that did for a moment.
 - Icons and hold need firmware 16, and double tap needs firmware 21, which this version offers to install.
 - **Examples...:** webhook, macro, toggle, value, open and ping squares have a link above their box with
   ready-made settings (Home Assistant, Discord channel webhooks, IFTTT, ntfy, weather, game chat macros and
@@ -184,6 +187,7 @@ zero).
 | **Game server** | How many people are on a server and which map it is running. Tap to join. Windows only. See [Game servers](#game-servers). |
 | **FPS** | The frame rate of the game you are playing, its 1% low, or the time each frame takes. Windows only. See [Frame rate](#frame-rate). |
 | **Game data** | Speed, gear, fuel, health, ammo, score and more, from games that share them. Windows only. See [Game data](#game-data). |
+| **Stream health** | Whether your stream is losing frames and why, from OBS. Windows only. See [OBS](#obs). |
 | **Value from a web address or file** | Line 1: an `https://` address or a file path. Line 2: the JSON path of the value, such as `current.temperature_2m` or `players[0].score`. Line 3 (optional): one for the line under it. With no paths it shows the first line of the text. Web addresses are fetched every 10 seconds, files read every 2. |
 
 ### Buttons
@@ -197,6 +201,8 @@ zero).
 | **App volume** | One app's volume: tap the top half for louder, the bottom for quieter, hold to mute. Choose an app, or let it follow whichever browser or music app is playing. A browser has one volume for all its tabs. |
 | **Game volume** | The game you are playing, as on the Discord page: tap the top half for louder, the bottom for quieter, hold to mute. |
 | **OBS** | Streaming, recording, pause, replay buffer, virtual camera, a scene or an audio source's mute. See [OBS](#obs). |
+| **Light** | Switches or dims a Philips Hue, Elgato, WLED or Govee light. Windows only. See [Lights](#lights). |
+| **Tile pack** | A tile made by someone else, added from a GitHub link. Windows only. See [Tile packs](#tile-packs). |
 | **Home Assistant** | A light, switch, scene, script or sensor. See [Home Assistant](#home-assistant). |
 | **Twitch** | Viewers, followers, a clip, a marker or a chat message. See [Twitch](#twitch). |
 | **Steam** | Plays or closes a game you pick from a list, and shows your last games, updates, friends and more. See [Steam](#steam). |
@@ -259,6 +265,19 @@ whoever started it. No plugin is needed.
   [Saving replays](#saving-replays-with-obs).
 - **Scene** tiles light up for the scene on show, and **Mute** tiles while the source is muted.
 
+The **Stream health** tile shows **Good** with your upload speed and frame rate, and lights up when something goes wrong:
+
+| It says | What it means |
+| --- | --- |
+| **Dropping** | Frames are being lost on the way to the site. Your internet cannot keep up: lower the bitrate. |
+| **Overload** | The encoder is too slow. Use your graphics card's encoder, or a faster preset. |
+| **Lagging** | The graphics card is too busy to draw OBS's picture. Limit the game's frame rate. |
+| **Strained** | The connection is only just keeping up. |
+| **Offline** | OBS has lost the connection and is trying again. |
+| **Disk full** | You are recording with less than 2 GB left. |
+
+It looks at the last 10 seconds. It can show just the lost frames, upload speed, OBS's frame rate or the disk space left instead.
+
 If you rename a scene or source in OBS, choose it again in the tile.
 
 ### Saving replays with OBS
@@ -290,6 +309,44 @@ To have it ready whenever Windows starts:
 
 On an AMD graphics card, **Instant Replay** in AMD's own software does the same without OBS: the **Keyboard shortcut** tile
 has its shortcut in the list. So does Xbox Game Bar's **Record that**.
+
+### Lights
+
+HoboDeck can switch and dim these itself, over your home network, with no account:
+
+| Lights | Before you start |
+| --- | --- |
+| **Philips Hue** | Needs a Hue Bridge. You press its round button once, when HoboDeck asks. Rooms, zones and single lights are listed. |
+| **Elgato Key Light** and others in that range | Nothing. |
+| **WLED** | Nothing. |
+| **Govee** | Turn on **LAN Control** in the light's settings in Govee's app. Not all of its lights have it. |
+
+1. Open **Connections > Lights setup...** and click **Find lights**.
+2. Set a square to **Light**, pick the light, and choose what a tap does: on or off, brighter, dimmer or a set brightness.
+3. Set **When held** or **Double tap** to **Light** too if you like, for example to dim it.
+
+If a light is not found, type its IP address into the same window. The PC and the lights must be on the same network, and a
+guest network usually keeps them apart. Colours and scenes are not included; [Home Assistant](#home-assistant) can do those,
+and works with many other makes.
+
+### Tile packs
+
+Windows only. A tile pack is a set of tiles someone has made for a website or device, shared on GitHub.
+
+1. Open **Connections > Tile packs setup...**, paste the pack's link and click **Add...**
+2. Check what it connects to, and choose **Yes** if you are happy with it. Type any settings it asks for.
+3. Set a square to **Tile pack** and choose one of its tiles.
+
+Two to start with:
+
+- `https://github.com/kghunt/HoboDeck/tree/main/packs/github`: stars, open issues and the latest release of a repository.
+- `https://github.com/kghunt/HoboDeck/tree/main/packs/minecraft`: who is on a Minecraft Java server.
+
+A pack has no code in it. It cannot run programs, press keys or read your files, and it can only connect to the places
+you were shown. It never changes by itself: **Check for update** shows you the new one first. Still, whatever you type into a pack's
+settings is sent to the places it lists, so only give a key to a pack you trust.
+
+To make your own, see [Making a tile pack](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md).
 
 ### Home Assistant
 
@@ -545,7 +602,7 @@ To correct it, exit the tray app and edit `hobodeck.json`: add exe names without
 ## Privacy
 
 Everything stays on your PC, in `hobodeck.json` beside the exe: your settings, tiles, the volumes you set, and
-your Discord Client Secret, OBS password, Home Assistant and Twitch tokens and calendar addresses (encrypted for your
+your Discord Client Secret, OBS password, Home Assistant and Twitch tokens, Hue key, tile pack settings and calendar addresses (encrypted for your
 Windows account). Headers in webhook tiles, such as tokens, are
 saved as you typed them. With call audio on, your microphone
 goes only to the virtual cable; nothing is recorded. HoboDeck only goes online for:
@@ -553,6 +610,8 @@ goes only to the virtual cable; nothing is recorded. HoboDeck only goes online f
 - Discord, through the Discord app on your PC;
 - OBS, at the address in OBS setup, which is this PC unless you change it;
 - Home Assistant and Twitch, if you set them up, and the calendar addresses you give it;
+- the places your tile packs connect to, which you are shown before you add one, and GitHub to get the pack;
+- your lights, if you set them up, over your home network only;
 - [Open-Meteo](https://open-meteo.com), for weather tiles: it is sent the town you search for and its position;
 - Steam, for tiles that show how many people are playing a game: it is sent the game's number and nothing about you;
 - the servers you choose for game server tiles, which you also join when you tap;

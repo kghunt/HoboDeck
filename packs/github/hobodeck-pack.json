@@ -1,0 +1,49 @@
+{
+  "name": "GitHub",
+  "about": "Stars, open issues and the latest release of a public repository.",
+  "sites": ["api.github.com"],
+  "tiles": [
+    {
+      "id": "stars",
+      "name": "Stars",
+      "label": "Stars",
+      "icon": "g:E734",
+      "asks": "the repository, such as kghunt/HoboDeck",
+      "show": {
+        "url": "https://api.github.com/repos/{{text}}",
+        "every": 900,
+        "label": "[[name]]",
+        "value": "[[stargazers_count|k]]",
+        "detail": "stars, [[forks_count|k]] forks"
+      }
+    },
+    {
+      "id": "issues",
+      "name": "Open issues",
+      "label": "Issues",
+      "icon": "g:E7BA",
+      "asks": "the repository, such as kghunt/HoboDeck",
+      "show": {
+        "url": "https://api.github.com/repos/{{text}}",
+        "every": 900,
+        "label": "[[name]]",
+        "value": "[[open_issues_count|0]]",
+        "detail": "open issues",
+        "lit": "open_issues_count"
+      }
+    },
+    {
+      "id": "release",
+      "name": "Latest release",
+      "label": "Release",
+      "icon": "g:E896",
+      "asks": "the repository, such as kghunt/HoboDeck",
+      "show": {
+        "url": "https://api.github.com/repos/{{text}}/releases/latest",
+        "every": 1800,
+        "value": "[[tag_name]]",
+        "detail": "[[name]]"
+      }
+    }
+  ]
+}

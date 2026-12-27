@@ -20,7 +20,7 @@ namespace HoboDeck
         static bool Private(TileDef t) { return (t.Kind == "webhook" || t.Kind == "web" || t.Kind == "macro" || t.Kind == "toggle") && !string.IsNullOrWhiteSpace(t.Arg); }
 
         // Tiles that do something to the PC, or send something from it.
-        static bool Acts(TileDef t) { return (t.Kind == "open" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "keys" || t.Kind == "webhook") && !string.IsNullOrWhiteSpace(t.Arg); }
+        static bool Acts(TileDef t) { return (t.Kind == "open" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "keys" || t.Kind == "webhook" || t.Kind == "pack") && !string.IsNullOrWhiteSpace(t.Arg); }
 
         public static List<TileDef> PrivateTiles(List<TilePage> pages) { return All(pages, Private); }
         public static List<TileDef> ActingTiles(List<TilePage> pages) { return All(pages, Acts); }

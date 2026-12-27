@@ -166,6 +166,8 @@ namespace HoboDeck
         public readonly GameServers Servers = new GameServers();
         public readonly GameData Data = new GameData();
         public readonly Fps Fps = new Fps();
+        public readonly Lights Lights;
+        public readonly Packs Packs;
 
         public Services(Config config)
         {
@@ -173,13 +175,15 @@ namespace HoboDeck
             Home = new HomeAssistant(config);
             Twitch = new Twitch(config);
             Epic = new Epic(config);
+            Lights = new Lights(config);
+            Packs = new Packs(config);
         }
 
-        public static bool Has(string kind) { return kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch" || kind == "steam" || kind == "epic" || kind == "server" || kind == "fps" || kind == "gamedata"; }
+        public static bool Has(string kind) { return kind == "light" || kind == "pack" || kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch" || kind == "steam" || kind == "epic" || kind == "server" || kind == "fps" || kind == "gamedata"; }
 
         public static bool Tappable(TileDef t)
         {
-            return t.Kind == "playing" || t.Kind == "epic" || t.Kind == "server" || (t.Kind == "ha" && HomeAssistant.Tappable(t.Arg)) || (t.Kind == "twitch" && Twitch.Tappable(t.Arg)) || (t.Kind == "steam" && Steam.Tappable(t.Arg));
+            return t.Kind == "light" || (t.Kind == "pack" && Packs.Tappable(t.Arg)) || t.Kind == "playing" || t.Kind == "epic" || t.Kind == "server" || (t.Kind == "ha" && HomeAssistant.Tappable(t.Arg)) || (t.Kind == "twitch" && Twitch.Tappable(t.Arg)) || (t.Kind == "steam" && Steam.Tappable(t.Arg));
         }
 
         public TileView Describe(TileDef t)
@@ -193,6 +197,8 @@ namespace HoboDeck
                 case "steam": return Steam.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
                 case "epic": return Epic.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
                 case "server": return Servers.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
+                case "light": return Lights.Describe(t.Arg);
+                case "pack": return Packs.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
                 case "fps": return Fps.Describe(t.Arg);
                 case "gamedata": return Data.Describe(t.Arg);
                 default: return Twitch.Describe(t.Arg);
@@ -202,7 +208,7 @@ namespace HoboDeck
         // Returns a short note to show for a moment, or null.
         public string Tap(TileDef t)
         {
-            try { return t.Kind == "playing" ? Playing.Tap() : t.Kind == "ha" ? Home.Tap(t.Arg) : t.Kind == "twitch" ? Twitch.Tap(t.Arg) : null; }
+            try { return t.Kind == "playing" ? Playing.Tap() : t.Kind == "ha" ? Home.Tap(t.Arg) : t.Kind == "light" ? Lights.Tap(t.Arg) : t.Kind == "pack" ? Packs.Tap(t.Arg) : t.Kind == "twitch" ? Twitch.Tap(t.Arg) : null; }
             catch (Exception e)
             {
                 string why = Http.Why(e);

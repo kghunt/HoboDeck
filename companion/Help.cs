@@ -63,6 +63,8 @@ namespace HoboDeck
                 case "ctemp": case "fan": return "cpu-temperature-and-fans";
                 case "cpu": case "ram": case "gpu": case "vram": case "gtemp": case "ping": case "clock": case "date": case "net": case "web": case "weather": return "readings";
                 case "calendar": return "calendar";
+                case "light": return "lights";
+                case "pack": return "tile-packs";
                 case "ha": return "home-assistant";
                 case "twitch": return "twitch";
                 case "steam": return "steam";
@@ -70,7 +72,7 @@ namespace HoboDeck
                 case "server": return "game-servers";
                 case "fps": return "frame-rate";
                 case "gamedata": return "game-data";
-                case "obs": return "obs";
+                case "obs": case "obshealth": return "obs";
                 case "sound": case "soundstop": return "sounds";
                 case "calllive": case "callmic": case "callsnd": return "call-audio";
                 case "whisper": case "dmic": return "the-discord-page";
@@ -322,8 +324,8 @@ namespace HoboDeck
         {
             string title = t.Title.ToLowerInvariant(), body = t.Body.ToLowerInvariant(), phrase = string.Join(" ", words);
             // A row of a table named after it explains it.
-            bool row = Regex.IsMatch(body, @"^\| \*\*[^|]*" + Regex.Escape(phrase), RegexOptions.Multiline);
-            return (row ? 15 : 0) + words.Count(title.Contains) * 20 + (title == phrase ? 100 : 0) + Regex.Matches(body, Regex.Escape(phrase)).Count * 3;
+            bool row = Regex.IsMatch(body, @"^\| \*\*[^|]*(?<!\w)" + Regex.Escape(phrase), RegexOptions.Multiline);
+            return (row ? 15 : 0) + words.Count(title.Contains) * 20 + (title == phrase ? 100 : 0) + Regex.Matches(body, @"(?<!\w)" + Regex.Escape(phrase)).Count * 3;
         }
 
         void ShowPage()

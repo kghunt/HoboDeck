@@ -1,0 +1,21 @@
+{
+  "name": "Minecraft server",
+  "about": "Who is on a Minecraft Java server, from mcsrvstat.us.",
+  "sites": ["api.mcsrvstat.us"],
+  "tiles": [
+    {
+      "id": "players",
+      "name": "Players online",
+      "label": "Minecraft",
+      "icon": "g:E7FC",
+      "asks": "the server's address, such as mc.hypixel.net",
+      "show": {
+        "url": "https://api.mcsrvstat.us/3/{{text}}",
+        "every": 300,
+        "value": "[[players.online|k]]",
+        "detail": "of [[players.max|k]] players",
+        "lit": "online"
+      }
+    }
+  ]
+}
