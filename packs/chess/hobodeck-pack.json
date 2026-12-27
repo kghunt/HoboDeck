@@ -1,0 +1,88 @@
+{
+  "name": "Chess ratings",
+  "about": "A player's rating on Chess.com or Lichess.",
+  "sites": [
+    "api.chess.com",
+    "lichess.org"
+  ],
+  "tiles": [
+    {
+      "id": "chesscom-rapid",
+      "name": "Chess.com rapid",
+      "label": "Rapid",
+      "icon": "g:E734",
+      "asks": "the player's Chess.com name",
+      "show": {
+        "url": "https://api.chess.com/pub/player/{{text}}/stats",
+        "every": 900,
+        "value": "[[chess_rapid.last.rating|0]]",
+        "detail": "Best [[chess_rapid.best.rating|0]]"
+      }
+    },
+    {
+      "id": "chesscom-blitz",
+      "name": "Chess.com blitz",
+      "label": "Blitz",
+      "icon": "g:E734",
+      "asks": "the player's Chess.com name",
+      "show": {
+        "url": "https://api.chess.com/pub/player/{{text}}/stats",
+        "every": 900,
+        "value": "[[chess_blitz.last.rating|0]]",
+        "detail": "Best [[chess_blitz.best.rating|0]]"
+      }
+    },
+    {
+      "id": "chesscom-bullet",
+      "name": "Chess.com bullet",
+      "label": "Bullet",
+      "icon": "g:E734",
+      "asks": "the player's Chess.com name",
+      "show": {
+        "url": "https://api.chess.com/pub/player/{{text}}/stats",
+        "every": 900,
+        "value": "[[chess_bullet.last.rating|0]]",
+        "detail": "Best [[chess_bullet.best.rating|0]]"
+      }
+    },
+    {
+      "id": "lichess-rapid",
+      "name": "Lichess rapid",
+      "label": "Rapid",
+      "icon": "g:E734",
+      "asks": "the player's Lichess name",
+      "show": {
+        "url": "https://lichess.org/api/user/{{text}}",
+        "every": 900,
+        "value": "[[perfs.rapid.rating|0]]",
+        "detail": "[[perfs.rapid.games|k]] games"
+      }
+    },
+    {
+      "id": "lichess-blitz",
+      "name": "Lichess blitz",
+      "label": "Blitz",
+      "icon": "g:E734",
+      "asks": "the player's Lichess name",
+      "show": {
+        "url": "https://lichess.org/api/user/{{text}}",
+        "every": 900,
+        "value": "[[perfs.blitz.rating|0]]",
+        "detail": "[[perfs.blitz.games|k]] games"
+      }
+    },
+    {
+      "id": "lichess-bullet",
+      "name": "Lichess bullet",
+      "label": "Bullet",
+      "icon": "g:E734",
+      "asks": "the player's Lichess name",
+      "show": {
+        "url": "https://lichess.org/api/user/{{text}}",
+        "every": 900,
+        "value": "[[perfs.bullet.rating|0]]",
+        "detail": "[[perfs.bullet.games|k]] games"
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "Discord server",
+  "about": "How many people are online in a Discord server that has its widget turned on.",
+  "sites": [
+    "discord.com"
+  ],
+  "tiles": [
+    {
+      "id": "online",
+      "name": "People online",
+      "label": "Discord server",
+      "icon": "g:E716",
+      "asks": "the server's ID, a long number",
+      "show": {
+        "url": "https://discord.com/api/guilds/{{text}}/widget.json",
+        "every": 120,
+        "label": "[[name]]",
+        "value": "[[presence_count|k]]",
+        "detail": "online"
+      }
+    }
+  ]
+}

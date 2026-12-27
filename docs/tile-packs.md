@@ -10,7 +10,7 @@ To share one, put the file in a public GitHub repository, at the top or in a fol
 To try yours first, paste the file's full path into the same box instead, such as `C:\packs\mine\hobodeck-pack.json`.
 After changing it, use **Check for update**. HoboDeck says what is wrong if it cannot read the file.
 
-Two to copy from: [GitHub](../packs/github/hobodeck-pack.json) and [Minecraft server](../packs/minecraft/hobodeck-pack.json).
+There are [several to copy from](../packs/README.md), such as [GitHub](../packs/github/hobodeck-pack.json).
 
 ## An example
 

@@ -1,0 +1,76 @@
+{
+  "name": "Space weather",
+  "about": "Solar and radio conditions for radio amateurs and aurora watchers, from NOAA.",
+  "sites": [
+    "services.swpc.noaa.gov"
+  ],
+  "tiles": [
+    {
+      "id": "flux",
+      "name": "Solar flux",
+      "label": "Solar flux",
+      "icon": "g:E706",
+      "show": {
+        "url": "https://services.swpc.noaa.gov/products/summary/10cm-flux.json",
+        "every": 1800,
+        "value": "[[[0].flux|0]]",
+        "detail": "SFI"
+      }
+    },
+    {
+      "id": "wind",
+      "name": "Solar wind speed",
+      "label": "Solar wind",
+      "icon": "g:E706",
+      "show": {
+        "url": "https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json",
+        "every": 300,
+        "value": "[[[0].proton_speed|0]]",
+        "detail": "km/s",
+        "lit": {
+          "value": "[0].proton_speed",
+          "above": 600
+        }
+      }
+    },
+    {
+      "id": "blackout",
+      "name": "Radio blackout",
+      "label": "Radio blackout",
+      "icon": "g:E706",
+      "show": {
+        "url": "https://services.swpc.noaa.gov/products/noaa-scales.json",
+        "every": 300,
+        "value": "R[[0.R.Scale]]",
+        "detail": "[[0.R.Text]]",
+        "lit": "0.R.Scale"
+      }
+    },
+    {
+      "id": "radiation",
+      "name": "Radiation storm",
+      "label": "Radiation storm",
+      "icon": "g:E706",
+      "show": {
+        "url": "https://services.swpc.noaa.gov/products/noaa-scales.json",
+        "every": 300,
+        "value": "S[[0.S.Scale]]",
+        "detail": "[[0.S.Text]]",
+        "lit": "0.S.Scale"
+      }
+    },
+    {
+      "id": "geomagnetic",
+      "name": "Geomagnetic storm",
+      "label": "Geomagnetic storm",
+      "icon": "g:E706",
+      "show": {
+        "url": "https://services.swpc.noaa.gov/products/noaa-scales.json",
+        "every": 300,
+        "value": "G[[0.G.Scale]]",
+        "detail": "[[0.G.Text]]",
+        "lit": "0.G.Scale"
+      }
+    }
+  ]
+}

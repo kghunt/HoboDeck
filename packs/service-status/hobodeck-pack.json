@@ -1,0 +1,73 @@
+{
+  "name": "Service status",
+  "about": "Whether Discord, Twitch, Epic Games, GitHub or Cloudflare is having problems. Lights up while an incident is open.",
+  "sites": [
+    "discordstatus.com",
+    "status.twitch.com",
+    "status.epicgames.com",
+    "www.githubstatus.com",
+    "www.cloudflarestatus.com"
+  ],
+  "tiles": [
+    {
+      "id": "discord",
+      "name": "Discord",
+      "label": "Discord",
+      "icon": "g:E9D9",
+      "show": {
+        "url": "https://discordstatus.com/api/v2/summary.json",
+        "every": 180,
+        "detail": "Problems: [[status.indicator]]",
+        "lit": "incidents[0].id"
+      }
+    },
+    {
+      "id": "twitch",
+      "name": "Twitch",
+      "label": "Twitch",
+      "icon": "g:E9D9",
+      "show": {
+        "url": "https://status.twitch.com/api/v2/summary.json",
+        "every": 180,
+        "detail": "Problems: [[status.indicator]]",
+        "lit": "incidents[0].id"
+      }
+    },
+    {
+      "id": "epic",
+      "name": "Epic Games",
+      "label": "Epic Games",
+      "icon": "g:E9D9",
+      "show": {
+        "url": "https://status.epicgames.com/api/v2/summary.json",
+        "every": 180,
+        "detail": "Problems: [[status.indicator]]",
+        "lit": "incidents[0].id"
+      }
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "label": "GitHub",
+      "icon": "g:E9D9",
+      "show": {
+        "url": "https://www.githubstatus.com/api/v2/summary.json",
+        "every": 180,
+        "detail": "Problems: [[status.indicator]]",
+        "lit": "incidents[0].id"
+      }
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "label": "Cloudflare",
+      "icon": "g:E9D9",
+      "show": {
+        "url": "https://www.cloudflarestatus.com/api/v2/summary.json",
+        "every": 180,
+        "detail": "Problems: [[status.indicator]]",
+        "lit": "incidents[0].id"
+      }
+    }
+  ]
+}

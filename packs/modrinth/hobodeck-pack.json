@@ -1,0 +1,23 @@
+{
+  "name": "Modrinth",
+  "about": "Downloads and followers of a mod or pack on Modrinth.",
+  "sites": [
+    "api.modrinth.com"
+  ],
+  "tiles": [
+    {
+      "id": "downloads",
+      "name": "Mod downloads",
+      "label": "Modrinth",
+      "icon": "g:E896",
+      "asks": "the mod's name as it is in its link, such as sodium",
+      "show": {
+        "url": "https://api.modrinth.com/v2/project/{{text}}",
+        "every": 900,
+        "label": "[[title]]",
+        "value": "[[downloads|k]]",
+        "detail": "[[followers|k]] followers"
+      }
+    }
+  ]
+}

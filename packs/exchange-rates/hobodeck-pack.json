@@ -1,0 +1,23 @@
+{
+  "name": "Exchange rates",
+  "about": "What one currency is worth in another, from frankfurter.dev. Updated on working days.",
+  "sites": [
+    "api.frankfurter.dev"
+  ],
+  "tiles": [
+    {
+      "id": "rate",
+      "name": "Exchange rate",
+      "label": "Exchange rate",
+      "icon": "g:E8AB",
+      "asks": "the two currencies, such as GBP/EUR",
+      "show": {
+        "url": "https://api.frankfurter.dev/v2/rate/{{text}}",
+        "every": 3600,
+        "label": "[[base]] to [[quote]]",
+        "value": "[[rate|0.0000]]",
+        "detail": "[[date]]"
+      }
+    }
+  ]
+}

@@ -337,10 +337,8 @@ Windows only. A tile pack is a set of tiles someone has made for a website or de
 2. Check what it connects to, and choose **Yes** if you are happy with it. Type any settings it asks for.
 3. Set a square to **Tile pack** and choose one of its tiles.
 
-Two to start with:
-
-- `https://github.com/kghunt/HoboDeck/tree/main/packs/github`: stars, open issues and the latest release of a repository.
-- `https://github.com/kghunt/HoboDeck/tree/main/packs/minecraft`: who is on a Minecraft Java server.
+The [list of packs](https://github.com/kghunt/HoboDeck/tree/main/packs) has some to start with, with links to copy: service status, GitHub,
+Minecraft servers, Modrinth, chess ratings, exchange rates, Discord servers and space weather.
 
 A pack has no code in it. It cannot run programs, press keys or read your files, and it can only connect to the places
 you were shown. It never changes by itself: **Check for update** shows you the new one first. Still, whatever you type into a pack's
