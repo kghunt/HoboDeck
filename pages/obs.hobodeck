@@ -1,0 +1,53 @@
+{
+ "HoboDeck": "1.35",
+ "Pages": [
+  {
+   "Name": "OBS",
+   "Games": "obs64.exe, obs",
+   "Tiles": [
+    {
+     "Kind": "obs",
+     "Label": "Stream",
+     "Arg": "stream",
+     "Colour": 3,
+     "Icon": "auto"
+    },
+    {
+     "Kind": "obs",
+     "Label": "Record",
+     "Arg": "record",
+     "Colour": 3,
+     "Icon": "auto"
+    },
+    {
+     "Kind": "obs",
+     "Label": "Pause recording",
+     "Arg": "pause",
+     "Colour": 2,
+     "Icon": "auto"
+    },
+    {
+     "Kind": "obs",
+     "Label": "Replay buffer",
+     "Arg": "buffer",
+     "Colour": 0,
+     "Icon": "auto"
+    },
+    {
+     "Kind": "obs",
+     "Label": "Save replay",
+     "Arg": "replay",
+     "Colour": 1,
+     "Icon": "auto"
+    },
+    {
+     "Kind": "obshealth",
+     "Label": "Stream health",
+     "Arg": "",
+     "Colour": 4,
+     "Icon": ""
+    }
+   ]
+  }
+ ]
+}

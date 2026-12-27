@@ -1,0 +1,104 @@
+{
+ "HoboDeck": "1.35",
+ "Pages": [
+  {
+   "Name": "Chrome",
+   "Games": "chrome.exe",
+   "Tiles": [
+    {
+     "Kind": "keys",
+     "Label": "Back",
+     "Arg": "Alt+Left",
+     "Colour": 0,
+     "Icon": "g:E76B"
+    },
+    {
+     "Kind": "keys",
+     "Label": "Forward",
+     "Arg": "Alt+Right",
+     "Colour": 0,
+     "Icon": "g:E76C"
+    },
+    {
+     "Kind": "keys",
+     "Label": "New tab",
+     "Arg": "Ctrl+T",
+     "Colour": 1,
+     "Icon": "g:E710",
+     "Hold": {
+      "Kind": "keys",
+      "Label": "Reopen closed tab",
+      "Arg": "Ctrl+Shift+T",
+      "Colour": 1,
+      "Icon": "g:E7A7"
+     }
+    },
+    {
+     "Kind": "keys",
+     "Label": "Reload",
+     "Arg": "F5",
+     "Colour": 0,
+     "Icon": "g:E72C",
+     "Hold": {
+      "Kind": "keys",
+      "Label": "Reload fully",
+      "Arg": "Ctrl+Shift+R",
+      "Colour": 0,
+      "Icon": "g:E72C"
+     }
+    },
+    {
+     "Kind": "appvol",
+     "Label": "Chrome volume",
+     "Arg": "chrome.exe",
+     "Colour": 4,
+     "Icon": ""
+    },
+    {
+     "Kind": "submenu",
+     "Label": "More",
+     "Arg": "page",
+     "Colour": 2,
+     "Icon": "g:E774",
+     "Sub": [
+      {
+       "Kind": "keys",
+       "Label": "Next tab",
+       "Arg": "Ctrl+Tab",
+       "Colour": 2,
+       "Icon": "g:E8AB"
+      },
+      {
+       "Kind": "keys",
+       "Label": "Find",
+       "Arg": "Ctrl+F",
+       "Colour": 2,
+       "Icon": "g:E721"
+      },
+      {
+       "Kind": "keys",
+       "Label": "Downloads",
+       "Arg": "Ctrl+J",
+       "Colour": 2,
+       "Icon": "g:E896"
+      },
+      {
+       "Kind": "keys",
+       "Label": "Full screen",
+       "Arg": "F11",
+       "Colour": 2,
+       "Icon": "g:E740"
+      },
+      {
+       "Kind": "keys",
+       "Label": "Close tab",
+       "Arg": "Ctrl+W",
+       "Colour": 2,
+       "Icon": "g:E711"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

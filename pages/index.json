@@ -1,0 +1,32 @@
+{
+ "Pages": [
+  {
+   "Name": "Autodesk Fusion",
+   "File": "fusion.hobodeck",
+   "On": [
+    "windows"
+   ],
+   "About": "Modelling tools, with the sketch tools under Sketch. Hold Line for Construction, Dimension for Project, Trim for Offset and Undo for Redo. For Fusion's usual shortcuts. They do nothing while you are typing in one of its boxes."
+  },
+  {
+   "Name": "Google Chrome",
+   "File": "chrome.hobodeck",
+   "About": "Tabs, reload and Chrome's own volume. Hold New tab to reopen the last one you closed, and Reload to fetch everything again."
+  },
+  {
+   "Name": "OBS Studio",
+   "File": "obs.hobodeck",
+   "About": "Streaming, recording and replays, with how the stream is doing. Set up OBS on the Connections tab first."
+  },
+  {
+   "Name": "SolidCraft",
+   "File": "solidcraft.hobodeck",
+   "About": "Modelling, sketch and view tools. Hold Press Pull for Hole, Line for Construction, Dimension for Project, Trim for Offset, Front for Back and Top for Bottom. For its usual shortcuts."
+  },
+  {
+   "Name": "Visual Studio Code",
+   "File": "vscode.hobodeck",
+   "About": "Find things, run and debug. Hold Start to run without debugging, and Breakpoint to step into. For VS Code's usual shortcuts."
+  }
+ ]
+}

@@ -1,0 +1,155 @@
+{
+ "HoboDeck": "1.35",
+ "Pages": [
+  {
+   "Name": "Fusion",
+   "Games": "Fusion360.exe",
+   "Tiles": [
+    {
+     "Kind": "keys",
+     "Label": "Extrude",
+     "Arg": "E",
+     "Colour": 0,
+     "Icon": ""
+    },
+    {
+     "Kind": "keys",
+     "Label": "Press Pull",
+     "Arg": "Q",
+     "Colour": 0,
+     "Icon": ""
+    },
+    {
+     "Kind": "keys",
+     "Label": "Fillet",
+     "Arg": "F",
+     "Colour": 0,
+     "Icon": ""
+    },
+    {
+     "Kind": "submenu",
+     "Label": "Sketch",
+     "Arg": "page",
+     "Colour": 1,
+     "Icon": "g:E70F",
+     "Sub": [
+      {
+       "Kind": "keys",
+       "Label": "Line",
+       "Arg": "L",
+       "Colour": 1,
+       "Icon": "",
+       "Hold": {
+        "Kind": "keys",
+        "Label": "Construction",
+        "Arg": "X",
+        "Colour": 1,
+        "Icon": ""
+       }
+      },
+      {
+       "Kind": "keys",
+       "Label": "Rectangle",
+       "Arg": "R",
+       "Colour": 1,
+       "Icon": ""
+      },
+      {
+       "Kind": "keys",
+       "Label": "Circle",
+       "Arg": "C",
+       "Colour": 1,
+       "Icon": ""
+      },
+      {
+       "Kind": "keys",
+       "Label": "Dimension",
+       "Arg": "D",
+       "Colour": 1,
+       "Icon": "",
+       "Hold": {
+        "Kind": "keys",
+        "Label": "Project",
+        "Arg": "P",
+        "Colour": 1,
+        "Icon": ""
+       }
+      },
+      {
+       "Kind": "keys",
+       "Label": "Trim",
+       "Arg": "T",
+       "Colour": 1,
+       "Icon": "",
+       "Hold": {
+        "Kind": "keys",
+        "Label": "Offset",
+        "Arg": "O",
+        "Colour": 1,
+        "Icon": ""
+       }
+      }
+     ]
+    },
+    {
+     "Kind": "keys",
+     "Label": "Hole",
+     "Arg": "H",
+     "Colour": 0,
+     "Icon": ""
+    },
+    {
+     "Kind": "submenu",
+     "Label": "More",
+     "Arg": "page",
+     "Colour": 4,
+     "Icon": "g:E90F",
+     "Sub": [
+      {
+       "Kind": "keys",
+       "Label": "Joint",
+       "Arg": "J",
+       "Colour": 4,
+       "Icon": ""
+      },
+      {
+       "Kind": "keys",
+       "Label": "Move",
+       "Arg": "M",
+       "Colour": 4,
+       "Icon": ""
+      },
+      {
+       "Kind": "keys",
+       "Label": "Measure",
+       "Arg": "I",
+       "Colour": 4,
+       "Icon": ""
+      },
+      {
+       "Kind": "keys",
+       "Label": "Show / hide",
+       "Arg": "V",
+       "Colour": 4,
+       "Icon": ""
+      },
+      {
+       "Kind": "keys",
+       "Label": "Undo",
+       "Arg": "Ctrl+Z",
+       "Colour": 4,
+       "Icon": "g:E7A7",
+       "Hold": {
+        "Kind": "keys",
+        "Label": "Redo",
+        "Arg": "Ctrl+Y",
+        "Colour": 4,
+        "Icon": ""
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
