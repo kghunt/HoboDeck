@@ -86,7 +86,7 @@ tab has:
 | Section | What it does |
 | --- | --- |
 | **Screen** | Landscape or portrait, either way up, brightness, **Invert colours** and a fix for pale colours (see [Screen](#screen)). |
-| **Sounds** | Which output [sound tiles](#sounds) play through, and a second one if you want it. |
+| **Sounds** | Which output [sound tiles](#sounds) play through, and a second one if you want it. **Volume tiles** chooses how the deck's volumes work, sliders included (see [Volumes and sliders](#volumes-and-sliders)). |
 | **Deck** | Which deck you are setting up if you have several, its name, the page it starts on, whether it follows your apps (see [Several decks](#several-decks)), and [Wi-Fi](#wi-fi). |
 | **Versions** | The HoboDeck you have, and **Check for updates...** to ask GitHub straight away. **Install firmware on deck...** puts the firmware that came with this version on it. |
 | **Starting up** | **Start with Windows**, and **Start as administrator**, needed for CPU temperature and fan tiles (see [below](#cpu-temperature-and-fans)). |
@@ -98,7 +98,7 @@ the firmware it had.
 ## The Discord page
 
 - Tap the **top half** of a tile for +10%, the **bottom half** for -10%.
-- **Hold** a tile to mute or unmute it. Changing the volume also unmutes.
+- **Hold** a tile to mute or unmute it. Changing the volume also unmutes. If you would rather have a slider, see [Volumes and sliders](#volumes-and-sliders).
 - A green border means that person is speaking.
 - The orange tile at the bottom right is the current game.
 - In a call, free squares show **Whisper** and **Mic**, which mutes you in Discord itself. As people join they give
@@ -112,6 +112,20 @@ the firmware it had.
   then has a number such as 1/2 beside it, to see the next of them.
 
 Volumes you set on the deck are remembered per person and put back the next time you share a call.
+
+### Volumes and sliders
+
+**Volume tiles** on the **Settings** tab chooses how the volumes on a deck work: the people in a call, the game, app volumes, call
+audio, and a [light](#lights) set to **Brightness control**. Each deck has its own choice. All but the first need firmware 24, which HoboDeck offers to install.
+
+| Volume tiles | On the deck |
+| --- | --- |
+| **Tap top or bottom, hold mutes** | Tap the top half for +10%, the bottom half for -10%. Hold to mute. |
+| **Hold repeats, middle mutes** | The same taps, and holding the top or bottom keeps going until you let go. Tap the middle to mute. |
+| **Vertical slider** | A tap opens an upright slider that fills the screen. Hold the tile to mute without opening it. |
+| **Horizontal slider** | The same, with the slider lying down. |
+
+On a slider, slide or tap to set the level. It has buttons for **Mute** and **Done**, and closes by itself after 5 seconds. Where a volume goes up to 200%, a line marks 100%.
 
 ### Setting up Discord
 
@@ -198,7 +212,7 @@ zero).
 | **Media control** | Play/pause, next, previous, stop, volume up or down. |
 | **Now playing** | The song or video from Spotify, YouTube and most other players and browsers, with its picture. Tap to pause or play. |
 | **Mute PC sound**, **Mute microphone** | Lit while muted, and the usual icon is then crossed out. |
-| **App volume** | One app's volume: tap the top half for louder, the bottom for quieter, hold to mute. Choose an app, or let it follow whichever browser or music app is playing. A browser has one volume for all its tabs. |
+| **App volume** | One app's volume: tap the top half for louder, the bottom for quieter, hold to mute, or use a [slider](#volumes-and-sliders). Choose an app, or let it follow whichever browser or music app is playing. A browser has one volume for all its tabs. |
 | **Game volume** | The game you are playing, as on the Discord page: tap the top half for louder, the bottom for quieter, hold to mute. |
 | **OBS** | Streaming, recording, pause, replay buffer, virtual camera, a scene or an audio source's mute. See [OBS](#obs). |
 | **Light** | Switches or dims a Philips Hue, Elgato, WLED or Govee light. See [Lights](#lights). |
@@ -254,13 +268,23 @@ choose what to be told of. This needs firmware 22, and 23 for one that does not 
 | Alert | When |
 | --- | --- |
 | **A calendar event is about to start** | As many minutes before as you choose. Needs your [calendar](#calendar). |
-| **A Discord message arrives** | When Discord would notify you. Needs [Discord set up](#setting-up-discord), and Discord asks you once to allow it. |
+| **A Discord message arrives** | When Discord would notify you, or only for [the messages you choose](#which-discord-messages). Needs [Discord set up](#setting-up-discord), and Discord asks you once to allow it. |
 | **A countdown finishes** | For a countdown tile, on any page. |
 | **The CPU** or **the graphics card gets too hot** | At the temperature you choose, held for 10 seconds. |
 | **My stream or recording is in trouble** | When [OBS](#obs) is losing frames, with the reason. |
 | **Something else happens...** | Anything a [smart tile](#smart-tiles) can check, such as an app opening. |
 
 Each has its own words, colour, flashing and sound if you want them, and **Show it now** to see how it looks. A message stays for 45 seconds and other alerts for 5 minutes.
+
+### Which Discord messages
+
+The alert says who wrote, and the server and channel it was in. Two settings choose which messages you are told of:
+
+- **Tell me about:** all that Discord notifies you of, mentions and direct messages, only mentions, or only direct messages.
+- **Only from:** the names of servers, channels or people, with commas between, such as *My server, general, Sam*. Part of a name is enough. Leave it blank for all.
+
+A mention is your name, *@everyone*, *@here* or any role. Discord does not tell HoboDeck which roles are yours, so a mention of somebody else's role counts too if Discord notifies you of it.
+HoboDeck only hears of messages that Discord itself notifies you of, so a server you have muted there stays quiet here. For different colours or buttons, add more than one of these alerts.
 
 **Buttons.** An alert can have up to three buttons, each doing one of these. Without any, a tap anywhere dismisses it.
 
@@ -390,7 +414,7 @@ HoboDeck can switch and dim these itself, over your home network, with no accoun
 | **Govee** | Turn on **LAN Control** in the light's settings in Govee's app. Not all of its lights have it. |
 
 1. Open **Connections > Lights setup...** and click **Find lights**.
-2. Set a square to **Light**, pick the light, and choose what a tap does: on or off, brighter, dimmer or a set brightness.
+2. Set a square to **Light**, pick the light, and choose what a tap does: on or off, brighter, dimmer or a set brightness. **Brightness control** makes the tile work like a volume, so it can be a [slider](#volumes-and-sliders).
 3. Set **When held** or **Double tap** to **Light** too if you like, for example to dim it.
 
 If a light is not found, type its IP address into the same window. The PC and the lights must be on the same network, and a
@@ -682,8 +706,8 @@ goes only to the virtual cable; nothing is recorded. HoboDeck only goes online f
 - the update check, an ordinary request for this repository's latest release;
 - the addresses you put in ping, value and webhook tiles.
 
-With a Discord message alert, HoboDeck sees the notifications Discord gives you. They are shown on the deck and forgotten, never saved. Turn off **Show what the message says** to show only that
-one came.
+With a Discord message alert, HoboDeck sees the notifications Discord gives you. They are shown on the deck and forgotten, never saved. To say where a message came from, it asks Discord for the names of its
+channel and server. Turn off **Show what the message says** to show only who wrote and where.
 
 With a game data tile, HoboDeck listens for games on port 47801, from this PC only.
 

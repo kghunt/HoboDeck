@@ -119,7 +119,11 @@ namespace HoboDeck
                         }
                         if (Port == null) continue;
                         lastSeen = DateTime.UtcNow;
-                        if (f[0] == "T" && f.Length == 3 && f[2].Length == 1) owner.Touched(this, f[1], f[2][0]);
+                        if (f[0] == "T" && f.Length == 3)
+                        {
+                            char action = Program.ActionIn(f[2]);
+                            if (action != '\0') owner.Touched(this, f[1], action);
+                        }
                         else if (f[0] == "W") owner.Touched(this, "whisper", 'w');
                         else if (f[0] == "TAB") owner.Touched(this, "tab", 'n');
                         else if (f[0] == "BACK") owner.Touched(this, "tab", 'b');

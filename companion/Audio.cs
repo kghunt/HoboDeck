@@ -207,7 +207,7 @@ namespace HoboDeck
             lock (gate)
             {
                 AppVolume a = Find(exe);
-                if (a == null || (action != '+' && action != '-' && action != 'm')) return;
+                if (a == null || !Program.IsVolume(action)) return;
                 int volume = Program.Step(a.Volume, action, 100);
                 bool mute = action == 'm' && !a.Muted;
                 foreach (AudioSession s in Audio.Sessions())

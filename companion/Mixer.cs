@@ -578,10 +578,10 @@ namespace HoboDeck
             config.Change(c => { c.CallMic = mic; c.CallMicLevel = micLevel; c.CallMicMuted = micMuted; c.CallSoundLevel = soundLevel; c.CallSoundsMuted = soundsMuted; });
         }
 
-        // A tap on one of the deck's level tiles: +, - or m.
+        // A tap on one of the deck's level tiles.
         public void Tap(bool mic, char action)
         {
-            if (action != '+' && action != '-' && action != 'm') return;
+            if (!Program.IsVolume(action)) return;
             int m = CallMixer.MicLevel, s = CallMixer.SoundLevel;
             bool mm = CallMixer.MicMuted, sm = CallMixer.SoundsMuted;
             if (mic) { mm = action == 'm' && !mm; m = Program.Step(m, action, 200); }

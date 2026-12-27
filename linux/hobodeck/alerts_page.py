@@ -135,7 +135,13 @@ class AlertsPage(Adw.Bin):
             self.live.append(lambda: allow.set_subtitle("%s. Discord asks you once to let HoboDeck see your notifications. They are shown and forgotten, never saved."
                                                         % (self.engine.discord.notes_status if self.config.discord_ready else "Set up Discord first")))
             e.add_row(allow)
-            e.add_row(ui.switch("Show what the message says", r["Arg"] != "hide", lambda on: change(Arg="" if on else "hide")))
+
+            def messages(typing=False, **new):
+                now = {"which": alerts.which_of(r["Arg"]), "hide": alerts.hides(r["Arg"]), "names": alerts.only_from(r["Arg"]), **new}
+                change(typing, Arg=alerts.message_setting(**now))
+            e.add_row(ui.choice("Tell me about", alerts.WHICH, alerts.which_of(r["Arg"]), lambda w: messages(which=w)))
+            e.add_row(ui.entry("Only from these servers, channels or people (commas between, blank is all)", alerts.only_from(r["Arg"]), lambda text: messages(True, names=text)))
+            e.add_row(ui.switch("Show what the message says", not alerts.hides(r["Arg"]), lambda on: messages(hide=not on)))
         e.add_row(ui.entry("Your own words, shown large (blank says what happened)", r["Label"], lambda text: change(True, Label=text)))
         e.add_row(ui.choice("Colour", list(enumerate(tiles.COLOURS)), r["Colour"], lambda c: change(Colour=c)))
         e.add_row(ui.switch("Flash the screen", r["Flash"], lambda on: change(Flash=on)))

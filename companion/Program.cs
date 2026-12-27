@@ -58,6 +58,7 @@ namespace HoboDeck
     class ScreenSettings
     {
         public int Rotation = 1, Brightness = 100, Gamma;
+        public int VolumeStyle;            // how its volume tiles work, as the firmware's volumeMode
         public bool Invert = true;
         public string Name = "";           // what the user calls it
         public string Start = "";          // the page it starts on: discord, go|<page name>, or empty for the usual one
@@ -401,7 +402,7 @@ namespace HoboDeck
         public string ScreenLine(string id)
         {
             ScreenSettings s = ScreenOf(id);
-            return "CFG\t" + s.Rotation + "\t" + (s.Invert ? 1 : 0) + "\t" + s.Brightness + "\t" + s.Gamma;
+            return "CFG\t" + s.Rotation + "\t" + (s.Invert ? 1 : 0) + "\t" + s.Brightness + "\t" + s.Gamma + "\t" + s.VolumeStyle;
         }
 
         public int SavedVolume(string id)
@@ -432,8 +433,23 @@ namespace HoboDeck
 
     static class Program
     {
+        // What a volume can be told: + or - for a step, m to mute, or from one of the deck's sliders the level itself.
+        const char ToLevel = '\u1000';
+
+        // The action in a deck's message, such as + or =45. '\0' if it is not one.
+        public static char ActionIn(string s)
+        {
+            int level;
+            if (s.Length == 1) return s[0];
+            return s.StartsWith("=") && int.TryParse(s.Substring(1), out level) && level >= 0 && level <= 200 ? (char)(ToLevel + level) : '\0';
+        }
+
+        public static bool IsLevel(char action) { return action >= ToLevel && action <= ToLevel + 200; }
+        public static bool IsVolume(char action) { return action == '+' || action == '-' || action == 'm' || IsLevel(action); }
+
         public static int Step(int volume, char action, int max)
         {
+            if (IsLevel(action)) return Math.Min(max, action - ToLevel);
             int delta = action == '+' ? 10 : action == '-' ? -10 : 0;
             return Math.Max(0, Math.Min(max, volume + delta));
         }
@@ -507,7 +523,7 @@ namespace HoboDeck
             alerts.Events = services.Calendar.Coming;
             alerts.Stream = obs.Live;
             discord.WantsNotes = () => config.AlertsNow.Exists(r => r.On && r.Kind == "dm");
-            discord.Notified += (channel, title, body) => alerts.Message(config.AlertsNow, channel, title, body);
+            discord.Notified += n => alerts.Message(config.AlertsNow, n);
             decks.Render = Render;
             decks.Touched = OnTouch;
             decks.Paired = config.Paired;
@@ -987,14 +1003,14 @@ namespace HoboDeck
             bool held = action == 'h';
             if (held)
             {
-                if (t.Hold == null || !TileKinds.CanHold(t.Kind)) return;
+                if (t.Hold == null || !TileKinds.CanHold(t)) return;
                 t = t.Hold;
                 id += "h";
             }
             bool twice = action == 'd';
             if (twice)
             {
-                if (t.Double == null || !TileKinds.CanHold(t.Kind)) return;
+                if (t.Double == null || !TileKinds.CanHold(t)) return;
                 t = t.Double;
                 id += "d";
             }
@@ -1009,6 +1025,7 @@ namespace HoboDeck
             if (TileKinds.IsMenu(t.Kind)) { view.CallPage = 0; view.Sub = view.Sub == id ? null : id; return; }
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "gamevol") { games.Apply(action); return; }
+            if (Lights.IsLevel(t)) { services.Lights.Slide(t.Arg, action); return; }
             if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
             if (Asks(id, t, held)) menu = null;   // stay open for the second tap
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || t.Kind == "obshealth" || TileKinds.IsStat(t.Kind)) return;
@@ -1156,7 +1173,7 @@ namespace HoboDeck
             return at;
         }
 
-        // A tile that works like the game's: top half louder, bottom half quieter, hold to mute.
+        // A tile that works like the game's: louder, quieter and mute, or a slider, as the deck is set.
         static string VolumeLine(int slot, string id, string label, AppVolume app, int colour)
         {
             if (app == null) return string.Join("\t", "K", slot, id, Text.Field(label, 30), "", "Not playing", -1, colour, 0);
@@ -1191,6 +1208,14 @@ namespace HoboDeck
                 bool off = mic ? CallMixer.MicMuted : CallMixer.SoundsMuted;
                 // The first number says it is a volume: 1, and 2 while muted, 4 when it goes up to 200%.
                 return string.Join("\t", "K", slot, id, Text.Field(TileKinds.Label(t), 30), off ? "MUTE" : level + "%", "", level, t.Colour % 6, 0, 1 + (off ? 2 : 0) + (mic ? 4 : 0));
+            }
+            if (Lights.IsLevel(t) && !flash)
+            {
+                bool shining;
+                int bright;
+                string why = services.Lights.Level(t.Arg, out shining, out bright);
+                if (why != null) return string.Join("\t", "K", slot, id, Text.Field(TileKinds.Label(t), 30), "", why, -1, t.Colour % 6, 0);
+                return string.Join("\t", "K", slot, id, Text.Field(TileKinds.Label(t), 30), shining ? bright + "%" : "OFF", "", bright, t.Colour % 6, 0, 17 + (shining ? 0 : 2));
             }
             if (t.Kind == "gamevol")
             {
@@ -1306,7 +1331,7 @@ namespace HoboDeck
                 }
             if (picture == null && full == "") picture = Icons.Get(icon);
             return string.Join("\t", "K", slot, id, Text.Field(label ?? TileKinds.Label(t), 30), Text.Field(value, 14),
-                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, own.Hold != null && TileKinds.CanHold(own.Kind) ? 1 : 0, own.Double != null && TileKinds.CanHold(own.Kind) ? 1 : 0);
+                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, own.Hold != null && TileKinds.CanHold(own) ? 1 : 0, own.Double != null && TileKinds.CanHold(own) ? 1 : 0);
         }
 
         static string Gb(double gb) { return gb.ToString(gb < 10 ? "0.0" : "0", CultureInfo.InvariantCulture); }
@@ -1461,7 +1486,7 @@ namespace HoboDeck
         void OnTouch(Deck deck, string id, char action)
         {
             DeckView view = deck.View;
-            Log.Write("touch " + id + " " + action);
+            if (!Program.IsLevel(action)) Log.Write("touch " + id + " " + action);   // a slider sends many
             try
             {
                 if (id == "tab")
@@ -1520,8 +1545,15 @@ namespace HoboDeck
 
         void TryAlert(AlertRule r)
         {
-            string text = r.Kind == "calendar" ? "Starts in " + Alerts.Number(r) + " minutes" : r.Kind == "dm" ? "Hello! Are you playing later?" : r.Kind == "countdown" ? "Time is up" : "This is how it will look";
-            alerts.Raise(r, r.Kind == "calendar" ? "Team meeting" : r.Kind == "dm" ? "A friend" : r.Kind == "countdown" ? "Countdown" : Alerts.Title(r), text, null, TimeSpan.FromSeconds(30));
+            if (r.Kind == "dm")
+            {
+                string which = Alerts.WhichOf(r.Arg);
+                bool direct = which == "dms";
+                alerts.Message(r, new DiscordNote { Title = "A friend", Body = "Hello! Are you playing later?", Direct = direct, Server = direct ? "" : "My server", Room = direct ? "" : "general", Mention = which == "mentions" || which == "only" ? "you" : "" }, 30);
+                return;
+            }
+            string text = r.Kind == "calendar" ? "Starts in " + Alerts.Number(r) + " minutes" : r.Kind == "countdown" ? "Time is up" : "This is how it will look";
+            alerts.Raise(r, r.Kind == "calendar" ? "Team meeting" : r.Kind == "countdown" ? "Countdown" : Alerts.Title(r), text, null, TimeSpan.FromSeconds(30));
         }
 
         // An alert another program sent.

@@ -835,13 +835,13 @@ class Window(Adw.ApplicationWindow):
             t["Colour"] = c
             self.changed()
         look.add(choice("Colour", list(enumerate(tiles.COLOURS)), t["Colour"], colour))
-        if t["Kind"] not in tiles.VOLUMES:
+        if tiles.can_hold(t["Kind"], t["Arg"]):
             look.add(self._icon_row(t))
         for w in self._setting(t, what):
             self.editor.append(w)
         self.editor.append(look)
 
-        if tiles.can_hold(t["Kind"]):
+        if tiles.can_hold(t["Kind"], t["Arg"]):
             kinds = [(k, "Nothing more" if not k else tiles.NAMES[k]) for k in tiles.HOLD_KINDS]
             for which, title in (("Hold", "When held"), ("Double", "When tapped twice quickly")):
                 def second(k, which=which):
@@ -1182,7 +1182,9 @@ class Window(Adw.ApplicationWindow):
                            choice("Way up", [(1, "Landscape"), (3, "Landscape, other way up"), (0, "Portrait"), (2, "Portrait, other way up")], s["Rotation"], lambda v: screen(Rotation=v)),
                            slider("Brightness", s["Brightness"], 5, 100, lambda v: screen(Brightness=v)),
                            switch("Invert colours", s["Invert"], lambda on: screen(Invert=on), "If the deck looks like a photo negative."),
-                           choice("Colours look pale", [(0, "No"), (1, "Fix 1"), (2, "Fix 2"), (3, "Fix 3")], s["Gamma"], lambda v: screen(Gamma=v))))
+                           choice("Colours look pale", [(0, "No"), (1, "Fix 1"), (2, "Fix 2"), (3, "Fix 3")], s["Gamma"], lambda v: screen(Gamma=v)),
+                           choice("Volume tiles (needs firmware 24)", [(0, "Tap top or bottom, hold mutes"), (1, "Hold repeats, middle mutes"), (2, "Vertical slider"), (3, "Horizontal slider")], s["VolumeStyle"],
+                                  lambda v: screen(VolumeStyle=v))))
 
         have, image = firmware.load()
         state = row("Firmware", button("Install...", self._install, sensitive=image is not None))

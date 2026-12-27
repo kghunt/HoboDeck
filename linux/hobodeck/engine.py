@@ -6,7 +6,7 @@ import time
 from . import alerts as al
 from . import extras as ex
 from . import epic, firmware, icons, keys, packs, pictures, push, servers, services, steam, system, tiles
-from .audio import Audio, CallAudio, step
+from .audio import Audio, CallAudio, is_level, step
 from .deck import Decks, View
 from .discord import Discord
 from .fps import Fps
@@ -44,7 +44,7 @@ def k_line(slot, tile, label, value="", detail="", bar=-1, colour=0, lit=False, 
 
 
 def volume_line(slot, tile, label, app, colour):
-    """A tile that works like the game's: top half louder, bottom half quieter, hold to mute."""
+    """A tile that works like the game's: louder, quieter and mute, or a slider, as the deck is set."""
     if not app:
         return k_line(slot, tile, label, detail="Not playing", colour=colour)
     return k_line(slot, tile, label, "MUTE" if app["muted"] else "%d%%" % app["volume"], bar=app["volume"], colour=colour, volume=3 if app["muted"] else 1)
@@ -80,10 +80,11 @@ class Engine:
         self.alerts.cpu, self.alerts.gpu = lambda: self.stats.cpu_temp, lambda: self.stats.gpu_temp
         self.alerts.holds, self.alerts.events, self.alerts.stream = self.holds, self.calendar.coming, self.obs.live
         self.discord.wants_notes = lambda: any(r["On"] and r["Kind"] == "dm" for r in config["Alerts"])
-        self.discord.notified = lambda channel, title, body: self.alerts.message(config["Alerts"], channel, title, body)
+        self.discord.notified = lambda note: self.alerts.message(config["Alerts"], note)
         self.waiting = []               # what smart tiles acting by themselves could not do yet; only used by _act_alone
         self.views = {}                 # by deck id
         self.notes = {}                 # by tile id: what to show for a moment, and until when
+        self.turns = {}                 # by volume tile: what is still to be done to it
         self.flashes = {}               # by tile id: (the tile it stands in for, that one's id, until when)
         self.gate = threading.RLock()
         self.old_firmware = lambda deck: None   # the window sets this, to offer an update
@@ -286,7 +287,7 @@ class Engine:
             f = self.flashes.get(tile)
             if f and time.monotonic() >= f[2]:
                 f = self.flashes.pop(tile) and None
-        marks = [int(bool(t[k]) and tiles.can_hold(t["Kind"])) for k in ("Hold", "Double")]
+        marks = [int(bool(t[k]) and tiles.can_hold(t["Kind"], t["Arg"])) for k in ("Hold", "Double")]
         if f:
             return self._line(view, tile, slot, {**f[0], "Colour": t["Colour"], "Icon": f[0]["Icon"] or "auto"}, marks, f[1], True)
         return self._line(view, tile, slot, t, marks, tile, False)
@@ -297,6 +298,11 @@ class Engine:
         if kind == "appvol":
             app = self.audio.find(arg.split("|")[0])
             return volume_line(slot, tile, app["name"] if not arg and app and own else label, app, colour)
+        if tiles.is_level(kind, arg) and not flash:
+            on, bright, why_not = self.lights.level(arg)
+            if why_not:
+                return k_line(slot, tile, label, detail=why_not, colour=colour)
+            return k_line(slot, tile, label, "%d%%" % bright if on else "OFF", bar=bright, colour=colour, volume=17 + 2 * (not on))
         if kind == "gamevol":
             g = self.games.current
             label = g["name"] if g and own else label
@@ -397,7 +403,8 @@ class Engine:
 
     def _touched(self, deck, tile, action):
         view = deck.view
-        log("touch %s %s" % (tile, action))
+        if not is_level(action):        # a slider sends many
+            log("touch %s %s" % (tile, action))
         try:
             if tile == "tab":
                 self._go(view, "prev" if action == "b" else "")
@@ -406,9 +413,9 @@ class Engine:
             elif re.fullmatch(r"p\d+s\d(k\d)?", tile):
                 self._run_tile(view, tile, action)
             elif tile == "app":
-                spawn(self._then_refresh, self.audio.apply, "", action)
+                self._in_turn(tile, self.audio.apply, "", action)
             elif tile == "game":
-                spawn(self._then_refresh, self.games.apply, action)
+                self._in_turn(tile, self.games.apply, action)
             elif tile == "callmore":
                 view.call_page += 1
             elif tile in ("whisper", "dmic"):
@@ -421,10 +428,6 @@ class Engine:
                 self.discord.apply(tile, action)
         except Exception as e:
             log("touch failed: %s: %s" % (type(e).__name__, e))
-        self.decks.refresh()
-
-    def _then_refresh(self, work, *args):
-        work(*args)
         self.decks.refresh()
 
     def _go(self, view, to):
@@ -473,11 +476,13 @@ class Engine:
         elif kind in tiles.MENUS:
             view.call_page, view.sub = 0, None if view.sub == tile else tile
         elif kind == "appvol":
-            spawn(self._then_refresh, self.audio.apply, arg.split("|")[0], action)
+            self._in_turn(tile, self.audio.apply, arg.split("|")[0], action)
+        elif tiles.is_level(kind, arg):
+            self._in_turn(tile, self.lights.slide, arg, action)
         elif kind == "gamevol":
-            spawn(self._then_refresh, self.games.apply, action)
+            self._in_turn(tile, self.games.apply, action)
         elif kind in ("callmic", "callsnd"):
-            spawn(self._then_refresh, self.call.tap, kind == "callmic", action)
+            self._in_turn(tile, self.call.tap, kind == "callmic", action)
         elif self._tappable(t):
             if self._asks(t, tile, held):
                 menu = None   # stay open for the second tap
@@ -486,6 +491,32 @@ class Engine:
             if menu and view.sub == menu:
                 view.sub = None
             spawn(self._tap, t, tile, menu or shown, held, twice, name="tile")
+
+    def _in_turn(self, tile, work, *args):
+        """Does what a volume tile was told, in order. A slider sends its level faster than that can go, so only the newest counts."""
+        with self.gate:
+            todo = self.turns.get(tile)
+            if todo is not None:
+                if todo and is_level(todo[-1][1][-1]) and is_level(args[-1]):
+                    todo.pop()
+                todo.append((work, args))
+                return
+            self.turns[tile] = [(work, args)]
+        spawn(self._take_turns, tile)
+
+    def _take_turns(self, tile):
+        while True:
+            with self.gate:
+                todo = self.turns[tile]
+                if not todo:
+                    del self.turns[tile]
+                    return
+                work, args = todo.pop(0)
+            try:
+                work(*args)
+            except Exception as e:
+                log("volume failed: %s: %s" % (type(e).__name__, e))
+            self.decks.refresh()
 
     def _show_done(self, shown, tile, does):
         with self.gate:

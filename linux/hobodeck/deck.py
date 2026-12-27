@@ -13,6 +13,7 @@ import serial
 import serial.tools.list_ports
 
 from . import icons, pictures, wifi
+from .audio import is_level
 from .util import log, spawn
 
 
@@ -91,7 +92,7 @@ class Deck:
                     if not self.linked:
                         continue
                     last_seen = time.monotonic()
-                    if f[0] == "T" and len(f) == 3 and len(f[2]) == 1:
+                    if f[0] == "T" and len(f) == 3 and (len(f[2]) == 1 or is_level(f[2])):
                         self.owner.touched(self, f[1], f[2])
                     elif f[0] == "W":
                         self.owner.touched(self, "whisper", "w")

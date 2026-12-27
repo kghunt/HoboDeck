@@ -88,7 +88,7 @@ class WithDeck(unittest.TestCase):
 class Linking(WithDeck):
     def test_starter_page_readings_and_icons(self):
         self.begin()
-        self.assertEqual(self.deck.cfg, (1, 1, 100, 0))
+        self.assertEqual(self.deck.cfg, (1, 1, 100, 0, 0))
         self.assertEqual((self.deck.shown["title"], self.deck.shown["mode"]), ("PC", "C"))
         until(lambda: self.tile(0)["value"].endswith("%") and "GB" in self.tile(1)["detail"])
         wanted = {t["icon"] for t in self.deck.shown["tiles"].values()} - {""}
@@ -201,7 +201,7 @@ class Linking(WithDeck):
         self.begin(page("One", T("clock")), page("Two", T("date")))
         self.config.change_screen(self.deck.id, Rotation=2, Brightness=40)
         self.engine.decks.refresh()
-        until(lambda: self.deck.cfg == (2, 1, 40, 0))
+        until(lambda: self.deck.cfg == (2, 1, 40, 0, 0))
         self.deck.say("TAB")
         until(lambda: self.deck.shown["tab"] == "Two")
         self.deck.linked = False   # it restarts, and says hello again
@@ -318,6 +318,13 @@ class WithDiscord(WithDeck):
         self.deck.touch("2", "-")
         until(lambda: {"user_id": "2", "volume": 90, "mute": False} in asked())
         self.assertEqual(self.config["Volumes"]["2"], 90)
+        for level in ("=500", "=5x", "=", "=140"):      # from a slider; the first is beyond the top
+            self.deck.touch("2", level)
+        until(lambda: {"user_id": "2", "volume": 140, "mute": False} in asked())
+        self.assertEqual(self.config["Volumes"]["2"], 140)
+        self.assertEqual([a["volume"] for a in asked() if a["user_id"] == "2"], [90, 200, 140])
+        self.deck.touch("2", "=90")
+        until(lambda: self.config["Volumes"]["2"] == 90)
         self.deck.say("W")
         until(lambda: {"user_id": "1", "volume": 10} in asked() and {"user_id": "2", "volume": 10} in asked())
         self.deck.say("W")

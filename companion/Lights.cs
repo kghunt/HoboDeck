@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -34,8 +35,8 @@ namespace HoboDeck
 
     class Lights
     {
-        public static readonly string[] Actions = { "", "up", "down", "100", "75", "50", "25", "10" };
-        public static readonly string[] ActionNames = { "On / off", "Brighter", "Dimmer", "Brightness 100%", "Brightness 75%", "Brightness 50%", "Brightness 25%", "Brightness 10%" };
+        public static readonly string[] Actions = { "", "level", "up", "down", "100", "75", "50", "25", "10" };
+        public static readonly string[] ActionNames = { "On / off", "Brightness control", "Brighter", "Dimmer", "Brightness 100%", "Brightness 75%", "Brightness 50%", "Brightness 25%", "Brightness 10%" };
 
         class Lamps { public List<Lamp> All = new List<Lamp>(); }
 
@@ -61,7 +62,7 @@ namespace HoboDeck
         {
             string name = Part(arg, 2), action = ActionIn(arg);
             if (name == "") return "Light";
-            return action == "" ? name : name + (action == "up" ? " +" : action == "down" ? " -" : " " + action + "%");
+            return action == "" || action == "level" ? name : name + (action == "up" ? " +" : action == "down" ? " -" : " " + action + "%");
         }
 
         static string BoxOf(string lamp) { int i = lamp.LastIndexOf('/'); return i < 0 ? "" : lamp.Substring(0, i); }
@@ -170,13 +171,96 @@ namespace HoboDeck
             return null;
         }
 
+        // ---- A light as a brightness control, which works like a volume tile ----
+
+        public static bool IsLevel(TileDef t) { return t.Kind == "light" && ActionIn(t.Arg) == "level"; }
+
+        Lamp Shown(string lamp, out string why)
+        {
+            Lamps all = Of(BoxOf(lamp)).Get(out why);
+            return all == null ? null : all.All.Find(x => BoxOf(lamp) + "/" + x.Id == lamp);
+        }
+
+        // Its brightness, or why there is none.
+        public string Level(string arg, out bool on, out int bright)
+        {
+            string lamp = LampIn(arg), why;
+            on = false;
+            bright = 0;
+            if (lamp == "") return "Choose a light";
+            if (Find(BoxOf(lamp)) == null) return "Not set up";
+            Lamp l = Shown(lamp, out why);
+            if (l == null) return why ?? (Of(BoxOf(lamp)).Get(out why) == null ? "Loading" : "Not found");
+            on = l.On;
+            bright = l.Bright < 0 ? 100 : l.Bright;
+            return null;
+        }
+
+        // What a touch makes of a light. bright is -1 to leave that alone.
+        public static void Slid(Lamp l, char action, out bool on, out int bright)
+        {
+            on = true;
+            bright = -1;
+            if (Program.IsLevel(action)) { bright = Program.Step(0, action, 100); on = bright > 0; if (!on) bright = -1; }
+            else if (action == '+' || action == '-')
+            {
+                if (l.On) bright = Math.Max(5, Program.Step(l.Bright < 0 ? 100 : l.Bright, action, 100));
+                else on = action == '+';
+            }
+            else on = !l.On;
+        }
+
+        // A slider sends its level faster than a light can take it, so only the newest is sent on.
+        readonly Dictionary<string, Lamp> wanted = new Dictionary<string, Lamp>();
+        readonly HashSet<string> sending = new HashSet<string>();
+
+        public void Slide(string arg, char action)
+        {
+            string lamp = LampIn(arg), why;
+            LightBox b = Find(BoxOf(lamp));
+            Lamp l = b == null ? null : Shown(lamp, out why);
+            if (l == null) return;
+            lock (wanted)
+            {
+                bool on;
+                int bright;
+                Lamp before;
+                Slid(l, action, out on, out bright);
+                if (on && bright < 0 && wanted.TryGetValue(lamp, out before)) bright = before.Bright;
+                l.On = on;
+                if (bright > 0) l.Bright = bright;
+                wanted[lamp] = new Lamp { Id = l.Id, On = on, Bright = bright };
+                if (!sending.Add(lamp)) return;
+            }
+            ThreadPool.QueueUserWorkItem(delegate {
+                while (true)
+                {
+                    Lamp want;
+                    lock (wanted)
+                    {
+                        if (!wanted.TryGetValue(lamp, out want)) { sending.Remove(lamp); return; }
+                        wanted.Remove(lamp);
+                    }
+                    try
+                    {
+                        Write(b, want.Id, want.On, want.On ? want.Bright : -1);
+                        // A look from before this may have come in meanwhile.
+                        string no;
+                        Lamp now = Shown(lamp, out no);
+                        lock (wanted) if (now != null && !wanted.ContainsKey(lamp)) { now.On = want.On; if (want.Bright > 0) now.Bright = want.Bright; }
+                    }
+                    catch (Exception e) { Log.Write("light failed: " + e.Message); Of(BoxOf(lamp)).Forget(); }
+                }
+            });
+        }
+
         // What a tap makes of a light. bright is -1 to leave that alone.
         public static void Next(Lamp l, string action, out bool on, out int bright)
         {
             int level;
             on = true;
             bright = -1;
-            if (action == "") { on = !l.On; return; }
+            if (action == "" || action == "level") { on = !l.On; return; }
             if (int.TryParse(action, out level)) { bright = level; return; }
             if (!l.On && action == "down") { on = false; return; }   // nothing to dim
             if (l.Bright < 0 || !l.On) return;
@@ -195,6 +279,7 @@ namespace HoboDeck
             if (b.Kind == "hue")
             {
                 object groups = Hue(b, "GET", "/groups", null), lights = Hue(b, "GET", "/lights", null);
+                var lit = new List<int>();
                 bool any = false;
                 foreach (KeyValuePair<string, object> g in Http.Map(groups))
                 {
@@ -209,10 +294,11 @@ namespace HoboDeck
                     object s = Http.Get(l.Value, "state");
                     var lamp = new Lamp { Id = "l" + l.Key, Name = Name(Http.Str(l.Value, "name"), "Light"), On = true.Equals(Http.Get(s, "on")), Bright = Percent(Http.Get(s, "bri"), 254) };
                     any |= lamp.On;
+                    if (lamp.On && lamp.Bright >= 0) lit.Add(lamp.Bright);
                     all.Add(lamp);
                 }
                 all.Sort(rooms, all.Count - rooms, Comparer<Lamp>.Create((x, y) => string.Compare(x.Name, y.Name, StringComparison.CurrentCultureIgnoreCase)));
-                all.Insert(0, new Lamp { Id = "g0", Name = "All Hue lights", On = any });
+                all.Insert(0, new Lamp { Id = "g0", Name = "All Hue lights", On = any, Bright = lit.Count == 0 ? -1 : (int)Math.Round(lit.Average()) });
                 return all;
             }
             if (b.Kind == "elgato")

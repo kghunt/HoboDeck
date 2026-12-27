@@ -368,8 +368,8 @@ def setting(window, t, g, arg, again, typed, note):
         name = lights.name_in(t["Arg"])
         g.add(ui.choice("Light", ([] if lamp else [("", "Choose...")]) + ([(lamp, name or lamp)] if lamp and lamp not in dict(got) else []) + got, lamp,
                         lambda x: arg(lights.setting(x, lights.action_in(t["Arg"]), dict(got).get(x, name)))))
-        g.add(ui.choice("A tap", lights.ACTIONS, lights.action_in(t["Arg"]), lambda a: arg(lights.setting(lights.lamp_in(t["Arg"]), a, lights.name_in(t["Arg"])))))
-        note("Lit while on." if e.lights.boxes else "Find your lights once on the Connections page.")
+        g.add(ui.choice("A tap", lights.ACTIONS, lights.action_in(t["Arg"]), lambda a: again(lights.setting(lights.lamp_in(t["Arg"]), a, lights.name_in(t["Arg"])))))
+        note("Lit while on. Brightness control works like a volume tile, so it can be a slider." if e.lights.boxes else "Find your lights once on the Connections page.")
         window.lists = (lambda: len(e.lights.list()), len(got))
     elif kind == "pack":
         got = e.packs.list()

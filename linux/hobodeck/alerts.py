@@ -84,6 +84,34 @@ def title(r):
             "ctemp": "CPU over %d C" % n, "gtemp": "Graphics card over %d C" % n, "obs": "Stream in trouble"}.get(r["Kind"]) or condition(r["Arg"])
 
 
+# A message rule's setting: <hide, and which: mentions, dms or only>|<servers, channels or people, with commas between>
+WHICH = [("", "All that Discord notifies me of"), ("mentions", "Mentions and direct messages"), ("only", "Only mentions"), ("dms", "Only direct messages")]
+
+
+def which_of(arg):
+    return next((w for w, _ in WHICH if w and w in arg.split("|")[0].split(" ")), "")
+
+
+def hides(arg):
+    return "hide" in arg.split("|")[0].split(" ")
+
+
+def only_from(arg):
+    return arg.partition("|")[2]
+
+
+def message_setting(which, hide, names):
+    return ("hide " * hide + which).strip() + ("|" + names.strip() if names.strip() else "")
+
+
+def wants(arg, n):
+    which = which_of(arg)
+    if not {"": True, "dms": n["direct"], "only": n["mention"], "mentions": n["mention"] or n["direct"]}[which]:
+        return False
+    names = [x for x in (f.strip().lstrip("#@").lower() for f in only_from(arg).split(",")) if x]
+    return not names or any(f in n[k].lower() for f in names for k in ("server", "room", "title"))
+
+
 def button_label(b):
     return b["Label"].strip() or (b["Arg"] if b["Kind"] == "reply" else tiles.default_label(b))
 
@@ -217,14 +245,28 @@ class Alerts:
             if r["On"] and r["Kind"] == "countdown":
                 self.raise_(r, label, "Time is up")
 
-    def message(self, rules, channel, title, body):
+    def tell(self, r, n, stays):
+        """"Sam mentioned you" over "My server #general: are you on?\""""
+        where = field(n["server"], 24)
+        if n["room"]:
+            where = (where + (" " if n["direct"] else " #") + field(n["room"], 22)).strip()
+        body = "" if hides(r["Arg"]) else n["body"]
+        self.raise_(r, (n["title"] if ascii_text(n["title"]).strip() else "Discord message") + (" mentioned " + n["mention"] if n["mention"] and not n["direct"] else ""),
+                    where + (": " if where and body else "") + body, n["channel"], stays)
+
+    def message(self, rules, n):
         for r in rules:
-            if r["On"] and r["Kind"] == "dm":
-                self.raise_(r, title if ascii_text(title) else "Discord message", "" if r["Arg"] == "hide" else body, channel, 45)
+            if r["On"] and r["Kind"] == "dm" and wants(r["Arg"], n):
+                self.tell(r, n, 45)
 
     def show(self, r):
         """How one will look, for the window."""
-        title_, text = {"calendar": ("Team meeting", "Starts in %d minutes" % number(r)), "dm": ("A friend", "Hello! Are you playing later?"),
+        if r["Kind"] == "dm":
+            which = which_of(r["Arg"])
+            direct = which == "dms"
+            return self.tell(copy.deepcopy(r), {"channel": None, "title": "A friend", "body": "Hello! Are you playing later?", "direct": direct, "server": "" if direct else "My server",
+                                                "room": "" if direct else "general", "mention": "you" if which in ("mentions", "only") else ""}, 30)
+        title_, text = {"calendar": ("Team meeting", "Starts in %d minutes" % number(r)),
                         "countdown": ("Countdown", "Time is up")}.get(r["Kind"], (title(r), "This is how it will look"))
         self.raise_(copy.deepcopy(r), title_, text, None, 30)
 

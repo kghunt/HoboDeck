@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace HoboDeck
@@ -37,6 +39,23 @@ namespace HoboDeck
             }
             Buttons.RemoveAll(b => b.Kind == "" || (b.Kind != "reply" && Array.IndexOf(TileKinds.HoldKinds, b.Kind) < 0));
             if (Buttons.Count > Alerts.MostButtons) Buttons.RemoveRange(Alerts.MostButtons, Buttons.Count - Alerts.MostButtons);
+        }
+    }
+
+    // A message Discord notifies of.
+    class DiscordNote
+    {
+        public string Channel, Title = "", Body = "", Room = "", Server = "", Mention = "";   // Mention: you, everyone, a role, or nobody
+        public bool Direct;                                                                   // to you or a group, rather than in a server
+
+        // Says where it was sent. Discord's own title ends with the channel, such as "Sam (#general)", which is used when nothing else is known.
+        public void Place(string room, string server, bool? direct)
+        {
+            Match m = Regex.Match(Title, @"^(.+?) \(#(.*)\)$", RegexOptions.Singleline);
+            Direct = direct ?? !m.Success;
+            Room = !string.IsNullOrEmpty(room) ? room : m.Success && !Direct ? m.Groups[2].Value.Split(',')[0] : "";
+            Server = server ?? "";
+            if (m.Success && !Direct) Title = m.Groups[1].Value;
         }
     }
 
@@ -237,9 +256,36 @@ namespace HoboDeck
             foreach (AlertRule r in rules) if (r.On && r.Kind == "countdown") Raise(r, label, "Time is up", null, TimeSpan.FromMinutes(5));
         }
 
-        public void Message(List<AlertRule> rules, string channel, string title, string body)
+        // A message rule's setting: <hide, and which: mentions, dms or only>|<servers, channels or people, with commas between>
+        public static readonly string[] Which = { "", "mentions", "only", "dms" };
+        public static readonly string[] WhichNames = { "All that Discord notifies me of", "Mentions and direct messages", "Only mentions", "Only direct messages" };
+
+        public static string WhichOf(string arg) { return Array.Find(Which, w => w != "" && (arg ?? "").Split('|')[0].Split(' ').Contains(w)) ?? ""; }
+        public static bool Hides(string arg) { return (arg ?? "").Split('|')[0].Split(' ').Contains("hide"); }
+        public static string From(string arg) { int i = (arg ?? "").IndexOf('|'); return i < 0 ? "" : arg.Substring(i + 1); }
+        public static string MessageSetting(string which, bool hides, string from) { return ((hides ? "hide " : "") + which).Trim() + (from.Trim() == "" ? "" : "|" + from.Trim()); }
+
+        public static bool Wants(string arg, DiscordNote n)
         {
-            foreach (AlertRule r in rules) if (r.On && r.Kind == "dm") Raise(r, Text.Ascii(title) == "" ? "Discord message" : title, r.Arg == "hide" ? "" : body, channel, TimeSpan.FromSeconds(45));
+            string which = WhichOf(arg);
+            bool mention = n.Mention != "";
+            if (which == "dms" ? !n.Direct : which == "only" ? !mention : which == "mentions" && !mention && !n.Direct) return false;
+            string[] from = From(arg).Split(',').Select(f => f.Trim().TrimStart('#', '@')).Where(f => f != "").ToArray();
+            return from.Length == 0 || from.Any(f => new[] { n.Server, n.Room, n.Title }.Any(x => (x ?? "").IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0));
+        }
+
+        // "Sam mentioned you" over "My server #general: are you on?"
+        public void Message(AlertRule r, DiscordNote n, int seconds)
+        {
+            string who = Text.Ascii(n.Title).Trim() == "" ? "Discord message" : n.Title, where = Text.Field(n.Server, 24);
+            if (n.Room != "") where = (where + (n.Direct ? " " : " #") + Text.Field(n.Room, 22)).Trim();
+            string body = Hides(r.Arg) ? "" : n.Body;
+            Raise(r, who + (n.Mention != "" && !n.Direct ? " mentioned " + n.Mention : ""), where + (where != "" && body != "" ? ": " : "") + body, n.Channel, TimeSpan.FromSeconds(seconds));
+        }
+
+        public void Message(List<AlertRule> rules, DiscordNote n)
+        {
+            foreach (AlertRule r in rules) if (r.On && r.Kind == "dm" && Wants(r.Arg, n)) Message(r, n, 45);
         }
     }
 

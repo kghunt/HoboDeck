@@ -9,12 +9,13 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
 from test_hobodeck import T, WithDeck, page, until
 
-from hobodeck import config, icons, lights, packs, tiles
+from hobodeck import config, engine, icons, lights, packs, tiles
 
 TOP = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -156,6 +157,39 @@ class Lamps(unittest.TestCase):
         self.all.keep({**b, "Address": other.address})
         self.assertEqual(settled(lambda: self.all.describe(b["Id"] + "/g0||All")).detail, "Set it up again")
         self.assertEqual(other.asked, [])
+
+    def test_brightness_control(self):
+        state, slow = {"on": True, "bri": 128}, [0]
+
+        def shelf(m, p, b):
+            if m == "POST":
+                time.sleep(slow[0])
+                state.update(json.loads(b))
+            return dict(state)
+        web = self.web(shelf)
+        self.all.keep({"Kind": "wled", "Id": "wled:1", "Name": "Shelf", "Address": web.address, "Cert": ""})
+        arg = "wled:1/0|level|Shelf"
+        self.assertEqual(self.all.level(arg), (False, 0, "Loading"))
+        settled(lambda: self.all.describe(arg))
+        self.assertEqual(self.all.level(arg), (True, 50, None))
+        for action, sent, now in (("+", {"on": True, "bri": 153}, (True, 60, None)), ("=30", {"on": True, "bri": 76}, (True, 30, None)), ("m", {"on": False}, (False, 30, None)), ("-", {"on": False}, (False, 30, None)),
+                                  ("+", {"on": True}, (True, 30, None)), ("=0", {"on": False}, (False, 30, None)), ("=200", {"on": True, "bri": 255}, (True, 100, None))):
+            self.all.slide(arg, action)
+            self.assertEqual((json.loads([a for a in web.asked if a[0] == "POST"][-1][2]), self.all.level(arg)), (sent, now), action)
+        self.assertEqual((lights.default_label(arg), tiles.can_hold("light", arg), tiles.can_hold("light", "a/0||x")), ("Shelf", False, True))
+        self.assertEqual(lights.after({"on": True, "bright": 50}, "level"), (False, -1))      # as what holding another tile does
+        # Told in order, and a light slower than the slider is only told the newest.
+        e = engine.Engine(self.config, True)
+        e.lights = self.all
+        slow[0] = 0.15
+        before = len([a for a in web.asked if a[0] == "POST"])
+        for n in range(10, 60, 2):
+            e._in_turn("p0s0", self.all.slide, arg, "=%d" % n)
+        e._in_turn("p0s0", self.all.slide, arg, "m")
+        until(lambda: not e.turns)
+        told = [json.loads(a[2]) for a in web.asked if a[0] == "POST"][before:]
+        self.assertLessEqual(len(told), 4)
+        self.assertEqual(told[-2:], [{"on": True, "bri": round(58 * 2.55)}, {"on": False}])
 
     def test_govee(self):
         lamp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

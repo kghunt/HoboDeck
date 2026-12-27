@@ -40,7 +40,7 @@ namespace HoboDeck
 
         public event Action Changed = delegate { };
         public event Action<string, bool> SpeakingChanged = delegate { };
-        public event Action<string, string, string> Notified = delegate { };   // channel id, title and text of a notification
+        public event Action<DiscordNote> Notified = delegate { };
         public Func<bool> WantsNotes = () => false;   // is there an alert for messages?
 
         readonly Config config;
@@ -57,6 +57,11 @@ namespace HoboDeck
         string selfId, channelId, channelName;
         string status = "Starting";
         const string NoteScope = "rpc.notifications.read";
+        // Where messages come from. Discord says only the channel's id, so its name and its server's are asked for once each.
+        class Room { public string Name = "", Server = "", ServerId; public bool Known, Direct; }
+        readonly Dictionary<string, Room> rooms = new Dictionary<string, Room>();
+        readonly Dictionary<string, string> servers = new Dictionary<string, string>();
+        readonly List<DiscordNote> waiting = new List<DiscordNote>();   // for those names; rooms, servers and this are used under gate
         volatile bool notesOn, notesRefused, askedNotes;
         volatile string openedChannel;
         readonly AutoResetEvent opened = new AutoResetEvent(false);
@@ -299,6 +304,39 @@ namespace HoboDeck
             }
         }
 
+        // Who a message mentions: "you", "everyone", "a role" or nobody. Discord does not say which roles are yours.
+        string Mentioned(Dictionary<string, object> message)
+        {
+            object v;
+            if (message == null) return "";
+            if (message.TryGetValue("mentions", out v) && v is System.Collections.IEnumerable)
+                foreach (object who in (System.Collections.IEnumerable)v)
+                {
+                    var user = who as Dictionary<string, object>;
+                    if (selfId != null && (user != null ? Str(user, "id") : who as string) == selfId) return "you";
+                }
+            if (message.TryGetValue("mention_everyone", out v) && true.Equals(v)) return "everyone";
+            var roles = message.TryGetValue("mention_roles", out v) ? v as System.Collections.ICollection : null;
+            return roles != null && roles.Count > 0 ? "a role" : "";
+        }
+
+        // Passes on the messages whose channel is known by now, or all of them.
+        void TellWaiting(bool all)
+        {
+            var ready = new List<DiscordNote>();
+            lock (gate)
+                foreach (DiscordNote n in waiting.ToArray())
+                {
+                    Room r;
+                    if (!rooms.TryGetValue(n.Channel ?? "", out r)) r = null;
+                    if (!all && (r == null || !r.Known)) continue;
+                    n.Place(r == null ? null : r.Name, r == null ? null : r.Server, r == null ? (bool?)null : r.Direct);
+                    waiting.Remove(n);
+                    ready.Add(n);
+                }
+            foreach (DiscordNote n in ready) Notified(n);
+        }
+
         static NamedPipeClientStream Open()
         {
             for (int i = 0; i < 10; i++)
@@ -331,6 +369,7 @@ namespace HoboDeck
                     break;
                 case "AUTHENTICATE":
                     selfId = Str(Obj(data, "user"), "id");
+                    lock (gate) { rooms.Clear(); servers.Clear(); }
                     SetStatus("Not in a voice channel");
                     object allowed;
                     notesOn = false;
@@ -349,6 +388,26 @@ namespace HoboDeck
                 case "GET_SELECTED_VOICE_CHANNEL":
                     EnterChannel(data);
                     break;
+                case "GET_CHANNEL":
+                    Room room = new Room { Name = Str(data, "name") ?? "", ServerId = Str(data, "guild_id") };
+                    room.Direct = string.IsNullOrEmpty(room.ServerId);
+                    lock (gate)
+                    {
+                        room.Known = room.Direct || servers.TryGetValue(room.ServerId, out room.Server);
+                        rooms[Str(data, "id") ?? ""] = room;
+                    }
+                    if (room.Known) TellWaiting(false);
+                    else Send("GET_GUILD", new Dictionary<string, object> { { "guild_id", room.ServerId } });
+                    break;
+                case "GET_GUILD":
+                    string server = Str(data, "id") ?? "";
+                    lock (gate)
+                    {
+                        servers[server] = Str(data, "name") ?? "";
+                        foreach (Room r in rooms.Values) if (r.ServerId == server) { r.Server = servers[server]; r.Known = true; }
+                    }
+                    TellWaiting(false);
+                    break;
                 case "SELECT_TEXT_CHANNEL":
                     openedChannel = Str(data, "id");
                     opened.Set();
@@ -364,6 +423,7 @@ namespace HoboDeck
             string why = Str(data, "message");
             Log.Write("discord " + cmd + " error " + Str(data, "code") + ": " + why);
             if (cmd == "SELECT_TEXT_CHANNEL") { opened.Set(); return; }
+            if (cmd == "GET_CHANNEL" || cmd == "GET_GUILD") { TellWaiting(true); return; }
             if (cmd == "AUTHORIZE" && askedNotes && config.AccessToken != null)
             {
                 // Carry on with what was allowed before.
@@ -396,7 +456,13 @@ namespace HoboDeck
                     else Authenticate();
                     break;
                 case "NOTIFICATION_CREATE":
-                    Notified(Str(data, "channel_id"), Str(data, "title"), Str(data, "body"));
+                    var note = new DiscordNote { Channel = Str(data, "channel_id"), Title = Str(data, "title") ?? "", Body = Str(data, "body") ?? "", Mention = Mentioned(Obj(data, "message")) };
+                    bool ask;
+                    lock (gate) { waiting.Add(note); ask = !rooms.ContainsKey(note.Channel ?? ""); }
+                    if (ask && note.Channel != null) Send("GET_CHANNEL", new Dictionary<string, object> { { "channel_id", note.Channel } });
+                    TellWaiting(false);
+                    // Not knowing where it is from should not hold it up for long.
+                    ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(2000); lock (gate) if (!waiting.Contains(note)) return; TellWaiting(true); });
                     break;
                 case "VOICE_CHANNEL_SELECT":
                     Send("GET_SELECTED_VOICE_CHANNEL", new Dictionary<string, object>());

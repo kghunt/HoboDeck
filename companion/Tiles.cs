@@ -153,6 +153,7 @@ namespace HoboDeck
         // What holding a tile can do: things that happen at once, with nothing to show.
         public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack" };
         // Volume tiles already mute when held.
+        public static bool CanHold(TileDef t) { return CanHold(t.Kind) && !Lights.IsLevel(t); }
         public static bool CanHold(string kind) { return kind != "" && kind != "appvol" && kind != "gamevol" && kind != "callmic" && kind != "callsnd"; }
         public static readonly string[] Names = {
             "Empty", "CPU use", "RAM use", "GPU use", "GPU memory", "GPU temperature", "CPU temperature", "Fan speed", "Ping an address", "Screenshot (save a screen)", "Snip (choose an area)",
@@ -1756,7 +1757,7 @@ namespace HoboDeck
         void ShowTileIcon()
         {
             string spec = Icons.Resolve(Current);
-            bool can = !holding && part == 0 && TileKinds.CanHold(Current.Kind);   // volume tiles have no room for one
+            bool can = !holding && part == 0 && TileKinds.CanHold(Current);   // volume tiles have no room for one
             iconButton.Enabled = can;
             iconButton.Image = can ? Icons.Small(spec, false) : null;
             iconButton.Text = !can || iconButton.Image == null ? "None" : Current.Icon == "auto" ? "     Usual" : Pictures.Is(spec) ? "     Fills tile" : "     Chosen";
@@ -2199,7 +2200,7 @@ namespace HoboDeck
                 bool empty = t.Kind == "";
                 Button b = squares[i];
                 string kind = TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)].Split('(')[0].Trim();
-                b.Image = empty ? plus : i == subOf || !TileKinds.CanHold(t.Kind) ? null : Icons.Small(Icons.Resolve(t), Inside(i));
+                b.Image = empty ? plus : i == subOf || !TileKinds.CanHold(t) ? null : Icons.Small(Icons.Resolve(t), Inside(i));
                 b.Text = empty ? "" : TileKinds.Label(t) + (t.Hold != null && t.Hold.Kind != "" ? "\nHold: " + TileKinds.Label(t.Hold) : t.Double != null && t.Double.Kind != "" ? "\nTwice: " + TileKinds.Label(t.Double) : b.Image == null && kind != TileKinds.Label(t) ? "\n" + kind : "");
                 b.AccessibleName = "Square " + (i + 1) + ": " + (empty ? "empty" : TileKinds.Label(t) + ", " + kind);
                 b.TextImageRelation = TextImageRelation.ImageAboveText;
@@ -2222,7 +2223,7 @@ namespace HoboDeck
                     b.FlatAppearance.BorderColor = Theme.Border;
                 }
             }
-            addIcons.Visible = pages[pageIndex].Tiles.Exists(t => t.Kind != "" && t.Icon == "" && TileKinds.CanHold(t.Kind) && Icons.For(t) != "");
+            addIcons.Visible = pages[pageIndex].Tiles.Exists(t => t.Kind != "" && t.Icon == "" && TileKinds.CanHold(t) && Icons.For(t) != "");
             tiles.Invalidate();
         }
 
@@ -2243,7 +2244,7 @@ namespace HoboDeck
         {
             // Holding needs something to hold; volume tiles mute when held.
             slot = s;
-            bool can = TileKinds.CanHold(At(s).Kind);
+            bool can = TileKinds.CanHold(At(s));
             holding = keepMode && holding && can;
             doubled &= holding;
             bool smart = At(s).Kind == "smart";
@@ -2756,7 +2757,7 @@ namespace HoboDeck
             if (media) mediaBox.SelectedIndex = Math.Max(0, Array.IndexOf(TileKinds.Media, t.Arg));
             bool look = t.Kind != "" && !holding && part == 0;
             nameLabel.Visible = labelBox.Visible = colourLabel.Visible = colourBox.Visible = look;
-            iconLabel.Visible = iconButton.Visible = look && TileKinds.CanHold(t.Kind);   // volume tiles have no room for one
+            iconLabel.Visible = iconButton.Visible = look && TileKinds.CanHold(t);   // volume tiles have no room for one
             ShowTileIcon();
             switch (t.Kind)
             {
@@ -2767,15 +2768,15 @@ namespace HoboDeck
                 case "snip": hint.Text = "Opens the Windows snipping bar to choose an area."; break;
                 case "mic": hint.Text = "Mutes your default microphone in Windows. The tile lights up while muted."; break;
                 case "calllive": hint.Text = "Sends your microphone and sound tiles to calls. Lit while your call can hear the mix. Set it up on the Call audio tab."; break;
-                case "callmic": hint.Text = "How loud you are in calls, while call audio is on. Tap the top half for louder, the bottom for quieter, and hold to mute."; break;
-                case "callsnd": hint.Text = "How loud friends hear your sound tiles, while call audio is on. Tap the top half for louder, the bottom for quieter, and hold to mute."; break;
-                case "gamevol": hint.Text = "The game you are playing, as on the Discord page. Tap the top half for louder, the bottom for quieter, and hold to mute."; break;
+                case "callmic": hint.Text = "How loud you are in calls, while call audio is on. Tap the top half for louder, the bottom for quieter, and hold to mute. The Settings tab can make it a slider."; break;
+                case "callsnd": hint.Text = "How loud friends hear your sound tiles, while call audio is on. Tap the top half for louder, the bottom for quieter, and hold to mute. The Settings tab can make it a slider."; break;
+                case "gamevol": hint.Text = "The game you are playing, as on the Discord page. Tap the top half for louder, the bottom for quieter, and hold to mute. The Settings tab can make it a slider."; break;
                 case "obs": hint.Text = "Lit while on. Your scenes and audio sources are listed while OBS is open. Streaming needs a second tap, to be safe. Connect OBS once with OBS setup on the Connections tab."; break;
                 case "obshealth": hint.Text = "Lights up when something is wrong, and says whether it is your internet, the encoder or the graphics card. Works while recording too. Connect OBS once with OBS setup on the Connections tab."; break;
                 case "page": hint.Text = "Changes the page on the deck, like the button at its top left. Pages go round in the order of the list, with Discord first if it is shown."; break;
                 case "callmenu": hint.Text = "Tap to open the volumes of everyone in your Discord call, with Mic and Whisper in any spare squares. Tap it again to close. Needs Discord set up on the Connections tab."; break;
                 case "submenu": hint.Text = "Tap to open its buttons over the squares around it, and tap it again to close them. Squares outside the menu keep working."; break;
-                case "appvol": hint.Text = "Tap the top half of the tile for louder, the bottom for quieter, and hold it to mute. A browser has one volume for all its tabs, YouTube included. Apps are listed once they have played a sound."; break;
+                case "appvol": hint.Text = "Tap the top half of the tile for louder, the bottom for quieter, and hold it to mute. The Settings tab can make it a slider. A browser has one volume for all its tabs, YouTube included. Apps are listed once they have played a sound."; break;
                 case "whisper": hint.Text = "Turns everyone in your Discord call down so you can concentrate; tap again to put them back. Needs Discord set up on the Connections tab."; break;
                 case "dmic": hint.Text = "Mutes you in Discord, so your call sees it. It follows Discord's own mute button too. Needs Discord set up on the Connections tab."; break;
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
@@ -2798,7 +2799,7 @@ namespace HoboDeck
                 case "weather": hint.Text = "Type a town, click Find place, then pick it from the list. From Open-Meteo, which needs no account. Shows the temperature now, and today's high and low."; break;
                 case "calendar": hint.Text = "Lights up when an event is about to start. Add your calendar's address once with Calendar setup on the Connections tab."; break;
                 case "pack": hint.Text = asks ? "In the box: " + fromPack.Asks + "." : "Tiles made by other people. Add packs with Tile packs setup on the Connections tab."; break;
-                case "light": hint.Text = "Lit while on. Choose the light, then what a tap does. Find your lights once with Lights setup on the Connections tab. Hold can do another, such as Dimmer."; break;
+                case "light": hint.Text = "Lit while on. Choose the light, then what a tap does. Find your lights once with Lights setup on the Connections tab. Hold can do another, such as Dimmer. Brightness control works like a volume tile."; break;
                 case "ha": hint.Text = "Tap to switch it, or to run a scene or script. Lit while on. Sensors show their reading. Connect once with Home Assistant setup on the Connections tab, and the list fills up."; break;
                 case "twitch": hint.Text = "Clips and markers need you to be live. Sign in once with Twitch setup on the Connections tab."; if (say) hint.Text = "Sent to your own chat, as you, each time you tap the tile."; break;
                 case "steam":

@@ -7,7 +7,7 @@
 //                U <id> <name> <vol> <mute> <speaking> | G <name> <vol> <mute>   (Discord page)
 //                K <slot 0-5> <id> <label> <value> <detail> <bar %, -1 for none> <colour 0-5> <lit 0/1>   (custom page)
 //                A tenth field makes it a volume tile set to <bar %>, which sends +, - and m. It adds up:
-//                1 always, 2 muted, 4 goes up to 200%, 8 speaking (SPK then works on it by id).
+//                1 always, 2 muted, 4 goes up to 200%, 8 speaking (SPK then works on it by id), 16 a light, so muted means off.
 //                On the Discord page K puts a tile in a square with nobody in it.
 //                An eleventh field is an icon's key, a twelfth is 1 if holding the button does something else,
 //                and a thirteenth is 1 if a double tap does. Only then does a tap wait to see whether another follows.
@@ -20,10 +20,10 @@
 //                ALERT <key> <colour 0-5, and s for one that does not flash> <title> <text> [<button>...]   (before END: fills the screen until a page comes
 //                without it; up to three buttons)
 //                END | SPK <id> <0/1> | PING | SHOT
-//                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
+//                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4> <how volumes change 0-3>   (remembered by the deck; for the last see volumeMode)
 //                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
 //                WIFI | WIFI SCAN | WIFI SET <network> <password> <key> | WIFI OFF   (over USB only; the three are base64)
-//   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
+//   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m> | T <id> =<volume> (from a slider)
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page) | BACK (the one before)
 //                (a swipe along the screen sends TAB or BACK too)
 //                T alert:<key> p (the alert was tapped, to dismiss it) or 1 to 3 (one of its buttons was)
@@ -45,7 +45,7 @@
 #include "WifiLink.h"
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 23;
+static const int FIRMWARE_VERSION = 24;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -70,6 +70,7 @@ struct Tile {
   bool muted;
   bool speaking;
   bool loud;      // the volume goes up to 200%, as Discord's do
+  bool light;     // not a volume but how bright a light is
   // Custom tiles only:
   char value[16];   // big figure, e.g. "42%"; empty on a button
   char detail[24];  // small line underneath
@@ -81,12 +82,24 @@ struct Tile {
   bool twice;       // so does tapping it twice
 };
 
+// A volume opened as a slider that fills the screen. Empty id = none is.
+struct Slider {
+  char id[24];
+  char name[32];
+  int vol;
+  bool muted, loud, light;
+  uint16_t colour;
+};
+
 // Landscape is 3 columns of 2 tiles, portrait 2 columns of 3; applyScreen() sets these.
 int screenW, screenH, cols, rows, cellW, cellH, tileW, tileH;
 int rotation = 1;
 bool invertColours = true;
 int brightness = 100;           // percent
 int gammaMode = 0;              // 0 = the display library's own table, 1-4 = see applyGamma
+// 0 = tap a volume's top or bottom half, hold to mute; 1 = hold those to keep going, tap the middle to mute;
+// 2 = a tap opens an upright slider, hold to mute; 3 = the same, with the slider lying down.
+int volumeMode = 0;
 uint32_t brightnessChanged = 0;  // when it last moved; 0 = already saved
 
 Preferences prefs;
@@ -123,6 +136,9 @@ bool pressed = false, holdFired = false;
 int pressSlot = -1, pressX = 0, pressY = 0;
 int dragX[3], dragY[3], dragFromX = 0, dragFromY = 0;   // the last three places touched, newest first, and the first steady one
 uint32_t dragCount = 0;
+bool repeating = false;    // a held volume is changing by itself
+uint32_t repeatedAt = 0;
+static const uint32_t REPEAT_AFTER_MS = 450, REPEAT_MS = 180;
 bool dragging = false;     // the finger has moved too far for this to be a tap or a hold
 uint32_t pressAt = 0, lastTouch = 0;
 // Something that needs seeing now, over whatever page is on show.
@@ -173,6 +189,16 @@ Icon *newIcon(const char *key) {
 
 // Below the first function that uses Icon, as Arduino puts its list of functions above the first one it finds.
 bool alerting() { return linked && alert.title[0]; }
+Slider slide = {};
+uint32_t slideAt = 0, slideSentAt = 0;   // when it was last touched, and last told the PC
+int slideSent = -1;
+char slideZone = 0;                      // what this touch is on: s = the slider, m = mute, x = done, - = nothing
+int16_t slideX[7], slideY[7];            // the latest readings, newest first
+int slideReadings = 0;
+uint32_t slideReadAt = 0;
+static const uint32_t SLIDE_CLOSE_MS = 5000, SLIDE_SEND_MS = 120, SLIDE_SETTLE_MS = 900;
+// Something fills the screen, so the page under it is not to be drawn.
+bool hidden() { return alerting() || (linked && slide.id[0]); }
 int alertButtons() { int n = 0; while (n < 3 && alert.buttons[n][0]) n++; return n; }
 
 // Pictures that fill a tile are too big to keep in memory, so they live in the part of the flash that Arduino sets aside for
@@ -393,7 +419,7 @@ uint16_t headerButton(int slot, int x, int w, bool lit) {
 
 // The usual fan, with as many of its arcs lit as the signal is strong. Orange means it is only just holding on.
 void drawSignal() {
-  if (alerting()) return;
+  if (hidden()) return;
   int x = nameX() - signalW() + 13, y = HEADER_H / 2 + 7;
   tft.fillRect(x - 12, 2, 24, HEADER_H - 4, C_BG);
   uint16_t on = wifiArcs ? TFT_WHITE : C_GAME;
@@ -419,7 +445,7 @@ void checkSignal() {
 }
 
 void drawHeader() {
-  if (alerting()) return;
+  if (hidden()) return;
   tft.fillRect(0, 0, screenW, HEADER_H, C_BG);
   tft.setTextDatum(MC_DATUM);
   int side = sideW(), mid = HEADER_H / 2;
@@ -560,7 +586,7 @@ void drawCustom(int slot, Tile *t) {
 }
 
 void drawTile(int slot) {
-  if (alerting()) return;
+  if (hidden()) return;
   int x = tileX(slot), y = tileY(slot);
   Tile *t = tileAt(slot);
   if (!t) {
@@ -592,13 +618,15 @@ void drawTile(int slot) {
     spr.setTextColor(C_DIM, bg);
     spr.drawString("no audio", cx, volY, 2);
   } else {
-    spr.fillRect(cx - 7, plusY - 1, 15, 3, C_DIM);   // plus
-    spr.fillRect(cx - 1, plusY - 7, 3, 15, C_DIM);
-    spr.fillRect(cx - 7, minusY - 1, 15, 3, C_DIM);   // minus
+    if (volumeMode < 2) {
+      spr.fillRect(cx - 7, plusY - 1, 15, 3, C_DIM);   // plus
+      spr.fillRect(cx - 1, plusY - 7, 3, 15, C_DIM);
+      spr.fillRect(cx - 7, minusY - 1, 15, 3, C_DIM);   // minus
+    }
     char buf[12];
     snprintf(buf, sizeof buf, "%d%%", t->vol);
     spr.setTextColor(t->muted ? C_MUTE : TFT_WHITE, bg);
-    spr.drawString(t->muted ? "MUTE" : buf, cx, volY, 4);
+    spr.drawString(!t->muted ? buf : t->light ? "OFF" : "MUTE", cx, volY, 4);
     int full = person ? 200 : 100, barW = tileW - 20;
     spr.fillRect(10, barY, barW, 6, C_TRACK);
     spr.fillRect(10, barY, barW * constrain(t->vol, 0, full) / full, 6, accent);
@@ -759,6 +787,81 @@ void drawAlert() {
   }
 }
 
+// Where the slider is on the screen. Upright it has the figure on its left and Mute on its right, lying down above and below it.
+bool upright() { return volumeMode != 3; }
+void slideTrack(int &x, int &y, int &w, int &h) {
+  if (upright()) w = 72, h = screenH - 56, x = (screenW - w) / 2, y = 46;
+  else w = screenW - 28, h = 64, x = 14, y = screenH / 2 - 30;
+}
+void slideMute(int &x, int &y, int &w, int &h) {
+  int tx, ty, tw, th;
+  slideTrack(tx, ty, tw, th);
+  if (upright()) w = tx - 14, h = 56, x = screenW - w - 7, y = ty + (th - h) / 2;
+  else w = 120, h = 46, x = (screenW - w) / 2, y = screenH - h - 10;
+}
+
+// Its figure and how far it is filled, or with all, the whole screen.
+void drawSlide(bool all) {
+  static int was = 0;
+  int x, y, w, h, bx, by, bw, bh;
+  slideTrack(x, y, w, h);
+  slideMute(bx, by, bw, bh);
+  uint16_t accent = slide.muted ? C_MUTE : slide.colour;
+  int length = upright() ? h : w, full = slide.loud ? 200 : 100, fill = length * constrain(slide.vol, 0, full) / full;
+  tft.setTextDatum(MC_DATUM);
+  if (all) {
+    tft.fillScreen(C_BG);
+    tft.setTextDatum(ML_DATUM);
+    tft.setTextColor(TFT_WHITE, C_BG);
+    int font = tft.textWidth(slide.name, 4) <= screenW - 92 ? 4 : 2;
+    tft.drawString(fit(tft, slide.name, screenW - 92, font), 10, 21, font);
+    tft.setTextDatum(MC_DATUM);
+    tft.fillRoundRect(screenW - 74, 4, 68, 34, 6, C_TILE);
+    tft.setTextColor(TFT_WHITE, C_TILE);
+    tft.drawString("Done", screenW - 40, 21, 2);
+    tft.fillRoundRect(bx, by, bw, bh, 6, slide.muted ? C_MUTE : C_TILE);
+    tft.setTextColor(TFT_WHITE, slide.muted ? C_MUTE : C_TILE);
+    tft.drawString(slide.light ? (slide.muted ? "Turn on" : "Turn off") : (slide.muted ? "Unmute" : "Mute"), bx + bw / 2, by + bh / 2, 2);
+    tft.drawRect(x - 2, y - 2, w + 4, h + 4, C_DIM);
+    tft.fillRect(x, y, w, h, C_TRACK);
+    was = 0;
+  }
+  // Only the part that changed, so it does not flicker.
+  int from = min(was, fill), to = max(was, fill);
+  uint16_t part = fill > was ? accent : C_TRACK;
+  if (to > from) {
+    if (upright()) tft.fillRect(x, y + h - to, w, to - from, part);
+    else tft.fillRect(x + from, y, to - from, h, part);
+  }
+  was = fill;
+  if (slide.loud) {   // 100%
+    if (upright()) tft.drawFastHLine(x, y + h / 2, w, C_SOFT);
+    else tft.drawFastVLine(x + w / 2, y, h, C_SOFT);
+  }
+  char buf[12];
+  snprintf(buf, sizeof buf, "%d%%", slide.vol);
+  tft.setTextColor(slide.muted ? C_MUTE : TFT_WHITE, C_BG);
+  tft.setTextPadding(76);
+  tft.drawString(!slide.muted ? buf : slide.light ? "OFF" : "MUTE", upright() ? x / 2 : screenW / 2, upright() ? y + h / 2 : 66, 4);
+  tft.setTextPadding(0);
+}
+
+void openSlide(int slot) {
+  Tile *t = tileAt(slot);
+  if (!t || t->vol < 0) return;
+  strlcpy(slide.name, t->name, sizeof slide.name);
+  slide.vol = t->vol;
+  slide.muted = t->muted;
+  slide.light = t->light;
+  slide.loud = isCustom(t) ? t->loud : slot != GAME_SLOT;
+  slide.colour = isCustom(t) ? PALETTE[t->colour % 6] : slot == GAME_SLOT ? C_GAME : C_USER;
+  strlcpy(slide.id, t->id, sizeof slide.id);
+  slideAt = millis();
+  slideSent = slide.vol;
+  slideZone = '-';
+  drawSlide(true);
+}
+
 void drawAll() {
   if (!linked) {
     drawSplash();
@@ -766,6 +869,10 @@ void drawAll() {
   }
   if (alerting()) {
     drawAlert();
+    return;
+  }
+  if (slide.id[0]) {
+    drawSlide(true);
     return;
   }
   drawHeader();
@@ -786,6 +893,29 @@ void drawAll() {
   for (int c = 1; c < cols; c++) tft.fillRect(c * cellW - 1, HEADER_H, 2, gridH, C_BG);
   tft.fillRect(cols * cellW - 1, HEADER_H, screenW - cols * cellW + 1, gridH, C_BG);
 }
+
+void closeSlide() {
+  slide.id[0] = 0;
+  drawAll();
+}
+
+// The PC has sent the page again. The slider follows its tile, and closes when that is no longer on the page.
+void followSlide() {
+  Tile *t = nullptr;
+  for (int s = 0; s < 6 && !t; s++) if (tileAt(s) && !strcmp(tileAt(s)->id, slide.id)) t = tileAt(s);
+  if (mode == 'D') for (int i = 0; i < userCount && !t; i++) if (!strcmp(users[i].id, slide.id)) t = &users[i];
+  if (!t || t->vol < 0) {
+    closeSlide();
+    return;
+  }
+  // What it says while a finger is on the slider, or just after, is already out of date.
+  if (pressed || millis() - slideAt < SLIDE_SETTLE_MS || (t->vol == slide.vol && t->muted == slide.muted)) return;
+  bool recolour = t->muted != slide.muted;
+  slide.vol = slideSent = t->vol;
+  slide.muted = t->muted;
+  drawSlide(recolour);
+}
+
 // Sends the panel's own memory back as hex, so the display can be checked from the PC.
 void screenshot() {
   static uint16_t row[320];
@@ -999,6 +1129,7 @@ void handleLine(char *s) {
     t.muted = volume & 2;
     t.loud = volume & 4;
     t.speaking = volume & 8;
+    t.light = volume & 16;
     copyText(t.icon, sizeof t.icon, n >= 11 ? f[10] : "");
     t.hold = n >= 12 && f[11][0] == '1';
     t.twice = n >= 13 && f[12][0] == '1';
@@ -1063,12 +1194,15 @@ void handleLine(char *s) {
     page = min(page, pageCount() - 1);
     alert = incomingAlert;
     if (newAlert) {
+      slide.id[0] = 0;
       alertAt = millis();
       alertLit = !alert.steady;
       tapped[0] = 0;
       if (pressed) holdFired = true;   // a touch meant for what was there before
     }
-    if (!sameView && !covered) {
+    if (linked && awake && slide.id[0]) {
+      followSlide();
+    } else if (!sameView && !covered) {
       linked = true;
       if (!awake) setAwake(true);
       drawAll();
@@ -1110,7 +1244,17 @@ void handleLine(char *s) {
       prefs.putInt("gamma", g);
       applyGamma();
     }
-    if (r == rotation && inv == invertColours) return;
+    int v = n >= 6 ? constrain(atoi(f[5]), 0, 3) : volumeMode;
+    bool other = v != volumeMode;
+    if (other) {
+      volumeMode = v;
+      prefs.putInt("volumes", v);
+      slide.id[0] = 0;
+    }
+    if (r == rotation && inv == invertColours) {
+      if (other && linked) drawAll();
+      return;
+    }
     rotation = r;
     invertColours = inv;
     prefs.putInt("rotation", r);
@@ -1152,6 +1296,76 @@ void sayHello(Print &to) {
 void sendTouch(int slot, char action) {
   Tile *t = tileAt(slot);
   if (t && t->vol >= 0) pc->printf("T\t%s\t%c\n", t->id, action);
+}
+
+void sendSlide() {
+  if (slide.vol == slideSent) return;
+  pc->printf("T\t%s\t=%d\n", slide.id, slide.vol);
+  slideSent = slide.vol;
+  slideSentAt = millis();
+}
+
+int middle(const int16_t *v, int n) {
+  int16_t s[7];
+  for (int i = 0; i < n; i++) {
+    int j = i;
+    for (; j > 0 && s[j - 1] > v[i]; j--) s[j] = s[j - 1];
+    s[j] = v[i];
+  }
+  return s[n / 2];
+}
+
+// A finger on the slider's screen. The first and last readings of a touch can be far out, so it goes by the middle one
+// of several that are a little old.
+void slideTouch(int x, int y) {
+  uint32_t now = millis();
+  slideAt = now;
+  if (holdFired || (slideReadings && now - slideReadAt < 5)) return;
+  slideReadAt = now;
+  for (int i = 6; i > 0; i--) slideX[i] = slideX[i - 1], slideY[i] = slideY[i - 1];
+  slideX[0] = x;
+  slideY[0] = y;
+  if (slideReadings < 1000) slideReadings++;
+  if (slideReadings < 6) return;   // the first is never used, nor the two latest
+  int n = min(slideReadings - 3, 5), px = middle(slideX + 2, n), py = middle(slideY + 2, n);
+  int tx, ty, tw, th, bx, by, bw, bh;
+  slideTrack(tx, ty, tw, th);
+  slideMute(bx, by, bw, bh);
+  if (!slideZone) {
+    if (py < 42 && px > screenW - 90) slideZone = 'x';
+    else if (px >= bx - 6 && px < bx + bw + 6 && py >= by - 6 && py < by + bh + 6) slideZone = 'm';
+    else if (px >= tx - 14 && px < tx + tw + 14 && py >= ty - 6 && py < ty + th + 14) slideZone = 's';
+    else slideZone = '-';
+  }
+  if (slideZone != 's') return;
+  // The ends have a little to spare, as a finger does not reach the very edge of the glass.
+  int length = (upright() ? th : tw) - 12, at = constrain(upright() ? ty + th - 6 - py : px - tx - 6, 0, length);
+  int full = slide.loud ? 200 : 100, step = slide.loud ? 5 : 2, vol = (at * full / step + length / 2) / length * step;
+  if (vol == slide.vol && !slide.muted) return;
+  bool recolour = slide.muted;
+  if (recolour) slideSent = -1;   // moving it turns it back on, even to where it was
+  slide.vol = vol;
+  slide.muted = false;
+  drawSlide(recolour);
+  if (now - slideSentAt > SLIDE_SEND_MS) sendSlide();
+}
+
+void slideReleased() {
+  if (holdFired) return;
+  if (slideZone == 's') sendSlide();
+  else if (slideZone == 'x') closeSlide();
+  else if (slideZone == 'm') {
+    pc->printf("T\t%s\tm\n", slide.id);
+    slide.muted = !slide.muted;
+    drawSlide(true);
+  }
+}
+
+// Which part of a volume tile a touch is on. The middle is only for mute, when holding does something else.
+char volumePart(int slot) {
+  int mid = tileY(slot) + tileH / 2, y = dragCount >= 3 ? dragFromY : pressY;
+  if (volumeMode == 1 && abs(y - mid) < tileH / 6) return 'm';
+  return y < mid ? '+' : '-';
 }
 
 // Says that the waiting tap was only one.
@@ -1205,6 +1419,9 @@ void readTouch() {
       touchAt(p, pressX, pressY);
       dragCount = 0;
       dragging = false;
+      repeating = false;
+      slideZone = 0;
+      slideReadings = 0;
       drag(pressX, pressY);
       holdFired = !awake;  // the touch that wakes the screen does nothing else
       lastActive = now;
@@ -1215,6 +1432,11 @@ void readTouch() {
         int n = alertButtons();
         char did = n && pressY >= screenH - ALERT_BUTTON_H - 12 ? '1' + constrain((pressX - 8) * n / (screenW - 16), 0, n - 1) : 'p';
         if (!holdFired && now - alertAt > ALERT_GRACE_MS) pc->printf("T\talert:%s\t%c\n", alert.key, did);
+        return;
+      }
+      if (linked && slide.id[0]) {
+        pressSlot = NO_SLOT;
+        slideTouch(pressX, pressY);
         return;
       }
       pressSlot = slotAt(pressX, pressY);
@@ -1233,7 +1455,20 @@ void readTouch() {
     int x, y;
     touchAt(p, x, y);
     drag(x, y);
+    if (linked && slide.id[0]) {
+      slideTouch(x, y);
+      return;
+    }
     if (dragging || alerting()) return;
+    if (linked && volumeMode == 1 && (repeating || !holdFired) && pressSlot >= 0 && tileAt(pressSlot) && !isButton(tileAt(pressSlot))) {
+      char part = volumePart(pressSlot);
+      if (part != 'm' && now - pressAt > REPEAT_AFTER_MS && now - repeatedAt > REPEAT_MS) {
+        repeating = holdFired = true;
+        repeatedAt = now;
+        sendTouch(pressSlot, part);
+      }
+      return;
+    }
     if (linked && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
@@ -1251,6 +1486,10 @@ void readTouch() {
   if (!pressed || now - lastTouch < RELEASE_MS) return;
   pressed = false;
   if (!linked) return;
+  if (slide.id[0]) {
+    slideReleased();
+    return;
+  }
   if (pressSlot == NO_SLOT) return;
   int way = holdFired ? 0 : swiped();
   if (way) {
@@ -1284,10 +1523,8 @@ void readTouch() {
     drawAll();
     return;
   }
-  if (!holdFired) {
-    int mid = tileY(pressSlot) + tileH / 2;
-    sendTouch(pressSlot, pressY < mid ? '+' : '-');
-  }
+  if (!holdFired && volumeMode >= 2) openSlide(pressSlot);
+  else if (!holdFired) sendTouch(pressSlot, volumePart(pressSlot));
   if (tileAt(pressSlot)) drawTile(pressSlot);
 }
 
@@ -1302,6 +1539,7 @@ void setup() {
   invertColours = prefs.getBool("invert", true);  // some CYD panels need this, some do not
   brightness = constrain(prefs.getInt("brightness", 100), 5, 100);
   gammaMode = constrain(prefs.getInt("gamma", 0), 0, 4);
+  volumeMode = constrain(prefs.getInt("volumes", 0), 0, 3);
   if (gammaMode) applyGamma();
   applyScreen();
   openPictures();
@@ -1344,6 +1582,7 @@ void loop() {
   }
   readTouch();
   now = millis();
+  if (linked && slide.id[0] && !pressed && now - slideAt > SLIDE_CLOSE_MS) closeSlide();
   if (alerting() && awake && !alert.steady && now - alertAt < ALERT_FLASH_MS + ALERT_BLINK_MS) {
     bool lit = now - alertAt < ALERT_FLASH_MS && (now - alertAt) / ALERT_BLINK_MS % 2 == 0;
     if (lit != alertLit) {
@@ -1363,6 +1602,7 @@ void loop() {
   }
   if (linked && (int32_t)(now - lastRx) > (int32_t)(pc == &wifi ? WIFI_TIMEOUT_MS : LINK_TIMEOUT_MS)) {
     linked = wifiAsked = false;
+    slide.id[0] = 0;
     wifi.drop();
     pc = &Serial;
     lastActive = now;

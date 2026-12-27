@@ -12,6 +12,7 @@ import threading
 import time
 
 from . import tiles
+from .audio import is_volume
 from .util import Latest, Trouble, log
 
 
@@ -283,7 +284,7 @@ class Games:
 
     def apply(self, action):
         with self.gate:
-            if self.current and self.current["volume"] is not None and action in "+-m":
+            if self.current and self.current["volume"] is not None and is_volume(action):
                 self.audio._change(self.streams, self.current, action)
 
 

@@ -2,6 +2,7 @@
 Reference: https://docs.discord.com/developers/topics/rpc"""
 import json
 import os
+import re
 import socket
 import struct
 import threading
@@ -10,7 +11,7 @@ import urllib.error
 import urllib.parse
 import uuid
 
-from .audio import step
+from .audio import is_volume, step
 from .util import ascii_text, http, log, spawn
 
 CHANNEL_EVENTS = ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")
@@ -34,6 +35,15 @@ def sockets():
                 yield path
 
 
+def place(note, room=None, server=None, direct=None):
+    """Says where a message was sent. Discord's own title ends with the channel, such as "Sam (#general)", which is used when
+    nothing else is known. direct: to you or a group, rather than in a server."""
+    m = re.fullmatch(r"(.+?) \(#(.*)\)", note["title"], re.S)
+    direct = not m if direct is None else direct
+    return {**note, "direct": direct, "room": room or (m[2].split(",")[0] if m and not direct else ""), "server": server or "",
+            "title": m[1] if m and not direct else note["title"]}
+
+
 class Discord:
     """changed and speaking_changed are set by the engine."""
 
@@ -42,7 +52,9 @@ class Discord:
         self.gate, self.write_gate, self.wake = threading.RLock(), threading.Lock(), threading.Event()
         self.changed = lambda: None
         self.speaking_changed = lambda person, on: None
-        self.notified = lambda channel, title, body: None
+        self.notified = lambda note: None
+        # Where messages come from. Discord says only the channel's id, so its name and its server's are asked for once each.
+        self.rooms, self.servers, self.waiting = {}, {}, []      # used under gate
         self.wants_notes = lambda: False      # is there an alert for messages? Discord has to allow those, apart from the rest
         self.notes_on = self.notes_refused = self.asked_notes = False
         self.opened, self.opened_channel = threading.Event(), None
@@ -122,7 +134,7 @@ class Discord:
     def apply(self, person, action):
         with self.gate:
             p = self.people.get(person)
-            if not p or action not in "+-m":
+            if not p or not is_volume(action):
                 return
             self.whisper.pop(person, None)   # changed by hand: keep what they choose now
             p.update(volume=step(p["volume"], action, 200), muted=action == "m" and not p["muted"], set_at=time.monotonic())
@@ -266,6 +278,8 @@ class Discord:
             self._authenticate()
         elif cmd == "AUTHENTICATE":
             self.self_id = data["user"]["id"]
+            with self.gate:
+                self.rooms, self.servers = {}, {}
             self._say("Not in a voice channel")
             self._send("SUBSCRIBE", {}, evt="VOICE_CHANNEL_SELECT")
             self._send("GET_SELECTED_VOICE_CHANNEL", {})
@@ -275,6 +289,18 @@ class Discord:
             if self.notes_on:
                 self.notes_refused = False
                 self._send("SUBSCRIBE", {}, evt="NOTIFICATION_CREATE")
+        elif cmd == "GET_CHANNEL":
+            server = data.get("guild_id")
+            with self.gate:
+                self.rooms[data.get("id")] = (data.get("name") or "", server)
+                ask = server and server not in self.servers
+            if ask:
+                self._send("GET_GUILD", {"guild_id": server})
+            self._tell_waiting()
+        elif cmd == "GET_GUILD":
+            with self.gate:
+                self.servers[data.get("id")] = data.get("name") or ""
+            self._tell_waiting()
         elif cmd == "SELECT_TEXT_CHANNEL":
             self.opened_channel = data.get("id")
             self.opened.set()
@@ -287,6 +313,9 @@ class Discord:
         log("discord %s error %s: %s" % (cmd, data.get("code"), data.get("message")))
         if cmd == "SELECT_TEXT_CHANNEL":
             self.opened.set()
+            return
+        if cmd in ("GET_CHANNEL", "GET_GUILD"):
+            self._tell_waiting(True)
             return
         if cmd == "AUTHORIZE" and self.asked_notes and self.config.has("discord-access"):
             self.notes_refused, self.ask_user = True, False     # carry on with what was allowed before
@@ -315,7 +344,17 @@ class Discord:
         elif evt == "VOICE_CHANNEL_SELECT":
             self._send("GET_SELECTED_VOICE_CHANNEL", {})
         elif evt == "NOTIFICATION_CREATE":
-            self.notified(data.get("channel_id"), data.get("title") or "", data.get("body") or "")
+            note = {"channel": data.get("channel_id"), "title": data.get("title") or "", "body": data.get("body") or "", "mention": self._mentioned(data.get("message"))}
+            with self.gate:
+                self.waiting.append(note)
+                ask = note["channel"] and note["channel"] not in self.rooms
+            if ask:
+                self._send("GET_CHANNEL", {"channel_id": note["channel"]})
+            self._tell_waiting()
+            # Not knowing where it is from should not hold it up for long.
+            late = threading.Timer(2, lambda: self._tell_waiting(True, note))
+            late.daemon = True
+            late.start()
         elif evt == "VOICE_SETTINGS_UPDATE":
             self._voice(data)
         elif evt in ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE"):
@@ -336,6 +375,28 @@ class Discord:
                     return
                 self.people[person]["speaking"] = on
             self.speaking_changed(person, on)
+
+    def _mentioned(self, message):
+        """Who a message mentions: "you", "everyone", "a role" or nobody. Discord does not say which roles are yours."""
+        message = message if isinstance(message, dict) else {}
+        if any((who.get("id") if isinstance(who, dict) else who) == self.self_id for who in message.get("mentions") or []):
+            return "you"
+        return "everyone" if message.get("mention_everyone") is True else "a role" if message.get("mention_roles") else ""
+
+    def _tell_waiting(self, all_=False, late=None):
+        """Passes on the messages whose channel is known by now, or all of them. late: only if that one is still waiting."""
+        ready = []
+        with self.gate:
+            if late is not None and not any(n is late for n in self.waiting):
+                return
+            for n in list(self.waiting):
+                room, server = self.rooms.get(n["channel"], (None, None))
+                known = room is not None and (not server or server in self.servers)
+                if known or all_:
+                    self.waiting = [x for x in self.waiting if x is not n]
+                    ready.append(place(n, room, self.servers.get(server), None if room is None else not server))
+        for n in ready:
+            self.notified(n)
 
     def _authenticate(self):
         self._send("AUTHENTICATE", {"access_token": self.config.secret("discord-access")})

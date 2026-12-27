@@ -40,11 +40,14 @@ namespace HoboDeck
         // In the order of the firmware's gamma modes.
         static readonly string[] GammaNames = { "Standard", "Washed-out fix", "Washed-out fix, darker", "Washed-out fix, lighter", "Washed-out fix, lightest" };
 
+        // In the order of the firmware's volume modes.
+        static readonly string[] VolumeNames = { "Tap top or bottom, hold mutes", "Hold repeats, middle mutes", "Vertical slider", "Horizontal slider" };
+
         readonly Config config;
         readonly AppActions app;
         bool loading;
 
-        readonly ComboBox rotation = List(210), gamma = List(210), main = List(250), also = List(250), deck = List(250), start = List(250);
+        readonly ComboBox rotation = List(210), gamma = List(210), volumes = List(210), main = List(250), also = List(250), deck = List(250), start = List(250);
         readonly CheckBox invert = Flip("Invert colours"), follow = Flip("Change page to suit the app or game in use");
         readonly TrackBar brightness = Slide(1, 20, 200, "Brightness");
         readonly Label level = Value(40), name = Value(200), gameLine = Value(250), wifiLine = Value(200);
@@ -103,6 +106,9 @@ namespace HoboDeck
             c.Add("Also play through", null, also);
             also.SelectedIndexChanged += delegate { SaveSounds(); };
             c.Add(null, "Where you hear your sound tiles. To let friends in a call hear them, use the Call audio tab.");
+            foreach (string n in VolumeNames) volumes.Items.Add(n);
+            c.Add("Volume tiles", "On this deck. Needs firmware 24.", volumes);
+            volumes.SelectedIndexChanged += delegate { SaveScreen(); };
 
             c = Group(Second, "Starting up");
             c.Fill(startup, "In the background, with its icon by the clock.");
@@ -158,6 +164,7 @@ namespace HoboDeck
             brightness.Value = Math.Max(1, Math.Min(20, s.Brightness / 5));
             invert.Checked = s.Invert;
             gamma.SelectedIndex = Math.Max(0, Math.Min(GammaNames.Length - 1, s.Gamma));
+            volumes.SelectedIndex = Math.Max(0, Math.Min(VolumeNames.Length - 1, s.VolumeStyle));
             ShowLevel();
             ListOutputs(main, mainIds, "Windows' default output", config.SoundOutput);
             ListOutputs(also, alsoIds, "Nothing else", config.SoundAlso);
@@ -188,7 +195,7 @@ namespace HoboDeck
         void SaveScreen()
         {
             if (loading) return;
-            config.ChangeDeck(id, s => { s.Rotation = Rotations[rotation.SelectedIndex]; s.Invert = invert.Checked; s.Brightness = brightness.Value * 5; s.Gamma = gamma.SelectedIndex; });
+            config.ChangeDeck(id, s => { s.Rotation = Rotations[rotation.SelectedIndex]; s.Invert = invert.Checked; s.Brightness = brightness.Value * 5; s.Gamma = gamma.SelectedIndex; s.VolumeStyle = volumes.SelectedIndex; });
             shown = Now();
             app.ScreenChanged();
         }

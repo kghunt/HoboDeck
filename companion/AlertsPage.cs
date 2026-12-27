@@ -14,18 +14,18 @@ namespace HoboDeck
         readonly Func<List<TilePage>> pages;
         bool loading;
 
-        readonly ListBox list = new ListBox { Height = 250, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 30, BorderStyle = BorderStyle.None, AccessibleName = "Alerts" };
+        readonly ListBox list = new ListBox { Height = 160, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 30, BorderStyle = BorderStyle.None, AccessibleName = "Alerts" };
         readonly NumericUpDown number = new NumericUpDown { Width = 64, AccessibleName = "Limit" };
         readonly Label unit = Value(90);
-        readonly ComboBox condition = List(270), colour = List(140);
-        readonly TextBox detail = new TextBox { Width = 200, AccessibleName = "Which" }, words = new TextBox { Width = 200, MaxLength = 60, AccessibleName = "Own words" };
+        readonly ComboBox kinds = List(230), condition = List(270), colour = List(140);
+        readonly TextBox detail = new TextBox { Width = 200, AccessibleName = "Which" }, from = new TextBox { Width = 200, MaxLength = 200, AccessibleName = "Only from" }, words = new TextBox { Width = 200, MaxLength = 60, AccessibleName = "Own words" };
         readonly CheckBox on = Flip("Turned on"), sound = Flip("Make a sound on the PC"), flash = Flip("Flash the screen"), hide = Flip("Show what the message says");
         readonly Label discordState = Value(130);
         readonly Label[] does = new Label[Alerts.MostButtons];
         readonly Button remove, tryIt;
-        readonly Row empty, old, limit, when, which, own, allow, shows;
+        readonly Row empty, old, limit, when, which, own, allow, about, only, shows;
         readonly Row[] buttons = new Row[Alerts.MostButtons];
-        readonly Card chosen;
+        readonly Card chosen, acts;
         string[] conditions = new string[0];
 
         public AlertsPage(Config config, AppActions app, Func<List<TilePage>> pages)
@@ -64,6 +64,13 @@ namespace HoboDeck
             tryIt = Press("Show it now", 110, delegate { AlertRule r = Now; if (r != null) app.TryAlert(r.Copy()); });
             c.Add(null, null, tryIt, add, remove);
 
+            c = acts = Group(First, "Its buttons");
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                int n = i;
+                buttons[i] = c.Add("Button " + (i + 1), null, does[i] = Value(190), Press("Set...", 70, delegate { SetButton(n); }));
+            }
+
             c = chosen = Group(Second, "This alert");
             c.Fill(on);
             on.CheckedChanged += delegate { Edit(r => r.On = on.Checked); };
@@ -74,8 +81,13 @@ namespace HoboDeck
             which = c.Add("Which", "", detail);
             detail.TextChanged += delegate { Edit(r => r.Arg = Smart.What(r.Arg) + "|" + detail.Text.Trim()); };
             allow = c.Add("Discord", "Discord asks you once to let HoboDeck see your notifications. They are shown and forgotten, never saved.", discordState, Press("Allow...", 80, delegate { app.AllowMessages(); }));
+            foreach (string n in Alerts.WhichNames) kinds.Items.Add(n);
+            about = c.Add("Tell me about", null, kinds);
+            kinds.SelectedIndexChanged += delegate { EditMessages(); };
+            only = c.Add("Only from", "Servers, channels or people, with commas between. Blank is all.", from);
+            from.TextChanged += delegate { EditMessages(); };
             shows = c.Fill(hide);
-            hide.CheckedChanged += delegate { Edit(r => r.Arg = hide.Checked ? "" : "hide"); };
+            hide.CheckedChanged += delegate { EditMessages(); };
             own = c.Add("Your own words", "Shown large. Blank says what happened.", words);
             words.TextChanged += delegate { Edit(r => r.Label = words.Text); };
             foreach (string n in TileKinds.ColourNames) colour.Items.Add(n);
@@ -85,11 +97,6 @@ namespace HoboDeck
             flash.CheckedChanged += delegate { Edit(r => r.Flash = flash.Checked); };
             c.Fill(sound);
             sound.CheckedChanged += delegate { Edit(r => r.Sound = sound.Checked); };
-            for (int i = 0; i < buttons.Length; i++)
-            {
-                int n = i;
-                buttons[i] = c.Add("Button " + (i + 1), null, does[i] = Value(190), Press("Set...", 70, delegate { SetButton(n); }));
-            }
             empty = Group(Second, null).Add("No alert chosen", "Add one on the left. None of them is on until you do.");
 
             Fill(0);
@@ -113,6 +120,8 @@ namespace HoboDeck
             list.Invalidate();
         }
 
+        void EditMessages() { Edit(r => r.Arg = Alerts.MessageSetting(Alerts.Which[Math.Max(0, kinds.SelectedIndex)], !hide.Checked, from.Text)); }
+
         internal void AddRule(string kind)
         {
             var r = new AlertRule { Kind = kind, Arg = kind == "when" ? Smart.Args[0] : "", Colour = kind == "dm" || kind == "calendar" ? 0 : kind == "countdown" ? 2 : 3 };
@@ -135,7 +144,7 @@ namespace HoboDeck
         void ShowRule()
         {
             AlertRule r = Now;
-            Show(r != null, chosen);
+            Show(r != null, chosen, acts);
             Show(r == null, empty);
             remove.Enabled = tryIt.Enabled = r != null;
             if (r != null)
@@ -168,8 +177,13 @@ namespace HoboDeck
                     if (typed && !detail.Focused) detail.Text = Smart.Detail(r.Arg);
                     if (typed) Say(which, Smart.What(r.Arg) == "time" ? "Two times, such as 18:00-23:00. It tells you at the first." : "The app's program, such as obs64.exe.");
                 }
-                Show(r.Kind == "dm", allow, shows);
-                hide.Checked = r.Arg != "hide";
+                Show(r.Kind == "dm", allow, about, only, shows);
+                if (r.Kind == "dm")
+                {
+                    hide.Checked = !Alerts.Hides(r.Arg);
+                    kinds.SelectedIndex = Array.IndexOf(Alerts.Which, Alerts.WhichOf(r.Arg));
+                    if (!from.Focused) from.Text = Alerts.From(r.Arg);
+                }
                 for (int i = 0; i < buttons.Length; i++)
                 {
                     Show(i <= r.Buttons.Count, buttons[i]);

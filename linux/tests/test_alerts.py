@@ -6,7 +6,7 @@ from unittest import mock
 
 from test_hobodeck import T, WithDeck, page, until
 
-from hobodeck import alerts, config, engine, extras, obs, push, tiles
+from hobodeck import alerts, config, discord, engine, extras, obs, push, tiles
 
 import io
 import os
@@ -19,6 +19,10 @@ from contextlib import redirect_stderr, redirect_stdout
 
 def rule(kind, arg="", *buttons, **more):
     return {**alerts.new_rule(kind, arg), "Sound": False, "Buttons": list(buttons), **more}
+
+
+def note(channel, title, body, mention="", **where):
+    return discord.place({"channel": channel, "title": title, "body": body, "mention": mention}, **where)
 
 
 def reply(say):
@@ -95,20 +99,59 @@ class Rules(unittest.TestCase):
         self.a.check(r, clock=7)
         self.assertEqual(self.top(), "Stream: Dropping|4% lost: internet")
 
+    def test_which_messages(self):
+        def told(arg, n):
+            self.clear()
+            self.a.message([rule("dm", arg)], n)
+            return self.top()
+        there = {"room": "general", "server": "Team chat", "direct": False}
+        plain, you, all_ = (note("9", "Sam (#general, Text)", "on?", m, **there) for m in ("", "you", "everyone"))
+        direct = note("8", "Jo", "hi", room="", direct=True)
+        self.assertEqual(told("", plain), "Sam|Team chat #general: on?")
+        self.assertEqual(told("", you), "Sam mentioned you|Team chat #general: on?")
+        self.assertEqual(told("hide", all_), "Sam mentioned everyone|Team chat #general")
+        self.assertEqual(told("", note("1", "Sam (#off-topic, Text)", "x")), "Sam|#off-topic: x")
+        for which, wanted in (("", "YYYY"), ("mentions", "NYYY"), ("only", "NYYN"), ("dms", "NNNY")):
+            for hide in (True, False):
+                arg = alerts.message_setting(which, hide, "")
+                self.assertEqual("".join("Y" if told(arg, n) else "N" for n in (plain, you, all_, direct)), wanted)
+                self.assertEqual((alerts.which_of(arg), alerts.hides(arg)), (which, hide))
+        for names in ("team", "#General", "@sam", "x, Sam"):
+            arg = alerts.message_setting("mentions", False, names)
+            self.assertEqual((bool(told(arg, you)), told(arg, direct)), (True, None))
+
+    def test_what_discord_sends(self):
+        d, heard, sent = discord.Discord(config.Config(tempfile.mkdtemp())), [], []
+        d.notified, d._send, d.self_id = heard.append, lambda cmd, args, **more: sent.append((cmd, args)), "99"
+        said = lambda channel, **m: d._handle("DISPATCH", "NOTIFICATION_CREATE", {"channel_id": channel, "title": "Sam (#general)", "body": "on?", "message": {"mentions": [], "mention_roles": [], "mention_everyone": False, **m}})
+        said("5")
+        self.assertEqual((heard, sent), ([], [("GET_CHANNEL", {"channel_id": "5"})]))
+        d._handle("GET_CHANNEL", None, {"id": "5", "guild_id": "7", "name": "general", "type": 0})
+        self.assertEqual((heard, sent[-1]), ([], ("GET_GUILD", {"guild_id": "7"})))
+        d._handle("GET_GUILD", None, {"id": "7", "name": "Team chat"})
+        said("5", mentions=["98", "99"])
+        said("5", mentions=[{"id": "99"}])
+        said("5", mention_roles=["3"])
+        self.assertEqual([(n["title"], n["server"], n["room"], n["mention"]) for n in heard], [("Sam", "Team chat", "general", m) for m in ("", "you", "you", "a role")])
+        self.assertEqual(len(sent), 2)       # asked for only once
+        said("6")
+        d._handle("GET_CHANNEL", "ERROR", {"code": 4005, "message": "no"})
+        self.assertEqual((heard[-1]["server"], heard[-1]["room"], heard[-1]["direct"]), ("", "general", False))
+
     def test_messages(self):
         r = [rule("dm", "", reply("gaming brb"), {**T("open", "https://example.com"), "Label": "Open\tlink"})]
         for who, title, text in (("1", "Sam", "are you on?"), ("2", "Jo", "hi"), ("1", "Sam", "hello??")):
-            self.a.message(r, who, title, text)
+            self.a.message(r, note(who, title, text))
         self.assertEqual(alerts.line(self.a.now()).split("\t", 2)[2], "0\tSam\thello??\tgaming brb\tOpenlink")
         self.a.dismiss(self.a.now()["key"])
         self.assertEqual(self.top(), "Jo|hi")
         self.a.dismiss(self.a.now()["key"])
         self.assertIsNone(self.top())       # Sam's second took the place of the first
         r[0]["Arg"] = "hide"
-        self.a.message(r, "1", "Sam", "secret")
+        self.a.message(r, note("1", "Sam", "secret"))
         self.assertEqual(self.top(), "Sam|")
         r[0].update(Arg="", Buttons=[reply("x" * 90)] * 3)
-        self.a.message(r, "1", "W" * 300, "w" * 300)
+        self.a.message(r, note("1", "W" * 300, "w" * 300))
         self.assertLess(len(alerts.line(self.a.now())), 255)
         with mock.patch.object(alerts.time, "monotonic", return_value=time.monotonic() + 50):
             self.assertIsNone(self.a.now())     # goes by itself

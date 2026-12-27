@@ -65,8 +65,13 @@ IFS = [("app|", "An app is open"), ("front|", "An app is in front"), ("game|", "
 SHAPES = [("line", "Line of 3 (2 buttons)"), ("2x2", "2 x 2 block (3 buttons)"), ("page", "Whole page (5 buttons)")]
 
 
-def can_hold(kind):
-    return kind != "" and kind not in VOLUMES   # volume tiles already mute when held
+def is_level(kind, arg):
+    """Is it a light's brightness control, which works like a volume tile?"""
+    return kind == "light" and (arg.split("|") + [""])[1] == "level"
+
+
+def can_hold(kind, arg=""):
+    return kind != "" and kind not in VOLUMES and not is_level(kind, arg)   # volume tiles already mute when held
 
 
 def new_tile(kind="", arg="", label=""):
@@ -86,7 +91,7 @@ def normalise_tile(t, inside=False):
     if inside and n["Kind"] in MENUS:
         return new_tile()
     for k in ("Hold", "Double"):
-        if isinstance(t.get(k), dict) and can_hold(n["Kind"]):
+        if isinstance(t.get(k), dict) and can_hold(n["Kind"], n["Arg"]):
             second = normalise_tile({**t[k], "Hold": None, "Double": None}, True)
             n[k] = second if second["Kind"] and second["Kind"] in HOLD_KINDS else None
     if n["Kind"] == "submenu":

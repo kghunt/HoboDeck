@@ -11,11 +11,12 @@ import threading
 import time
 from urllib.error import HTTPError
 
+from .audio import is_level, step
 from .extras import TileView
 from .util import Latest, Trouble, ascii_text, log, spawn
 from .wifi import networks
 
-ACTIONS = [("", "On / off"), ("up", "Brighter"), ("down", "Dimmer"), ("100", "Brightness 100%"), ("75", "Brightness 75%"), ("50", "Brightness 50%"),
+ACTIONS = [("", "On / off"), ("level", "Brightness control"), ("up", "Brighter"), ("down", "Dimmer"), ("100", "Brightness 100%"), ("75", "Brightness 75%"), ("50", "Brightness 50%"),
            ("25", "Brightness 25%"), ("10", "Brightness 10%")]
 MAKERS = {"hue": "Hue", "elgato": "Elgato", "wled": "WLED", "govee": "Govee"}
 
@@ -44,7 +45,7 @@ def setting(lamp, action, name):
 
 def default_label(arg):
     name, action = name_in(arg), action_in(arg)
-    return "Light" if not name else name + ("" if not action else " +" if action == "up" else " -" if action == "down" else " %s%%" % action)
+    return "Light" if not name else name + ("" if action in ("", "level") else " +" if action == "up" else " -" if action == "down" else " %s%%" % action)
 
 
 def normalise(b):
@@ -57,9 +58,19 @@ def lamp(lamp_id, name, on, bright=-1):
     return {"id": lamp_id, "name": name, "on": bool(on), "bright": bright}      # percent
 
 
+def slid(l, action):
+    """What a touch of a brightness control makes of a light: (on, brightness), with -1 to leave that alone."""
+    if is_level(action):
+        bright = step(0, action, 100)
+        return bright > 0, bright or -1
+    if action in ("+", "-"):
+        return (True, max(5, step(100 if l["bright"] < 0 else l["bright"], action, 100))) if l["on"] else (action == "+", -1)
+    return not l["on"], -1
+
+
 def after(l, action):
     """What a tap makes of a light: (on, brightness), with -1 to leave that alone."""
-    if not action:
+    if action in ("", "level"):
         return not l["on"], -1
     if action.isdigit():
         return True, int(action)
@@ -153,6 +164,29 @@ class Lights:
         lit = l["on"] and (not action.isdigit() or l["bright"] < 0 or abs(l["bright"] - int(action)) <= 2)
         return TileView(detail="Off" if not l["on"] else "On" if l["bright"] < 0 else "On, %d%%" % l["bright"], lit=lit)
 
+    def level(self, arg):
+        """(on, brightness, why there is none)"""
+        l, error = self._state(arg)
+        return (l["on"], 100 if l["bright"] < 0 else l["bright"], None) if l else (False, 0, error)
+
+    def slide(self, arg, action):
+        """A touch of a tile that is a brightness control."""
+        l = self._state(arg)[0]
+        box = lamp_in(arg).rpartition("/")[0]
+        if not l:
+            return
+        on, bright = slid(l, action)
+        for again in range(2):      # shown at once, and again after, as a look from before this may have come in meanwhile
+            l = self._state(arg)[0]
+            if l:
+                l.update(on=on, bright=bright if bright > 0 else l["bright"])
+            if not again:
+                try:
+                    self.write(self._find(box), lamp_in(arg).rpartition("/")[2], on, bright)
+                except Exception:
+                    self._of(box).forget()
+                    raise
+
     def on(self, arg):
         """Whether it is on, or None while that is not known."""
         l = self._state(arg)[0]
@@ -184,7 +218,8 @@ class Lights:
                      for i, g in groups.items() if g.get("type") in ("Room", "Zone")]
             each = [lamp("l" + i, _name(l.get("name"), "Light"), l["state"]["on"], _percent(l["state"].get("bri"), 254)) for i, l in lights.items()]
             by_name = lambda l: l["name"].lower()
-            return [lamp("g0", "All Hue lights", any(l["on"] for l in each))] + sorted(rooms, key=by_name) + sorted(each, key=by_name)
+            lit = [l["bright"] for l in each if l["on"] and l["bright"] >= 0]
+            return [lamp("g0", "All Hue lights", any(l["on"] for l in each), round(sum(lit) / len(lit)) if lit else -1)] + sorted(rooms, key=by_name) + sorted(each, key=by_name)
         if b["Kind"] == "elgato":
             lights = json.loads(send("GET", "http", b["Address"], "/elgato/lights")[0]).get("lights")
             if not lights:

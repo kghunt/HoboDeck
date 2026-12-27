@@ -35,7 +35,18 @@ def bare(name):
     return re.sub(r"\.exe$", "", (name or "").replace("\\", "/").rsplit("/", 1)[-1].strip().lower())
 
 
+def is_volume(action):
+    """+ or - for a step, m to mute, or from one of the deck's sliders the level itself, such as =45."""
+    return action in ("+", "-", "m") or is_level(action)
+
+
+def is_level(action):
+    return re.fullmatch("=[0-9]{1,3}", action, re.ASCII) is not None
+
+
 def step(volume, action, most):
+    if is_level(action):
+        return min(most, int(action[1:]))
     return max(0, min(most, volume + (10 if action == "+" else -10 if action == "-" else 0)))
 
 
@@ -121,7 +132,7 @@ class Audio:
     def apply(self, exe, action):
         with self.gate:
             a = self.find(exe)
-            if a and action in "+-m":
+            if a and is_volume(action):
                 self._change([s for s in self.streams if s["exe"] == a["exe"]], a, action)
 
     def of(self, pids, names):
