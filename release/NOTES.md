@@ -1,10 +1,11 @@
-**Let your own scripts fill in tiles.** On both Windows and Linux.
+**See how your 3D print is getting on.** On both Windows and Linux.
 
-- **[Tiles from scripts](https://github.com/kghunt/HoboDeck/blob/main/README.md#tiles-from-scripts):** choose **Filled in by a script** for a square, give it a name, and have your script run HoboDeck with `--tile`, that name and what to show. It can add a bar, a colour or light the tile up, and the tile can tell you when a script has gone quiet.
-- **[Scripts on other devices](https://github.com/kghunt/HoboDeck/blob/main/README.md#scripts-on-other-devices):** Home Assistant, a Raspberry Pi or anything else on your network can fill in tiles and show alerts too. Turn it on under **Connections > Scripts setup...**, which also has the settings to copy into Home Assistant.
-- That is off until you turn it on. Only devices on your own network that have the key can use it, and they can only show things: they cannot run programs, press keys or read anything. The key is not hidden from others on the network, so only use it on one you trust.
+- **[Prusa printers](https://github.com/kghunt/HoboDeck/blob/main/README.md#prusa-printers):** a ready-made page with the print's progress, end time, time so far, temperatures and file name. It comes up by itself with PrusaSlicer. Add it with **Open... > Ready-made pages... > Prusa printer**, then type in the printer's address and PrusaLink password.
+- It reads the printer over your own network with PrusaLink, on printers such as the MK4, MINI, XL and CORE One. It does not use Prusa Connect, and it only shows things: it cannot start, pause or stop a print.
+- **[Tile packs](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md)** can now show how long something will take, the time it will end, and different words when there is nothing to show. Tiles that need the same answer now ask for it once between them.
+- **Ready-made pages** can now offer the tile pack they need when you add them.
 
-Tiles from a script on the same PC have been used on a real deck. Sending from other devices has only been tested from the same PC, not yet from Home Assistant itself. If something does not work, please [say so](https://github.com/kghunt/HoboDeck/issues).
+The page has been used with a real printer on Windows, but not with every model. If yours does not work, please [say so](https://github.com/kghunt/HoboDeck/issues) and which model it is.
 
 **No new firmware** if your deck has firmware 24, which came with v1.35. HoboDeck offers it to older decks.
 
