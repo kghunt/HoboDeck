@@ -264,8 +264,33 @@ def packs_group(window):
     g = ui.group("Tile packs", window._status(all_.status), link, note,
                  subtitle="More tiles, made by other people. Packs cannot run programs, press keys or see your files. They come from their authors, not from HoboDeck, "
                           "so only give one a key or password if you trust whoever made it.")
-    draw = _list(g, rows)
+    draw = window.draw_packs = _list(g, rows)
     return g
+
+
+def offer_pack(window, link):
+    """Offers a pack that a ready-made page needs, unless it has been added already."""
+    all_, (i, source) = window.engine.packs, packs.locate(link)
+    if i in all_.all():
+        return
+
+    def got(text, error):
+        try:
+            p = packs.Pack(text) if text else None
+        except packs.Bad as e:
+            p, error = None, str(e)
+        if not p:
+            window.toast("Its tile pack could not be added: %s" % error)
+            return
+
+        def keep():
+            all_.add(i, source, text)
+            log("tile pack added: " + i)
+            window.draw_packs()
+            if p.missing(all_.settings_of(i)):
+                pack_settings(window, i, p)
+        window.ask(p.name, "This page's tiles are from a tile pack.\n\nFrom github.com/%s\n\n%sAdd this pack?" % (i, p.describe()), "Add", keep)
+    ui.in_background(lambda: packs.fetch(source), got)
 
 
 def pack_settings(window, i, p):

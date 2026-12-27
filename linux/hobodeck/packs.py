@@ -11,6 +11,7 @@ import socket
 import threading
 import time
 import urllib.parse
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.error import HTTPError
 
@@ -119,7 +120,7 @@ class Pack:
         return next((s for s in self.settings if s["id"] == name), None)
 
     def _tile(self, o):
-        t = {"id": _str(o, "id", 30, True, "a tile"), "show": None, "tap": None, "title": "", "value": "", "detail": "", "bar": "", "lit": "", "is": None,
+        t = {"id": _str(o, "id", 30, True, "a tile"), "show": None, "tap": None, "title": "", "value": "", "detail": "", "none": "", "bar": "", "lit": "", "is": None,
              "above": None, "below": None, "every": 60, "done": ""}
         where = 'tile "%s"' % field(t["id"], 30)
         if not re.fullmatch("[a-z0-9_-]+", t["id"]):
@@ -139,7 +140,8 @@ class Pack:
             t["title"] = _str(show, "label", 200, False, where)
             for k in ("value", "detail", "bar"):
                 t[k] = _str(show, k, 200, False, where)
-            for k in ("title", "value", "detail"):
+            t["none"] = _str(show, "none", 200, False, where)
+            for k in ("title", "value", "detail", "none"):
                 self._marks(t[k], t, where, False)
             every, lit = show.get("every"), show.get("lit")
             if type(every) is int:
@@ -355,9 +357,32 @@ def send(r, url, body, headers):
         c.close()
 
 
+def length(seconds):
+    """Seconds as 1h 20m."""
+    m = int(seconds / 60 + 0.5)
+    return "<1m" if m < 1 else "%dm" % m if m < 60 else "%dh %dm" % (m // 60, m % 60) if m < 1440 else "%dd %dh" % (m // 1440, m % 1440 // 60)
+
+
+def ends(seconds, start):
+    """The time that is that far from when the answer came."""
+    t = start + timedelta(seconds=seconds)
+    days = (t.date() - start.date()).days
+    if days >= 7:
+        return "%d %s" % (t.day, "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[t.month - 1])
+    return ("Mon Tue Wed Thu Fri Sat Sun".split()[t.weekday()] + " " if days else "") + t.strftime("%H:%M")
+
+
+class Shared:
+    text = failed = None
+    at = -99.0
+
+    def __init__(self):
+        self.gate = threading.Lock()
+
+
 class Answer:
     def __init__(self, text):
-        self.text = text
+        self.text, self.at_ = text, datetime.now()
         try:
             self.json = json.loads(text)
         except (ValueError, RecursionError):
@@ -366,6 +391,10 @@ class Answer:
     def at(self, path):
         return self.text.strip().split("\n")[0].strip() if path == "." else find(self.json, path)
 
+    def lacks(self, s):
+        """Whether something it would show is not in the answer."""
+        return any(self.at(m.partition("|")[0].strip()) is None for m in re.findall(r"\[\[(.+?)\]\](?!\])", s))
+
     def write(self, s, values):
         """[[path]] in a piece of text is what the answer has there, and [[path|0.0]] says how to write a number."""
         def one(m):
@@ -373,10 +402,14 @@ class Answer:
             v = self.at(path.strip())
             if v is None:
                 return "--"
+            if how == "words":
+                return as_text(v).replace("_", " ").strip().capitalize() or "--"
             try:
                 n = float(v) if how and not isinstance(v, bool) and not isinstance(v, (list, dict)) else None
             except ValueError:
                 n = None
+            if n is not None and how in ("duration", "ends") and 0 <= n < 1e8:
+                return length(n) if how == "duration" else ends(n, self.at_)
             if n is not None and how == "k":
                 for size, letter in ((1e9, "b"), (1e6, "m"), (1e4, "k")):
                     if n >= size:
@@ -407,6 +440,7 @@ class Packs:
     def __init__(self, config):
         self.config, self.gate = config, threading.RLock()
         self.read_from, self.read, self.latest = None, {}, {}
+        self.shared = {}        # tiles that ask the same thing do it once between them
         self.all()
 
     def all(self):
@@ -484,7 +518,26 @@ class Packs:
                 raise Trouble("Bad address")
         headers = {k: fill(v, values, lambda v: re.sub("[^ -~]", "", v)) for k, v in r["headers"].items()}
         body = None if r["body"] is None else fill(r["body"], values, (lambda v: json.dumps(v, ensure_ascii=False)[1:-1]) if r["json"] else lambda v: v)
-        return Answer(send(r, start + fill(url, values, in_url), body, headers))
+        url = start + fill(url, values, in_url)
+        if tap:
+            with self.gate:
+                self.shared.clear()
+            return Answer(send(r, url, body, headers))
+        with self.gate:
+            if len(self.shared) > 200:
+                self.shared.clear()
+            s = self.shared.setdefault((pack, r["method"], url, body, tuple(headers.items())), Shared())
+        with s.gate:
+            if time.monotonic() - s.at > 3:
+                s.failed = None
+                try:
+                    s.text = send(r, url, body, headers)
+                except Exception as e:
+                    s.failed = e
+                s.at = time.monotonic()
+            if s.failed:
+                raise s.failed
+            return Answer(s.text)
 
     def describe(self, arg, own_label):
         if not tile_in(arg):
@@ -509,6 +562,8 @@ class Packs:
             return TileView(none, error or "Loading")
         values["text"] = text_in(arg)
         v = TileView(a.write(t["value"], values), a.write(t["detail"], values), lit=a.lights(t))
+        if t["none"] and a.lacks(t["value"] or t["detail"]):
+            v.value, v.detail = "--" if t["value"] else "", a.write(t["none"], values)
         if own_label and t["title"]:
             title = ascii_text(a.write(t["title"], values))
             v.label = title if title not in ("", "--") else None

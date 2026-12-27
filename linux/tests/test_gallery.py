@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 
-from hobodeck import gallery, icons, keys, tiles
+from hobodeck import gallery, icons, keys, packs, tiles
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "pages")
 KNOWN = {code for code, *_ in icons.SYMBOLS}
@@ -26,12 +26,21 @@ class Gallery(unittest.TestCase):
         self.assertEqual([p["Name"] for p in all_], sorted(p["Name"] for p in all_))
         for entry in all_:
             self.assertTrue(entry["About"])
+            pack, known = entry.get("Pack"), set()
+            if pack:
+                self.assertEqual(entry["On"], ["windows 2", "linux 2"])     # older versions cannot offer the pack
+                i = packs.locate(pack)[0]
+                with open(os.path.join(HERE, "..", "packs", i.split("/")[-1], packs.FILE_NAME), encoding="utf-8") as f:
+                    known = {i + "#" + t["id"] for t in packs.Pack(f.read()).tiles}
             for p in gallery.get(entry):
                 self.assertTrue(p["Games"], entry["File"])      # it comes up by itself
                 with open(os.path.join(HERE, entry["File"]), encoding="utf-8") as f:
                     self.assertNotIn("HoboDeck.exe", f.read())
                 for t in tiles.every_tile([p]):
                     if not t["Kind"]:
+                        continue
+                    if t["Kind"] == "pack":
+                        self.assertIn(packs.tile_in(t["Arg"]), known)
                         continue
                     self.assertIn(t["Kind"], ("keys", "submenu", "obs", "obshealth", "appvol", "gamevol", "media", "page"), entry["File"])
                     self.assertLessEqual(len(t["Label"]), 22)
@@ -41,9 +50,9 @@ class Gallery(unittest.TestCase):
                         self.assertIn(t["Icon"][2:], KNOWN)
 
     def test_the_list(self):
-        self.assertEqual([p["Name"] for p in gallery.listed()], ["Google Chrome", "OBS Studio", "SolidCraft", "Visual Studio Code"])      # Fusion is only for Windows
+        self.assertEqual([p["Name"] for p in gallery.listed()], ["Google Chrome", "OBS Studio", "Prusa printer", "SolidCraft", "Visual Studio Code"])      # Fusion is only for Windows
         bad = [None, 5, {"Name": "x"}, {"Name": "x", "File": "../x.hobodeck"}, {"Name": "x", "File": "x.json"}, {"Name": " ", "File": "x.hobodeck"}, {"Name": "ok", "File": "ok.hobodeck"}]
-        self.assertEqual(gallery.read(json.dumps({"Pages": bad})), [{"Name": "ok", "File": "ok.hobodeck", "About": ""}])
+        self.assertEqual(gallery.read(json.dumps({"Pages": bad})), [{"Name": "ok", "File": "ok.hobodeck", "About": "", "Pack": None}])
         for text in ("[]", "{}", "nonsense"):
             self.assertRaises(ValueError, gallery.read, text)
 

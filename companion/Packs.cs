@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -35,7 +36,7 @@ namespace HoboDeck
     {
         public string Id, Name, Label, Icon, Asks;
         public PackRequest Show, Tap;
-        public string Title, Value, Detail, Bar, Lit, LitIs, Done;
+        public string Title, Value, Detail, None, Bar, Lit, LitIs, Done;
         public double? Above, Below;
         public int Every;
     }
@@ -144,8 +145,9 @@ namespace HoboDeck
                 t.Title = Str(show, "label", 200, false, where);
                 t.Value = Str(show, "value", 200, false, where);
                 t.Detail = Str(show, "detail", 200, false, where);
+                t.None = Str(show, "none", 200, false, where);
                 t.Bar = Str(show, "bar", 200, false, where);
-                foreach (string s in new[] { t.Title, t.Value, t.Detail }) Marks(s, t, where, false);
+                foreach (string s in new[] { t.Title, t.Value, t.Detail, t.None }) Marks(s, t, where, false);
                 object every = Http.Get(show, "every"), lit = Http.Get(show, "lit");
                 t.Every = every is int ? Math.Max(10, Math.Min(86400, (int)every)) : 60;
                 if (lit != null)
@@ -237,13 +239,15 @@ namespace HoboDeck
 
     class Packs
     {
-        class TilePack { public object Json; public string Text; }
+        class TilePack { public object Json; public string Text; public DateTime At = DateTime.Now; }
+        class Shared { public string Text; public Exception Failed; public DateTime At; }
 
         readonly Config config;
         readonly object gate = new object();
         List<SavedPack> readFrom;
         Dictionary<string, Pack> read = new Dictionary<string, Pack>();
         readonly Dictionary<string, Latest<TilePack>> latest = new Dictionary<string, Latest<TilePack>>();
+        readonly Dictionary<string, Shared> shared = new Dictionary<string, Shared>();     // tiles that ask the same thing do it once between them
         static volatile Dictionary<string, PackTile> known = new Dictionary<string, PackTile>();     // by their full names
 
         public Packs(Config config) { this.config = config; All(); }
@@ -459,7 +463,35 @@ namespace HoboDeck
             var headers = new Dictionary<string, string>();
             foreach (KeyValuePair<string, string> h in r.Headers) headers[h.Key] = Fill(h.Value, values, v => Regex.Replace(v, "[^ -~]", ""));
             string body = r.Body == null ? null : Fill(r.Body, values, v => { if (!r.JsonBody) return v; string q = Http.Json(v); return q.Substring(1, q.Length - 2); });
-            string text = Send(r, start + Fill(url, values, InUrl), body, headers);
+            url = start + Fill(url, values, InUrl);
+            string text;
+            if (tap)
+            {
+                lock (shared) shared.Clear();
+                text = Send(r, url, body, headers);
+            }
+            else
+            {
+                string same = string.Join("\n", id, r.Method, url, body, string.Join("\n", headers.Select(h => h.Key + ": " + h.Value)));
+                Shared s;
+                lock (shared)
+                {
+                    if (shared.Count > 200) shared.Clear();
+                    if (!shared.TryGetValue(same, out s)) shared[same] = s = new Shared();
+                }
+                lock (s)
+                {
+                    if (DateTime.UtcNow - s.At > TimeSpan.FromSeconds(3) || s.At > DateTime.UtcNow)
+                    {
+                        s.Failed = null;
+                        try { s.Text = Send(r, url, body, headers); }
+                        catch (Exception e) { s.Failed = e; }
+                        s.At = DateTime.UtcNow;
+                    }
+                    if (s.Failed != null) throw s.Failed;
+                    text = s.Text;
+                }
+            }
             var a = new TilePack { Text = text };
             try { a.Json = Http.Parse(text); } catch (ArgumentException) { } catch (InvalidOperationException) { }
             return a;
@@ -477,6 +509,22 @@ namespace HoboDeck
 
         static object At(TilePack a, string path) { return path == "." ? a.Text.Trim().Split('\n')[0].Trim() : a.Json == null ? null : Fetcher.Find(a.Json, path); }
 
+        // Whether something it would show is not in the answer.
+        static bool Lacks(string s, TilePack a) { return Regex.Matches(s, @"\[\[(.+?)\]\](?!\])").Cast<Match>().Any(m => At(a, m.Groups[1].Value.Split('|')[0].Trim()) == null); }
+
+        // Seconds as 1h 20m, and as the time that is that far from when the answer came.
+        static string Length(double s)
+        {
+            int m = (int)Math.Floor(s / 60 + 0.5);
+            return m < 1 ? "<1m" : m < 60 ? m + "m" : m < 1440 ? m / 60 + "h " + m % 60 + "m" : m / 1440 + "d " + m % 1440 / 60 + "h";
+        }
+
+        static string Ends(double s, DateTime from)
+        {
+            DateTime t = from.AddSeconds(s);
+            return t.ToString(t.Date == from.Date ? "HH:mm" : t.Date < from.Date.AddDays(7) ? "ddd HH:mm" : "d MMM", CultureInfo.InvariantCulture);
+        }
+
         // [[path]] in a piece of text is what the answer has there, and [[path|0.0]] says how to write a number.
         static string Write(string s, TilePack a, Dictionary<string, string> values)
         {
@@ -485,8 +533,10 @@ namespace HoboDeck
                 object o = At(a, p[0].Trim());
                 double n;
                 if (o == null) return "--";
+                if (p.Length > 1 && p[1] == "words") { string w = Convert.ToString(o, CultureInfo.InvariantCulture).Replace('_', ' ').Trim().ToLowerInvariant(); return w == "" ? "--" : char.ToUpperInvariant(w[0]) + w.Substring(1); }
                 if (p.Length > 1 && double.TryParse(Convert.ToString(o, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out n))
                 {
+                    if ((p[1] == "duration" || p[1] == "ends") && n >= 0 && n < 1e8) return p[1] == "ends" ? Ends(n, a.At) : Length(n);
                     if (p[1] == "k") return n >= 1e9 ? (n / 1e9).ToString("0.#", CultureInfo.InvariantCulture) + "b" : n >= 1e6 ? (n / 1e6).ToString("0.#", CultureInfo.InvariantCulture) + "m" : n >= 1e4 ? (n / 1e3).ToString("0.#", CultureInfo.InvariantCulture) + "k" : n.ToString("0", CultureInfo.InvariantCulture);
                     if (Regex.IsMatch(p[1], @"^0(\.0{1,4})?\z")) return n.ToString(p[1], CultureInfo.InvariantCulture);
                 }
@@ -532,6 +582,7 @@ namespace HoboDeck
             if (a == null) return new TileView { Value = figure ? "--" : "", Detail = why ?? "Loading" };
             values["text"] = TextIn(arg);
             var view = new TileView { Value = Write(t.Value, a, values), Detail = Write(t.Detail, a, values), Lit = Lights(t, a) };
+            if (t.None != "" && Lacks(figure ? t.Value : t.Detail, a)) { if (figure) view.Value = "--"; view.Detail = Write(t.None, a, values); }
             if (ownLabel && t.Title != "") { string title = Text.Ascii(Write(t.Title, a, values)); if (title != "" && title != "--") view.Label = title; }
             double bar;
             if (t.Bar != "" && double.TryParse(Convert.ToString(At(a, t.Bar), CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out bar)) view.Bar = (int)Math.Max(0, Math.Min(100, bar));
@@ -566,7 +617,8 @@ namespace HoboDeck
         readonly Config config;
         bool gone;
 
-        public PacksSetup(Config config, Packs packs) : base("Tile packs", 352)
+        // wanted: the link of one to offer straight away.
+        public PacksSetup(Config config, Packs packs, string wanted = null) : base("Tile packs", 352)
         {
             this.config = config;
             this.packs = packs;
@@ -592,6 +644,7 @@ namespace HoboDeck
                 Get(id, address);
             };
             FormClosed += delegate { gone = true; };
+            if (wanted != null) Shown += delegate { link.Text = wanted; Go.PerformClick(); };
             Fill(null);
             Theme.Apply(this, "Tile packs", "Add tiles that other people have made");
         }

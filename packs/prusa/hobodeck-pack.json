@@ -1,0 +1,137 @@
+{
+  "name": "Prusa printer",
+  "about": "Progress, end time and temperatures of a Prusa 3D printer, straight from the printer with PrusaLink.",
+  "settings": [
+    {
+      "id": "printer",
+      "name": "Printer's address",
+      "kind": "address",
+      "hint": "On the printer: Settings, Network. Such as http://192.168.1.60"
+    },
+    {
+      "id": "password",
+      "name": "Password",
+      "kind": "secret",
+      "hint": "On the printer: Settings, Network, PrusaLink. It has to be enabled there."
+    }
+  ],
+  "tiles": [
+    {
+      "id": "progress",
+      "name": "Progress",
+      "show": {
+        "url": "{{printer}}/api/v1/status",
+        "headers": {
+          "X-Api-Key": "{{password}}"
+        },
+        "every": 15,
+        "value": "[[job.progress|0]]%",
+        "detail": "[[printer.state|words]]",
+        "none": "[[printer.state|words]]",
+        "bar": "job.progress",
+        "lit": {
+          "value": "printer.state",
+          "is": "ATTENTION"
+        }
+      }
+    },
+    {
+      "id": "ends",
+      "name": "End time",
+      "label": "Print ends",
+      "show": {
+        "url": "{{printer}}/api/v1/status",
+        "headers": {
+          "X-Api-Key": "{{password}}"
+        },
+        "every": 15,
+        "value": "[[job.time_remaining|ends]]",
+        "detail": "[[job.time_remaining|duration]] left",
+        "none": "No end time"
+      }
+    },
+    {
+      "id": "elapsed",
+      "name": "Printing for",
+      "show": {
+        "url": "{{printer}}/api/v1/status",
+        "headers": {
+          "X-Api-Key": "{{password}}"
+        },
+        "every": 15,
+        "value": "[[job.time_printing|duration]]",
+        "none": "Not printing"
+      }
+    },
+    {
+      "id": "nozzle",
+      "name": "Nozzle temperature",
+      "label": "Nozzle",
+      "show": {
+        "url": "{{printer}}/api/v1/status",
+        "headers": {
+          "X-Api-Key": "{{password}}"
+        },
+        "every": 15,
+        "value": "[[printer.temp_nozzle|0]] C",
+        "detail": "target [[printer.target_nozzle|0]] C"
+      }
+    },
+    {
+      "id": "bed",
+      "name": "Bed temperature",
+      "label": "Bed",
+      "show": {
+        "url": "{{printer}}/api/v1/status",
+        "headers": {
+          "X-Api-Key": "{{password}}"
+        },
+        "every": 15,
+        "value": "[[printer.temp_bed|0]] C",
+        "detail": "target [[printer.target_bed|0]] C"
+      }
+    },
+    {
+      "id": "file",
+      "name": "What is printing",
+      "label": "Print",
+      "show": {
+        "url": "{{printer}}/api/v1/job",
+        "headers": {
+          "X-Api-Key": "{{password}}"
+        },
+        "every": 30,
+        "label": "[[file.display_name]]",
+        "detail": "[[state|words]]",
+        "none": "Not printing"
+      }
+    },
+    {
+      "id": "filament",
+      "name": "Next filament change",
+      "label": "Filament change",
+      "show": {
+        "url": "{{printer}}/api/v1/status",
+        "headers": {
+          "X-Api-Key": "{{password}}"
+        },
+        "every": 15,
+        "value": "[[job.filament_change_in|ends]]",
+        "detail": "in [[job.filament_change_in|duration]]",
+        "none": "None coming up"
+      }
+    },
+    {
+      "id": "height",
+      "name": "Height",
+      "show": {
+        "url": "{{printer}}/api/v1/status",
+        "headers": {
+          "X-Api-Key": "{{password}}"
+        },
+        "every": 15,
+        "value": "[[printer.axis_z|0.0]] mm"
+      }
+    }
+  ]
+}

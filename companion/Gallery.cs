@@ -12,8 +12,8 @@ namespace HoboDeck
 {
     class ReadyPage
     {
-        public string Name = "", File = "", About = "";
-        public List<string> On;      // windows, linux, or not given for both
+        public string Name = "", File = "", About = "", Pack;    // Pack: the link of the tile pack its tiles are from
+        public List<string> On;      // windows, linux, or not given for both. "windows 2" is one that versions before 1.38 cannot use, and they leave it out.
 
         class Index { public List<ReadyPage> Pages = null; }
 
@@ -23,7 +23,8 @@ namespace HoboDeck
         {
             Index all = new JavaScriptSerializer().Deserialize<Index>(json);
             if (all == null || all.Pages == null) throw new InvalidDataException();
-            return all.Pages.FindAll(p => p != null && !string.IsNullOrWhiteSpace(p.Name) && Regex.IsMatch(p.File ?? "", @"^[a-z0-9-]{1,60}\.hobodeck\z") && (p.On == null || p.On.Contains("windows")));
+            return all.Pages.FindAll(p => p != null && !string.IsNullOrWhiteSpace(p.Name) && Regex.IsMatch(p.File ?? "", @"^[a-z0-9-]{1,60}\.hobodeck\z") && (p.On == null || p.On.Contains("windows") || p.On.Contains("windows 2"))
+                                          && (p.Pack == null || Regex.IsMatch(p.Pack, @"^https://github\.com/kghunt/HoboDeck/tree/main/packs/[a-z0-9-]{1,60}\z")));
         }
 
         public static List<ReadyPage> List() { return Read(Packs.Fetch(Where + "index.json")); }
@@ -50,8 +51,8 @@ namespace HoboDeck
         static void Describe(TileDef t, string before, List<string> lines)
         {
             if (t == null || t.Kind == "") return;
-            string does = t.Kind == "keys" ? t.Arg : t.Kind == "submenu" ? "opens these" : TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)];
-            if (t.Kind == "open" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "webhook" || t.Kind == "web" || t.Kind == "pack") does += ": " + t.Arg.Replace("\r", "").Replace("\n", "; ");
+            string does = t.Kind == "keys" ? t.Arg : t.Kind == "submenu" ? "opens these" : t.Kind == "pack" ? "from the tile pack" : TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)];
+            if (t.Kind == "open" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "webhook" || t.Kind == "web") does += ": " + t.Arg.Replace("\r", "").Replace("\n", "; ");
             lines.Add(before + TileKinds.Label(t) + ": " + does);
             if (t.Hold != null) Describe(t.Hold, before + "    held, ", lines);
             if (t.Double != null) Describe(t.Double, before + "    tapped twice, ", lines);
@@ -77,6 +78,7 @@ namespace HoboDeck
         bool gone;
 
         public List<TilePage> Chosen;   // what to add
+        public string Pack;             // and the tile pack it needs, or null
 
         public ReadyPages() : base("Ready-made pages", 404)
         {
@@ -91,7 +93,7 @@ namespace HoboDeck
             Link("Made a good one? See how to share it", 332, "https://github.com/kghunt/HoboDeck/tree/main/pages#adding-yours");
             list.SelectedIndexChanged += delegate { Follow(); };
             list.DoubleClick += delegate { if (Go.Enabled) Go.PerformClick(); };
-            Go.Click += delegate { Chosen = got[all[list.SelectedIndex].File].ConvertAll(p => p.Copy()); DialogResult = DialogResult.OK; };
+            Go.Click += delegate { Pack = all[list.SelectedIndex].Pack; Chosen = got[all[list.SelectedIndex].File].ConvertAll(p => p.Copy()); DialogResult = DialogResult.OK; };
             FormClosed += delegate { gone = true; };
             Theme.Apply(this, "Ready-made pages", "Add a page for an app you use");
             Shown += delegate {

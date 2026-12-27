@@ -1,4 +1,5 @@
 """Lights and tile packs."""
+import datetime
 import http.server
 import json
 import os
@@ -352,6 +353,42 @@ class Using(WithDeck):
         self.assertRaises(packs.Bad, p.add, "bad/x", "", "{}")
         p.remove("you/p")
         self.assertEqual((p.status(), look(a), p.settings_of("you/p")), ("None", "|Pack not added|False", {}))
+
+    def test_prusa(self):
+        """The Prusa pack, with the answers that Prusa's firmware gives."""
+        job, state, on = {"id": 4, "progress": 42.0, "time_remaining": 4830, "time_printing": 526}, "PRINTING", True
+
+        def answer(method, path, body):
+            if self.web.asked[-1][3].get("X-Api-Key") != "pass word":
+                return (401, {})
+            if path == "/api/v1/job":
+                return {"id": 4, "state": state, "progress": 42.0, "time_printing": 526, "file": {"name": "BENCHY~1.BGC", "display_name": "Benchy.bgcode"}} if job else (204, {})
+            return {"storage": {}, "printer": {"state": state, "temp_nozzle": 214.9, "target_nozzle": 215.0, "temp_bed": 59.5, "target_bed": 60.0, "axis_z": 0.5}, **({"job": job} if job else {})} if path == "/api/v1/status" else None
+        self.web.close()
+        self.web = Web(answer)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "packs", "prusa", packs.FILE_NAME), encoding="utf-8") as f:
+            self.p.add("p", "x", f.read())
+        self.p.save_settings("p", {"printer": "http://" + self.web.address, "password": "pass word"})
+        noon = datetime.datetime(2026, 12, 27, 17, 0, 0)
+
+        def look(t):
+            v = settled(lambda: self.p.describe("p#%s|x|" % t, True))
+            return v.value, v.detail, v.bar, v.lit, v.label
+        with mock.patch.object(packs, "datetime", mock.Mock(now=lambda: noon)):
+            self.assertEqual(look("progress"), ("42%", "Printing", 42, False, None))
+            self.assertEqual(look("ends"), ("18:20", "1h 21m left", -1, False, None))
+            self.assertEqual([look(t)[:2] for t in ("elapsed", "nozzle", "bed", "height", "filament")], [("9m", ""), ("215 C", "target 215 C"), ("60 C", "target 60 C"), ("0.5 mm", ""), ("--", "None coming up")])
+            self.assertEqual(look("file"), ("", "Printing", -1, False, "Benchy.bgcode"))
+            self.assertEqual(len([a for a in self.web.asked if a[1] == "/api/v1/status"]), 1)     # one between them
+            job, state = None, "ATTENTION"
+            self.p.latest, self.p.shared = {}, {}
+            self.assertEqual(look("progress"), ("--", "Attention", -1, True, None))
+            self.assertEqual([look(t)[:2] for t in ("ends", "elapsed", "file")], [("--", "No end time"), ("--", "Not printing"), ("", "Not printing")])
+        self.p.save_settings("p", {"printer": "http://" + self.web.address, "password": "wrong"})
+        self.assertEqual(look("progress")[0], "--")
+        for s, words in ((20, "<1m"), (3570, "1h 0m"), (90000, "1d 1h")):
+            self.assertEqual(packs.length(s), words)
+        self.assertEqual([packs.ends(h * 3600, noon) for h in (1, 9, 24 * 7)], ["18:00", "Mon 02:00", "3 Jan"])
 
     def test_on_the_deck(self):
         self.p.add("you/p", "https://x", PACK)

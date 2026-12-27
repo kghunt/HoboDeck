@@ -13,16 +13,18 @@ to **Tile pack** and choose one of its tiles.
 | **GitHub** | Stars, open issues and the latest release of a public repository. | `https://github.com/kghunt/HoboDeck/tree/main/packs/github` |
 | **Minecraft server** | Who is on a Minecraft Java server, from mcsrvstat.us. | `https://github.com/kghunt/HoboDeck/tree/main/packs/minecraft` |
 | **Modrinth** | Downloads and followers of a mod or pack on Modrinth. | `https://github.com/kghunt/HoboDeck/tree/main/packs/modrinth` |
+| **Prusa printer** | A print's progress, end time, time so far and temperatures, from a Prusa printer on your network. Needs HoboDeck 1.38 or later. | `https://github.com/kghunt/HoboDeck/tree/main/packs/prusa` |
 | **Service status** | Whether Discord, Twitch, Epic Games, GitHub or Cloudflare is having problems. Lights up while an incident is open. | `https://github.com/kghunt/HoboDeck/tree/main/packs/service-status` |
 | **Space weather** | Solar and radio conditions for radio amateurs and aurora watchers, from NOAA. | `https://github.com/kghunt/HoboDeck/tree/main/packs/space-weather` |
 
-None of these needs an account or a key.
+None of these needs an account or a key, except that **Prusa printer** needs the password the printer shows.
 
 - **Discord server:** only works for servers with **Enable Server Widget** turned on in their server settings. To copy a server's ID, turn on
   **Developer Mode** in Discord's settings, then right-click the server.
+- **Prusa printer:** the easy way is the ready-made page. See [Prusa printers](../README.md#prusa-printers).
 - **Space weather:** the three storm tiles use NOAA's scales, from 0 for none to 5 for extreme, and light up from 1.
 
-These packs only show things that the services above make public. HoboDeck is not connected with any of them.
+Apart from your own printer, these packs only show things that the services above make public. HoboDeck is not connected with any of them.
 
 ## Adding yours
 

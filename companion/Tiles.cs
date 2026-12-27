@@ -1839,10 +1839,13 @@ namespace HoboDeck
         void AddReadyPages()
         {
             List<TilePage> got;
-            using (var f = new ReadyPages()) { if (f.ShowDialog(this) != DialogResult.OK) return; got = f.Chosen; }
+            string pack, id = null, address;
+            using (var f = new ReadyPages()) { if (f.ShowDialog(this) != DialogResult.OK) return; got = f.Chosen; pack = f.Pack; }
             TilePage had = got.ConvertAll(p => ReadyPage.Before(pages, p)).Find(p => p != null);
             UsePages(got, false);
             if (had != null) MessageBox.Show(this, "Added. Your page " + had.Name + " already shows with this app, so it still comes up instead of the new one. To change that, clear its Show with these apps box, or move the new page above it.", "HoboDeck");
+            if (pack != null) Packs.Locate(pack, out id, out address);
+            if (id != null && app.Services != null && !config.Packs.Exists(p => p.Id == id)) using (var f = new PacksSetup(config, app.Services.Packs, pack)) f.ShowDialog(this);
         }
 
         void UsePages(List<TilePage> got, bool replace)

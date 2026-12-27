@@ -655,7 +655,7 @@ game is being played, then goes back to the page you were on (unless you changed
 
 ### Ready-made pages
 
-HoboDeck has pages ready to add for Autodesk Fusion (on Windows), Google Chrome, OBS Studio, SolidCraft and Visual Studio Code. Each comes up by itself while its app is in front.
+HoboDeck has pages ready to add for Autodesk Fusion (on Windows), Google Chrome, OBS Studio, SolidCraft and Visual Studio Code, and one for [Prusa printers](#prusa-printers). Each comes up by itself while its app is in front.
 
 1. On the **Tiles** tab, click **Open... > Ready-made pages...** under the list of pages. On Linux the button is **Ready-made pages...**
 2. Choose the app. You see what every tile does, such as *Extrude: E*.
@@ -664,6 +664,23 @@ HoboDeck has pages ready to add for Autodesk Fusion (on Windows), Google Chrome,
 They use the shortcuts each app comes with. If you changed yours in the app, change the tile to match. If you already have a page that shows with the same app, yours still comes up.
 
 The list is fetched from [HoboDeck's page on GitHub](https://github.com/kghunt/HoboDeck/tree/main/pages), so more can appear without a new version. You can send in your own.
+
+### Prusa printers
+
+A page that shows how a print is getting on: how far it is, when it will end, how long it has taken and the temperatures. It works with printers that have PrusaLink, such as the MK4, MINI, XL and CORE One,
+and reads them over your own network. It does not use Prusa Connect.
+
+1. On the printer, open **Settings > Network** and note its address. Then open **PrusaLink** there, make sure it is enabled, and note the password.
+2. In HoboDeck, click **Open... > Ready-made pages...**, choose **Prusa printer** and click **Add**.
+3. It offers the tile pack the page needs. Add it, then type in the address and the password. They are stored encrypted on this PC.
+
+- The page comes up by itself while PrusaSlicer is in front. You can also change to it like any other.
+- **Progress** lights up when the printer needs attention, such as when it has run out of filament.
+- The end time is the printer's own estimate. It moves if you change the speed or pause.
+- There are also tiles for the next filament change and the height: set a square to **Tile pack** to choose them.
+- It only shows things. It cannot start, pause or stop a print.
+
+If the tiles say *Not allowed*, check the password. If they say *Failed*, *Offline* or *No answer*, check the address and that the printer is on. Giving the printer a fixed address in your router stops it changing.
 
 ### Backup and sharing
 

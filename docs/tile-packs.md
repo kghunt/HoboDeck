@@ -99,6 +99,7 @@ Both `show` and `tap` have:
 | `every` | Seconds between requests, 10 or more. 60 if left out. |
 | `value` | The big text. About 14 characters fit. |
 | `detail` | The small text under it. About 22 characters fit. |
+| `none` | What `detail` says instead when something `value` needs is not in the answer, such as *Not printing*. |
 | `label` | The tile's label, when it comes from the answer. |
 | `bar` | Where to find a number from 0 to 100, for a bar. |
 | `lit` | When the tile lights up. Where to find something that is true or not 0, or `{ "value": "state", "is": "on" }`, or `{ "value": "temp", "above": 30 }`, or `below`. |
@@ -106,6 +107,8 @@ Both `show` and `tap` have:
 In `value`, `detail` and `label`, `[[...]]` stands for part of the answer: `[[current.temp]]`, or `[[items[0].name]]` for the
 first in a list. `[[.]]` is the first line of an answer that is not JSON. For numbers, `[[price|0.00]]` shows two decimal
 places, `[[count|0]]` none, and `[[count|k]]` shortens large ones, such as 12.3k.
+For a number of seconds, `[[left|duration]]` shows how long that is, such as 1h 20m, and `[[left|ends]]` the time it will be then, such as 18:45 or Tue 02:10.
+`[[state|words]]` shows `IN_USE` as *In use*. These three and `none` need HoboDeck 1.38 or later.
 
 ## What a pack cannot do
 

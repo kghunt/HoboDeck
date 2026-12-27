@@ -8,14 +8,17 @@ WHERE = "https://raw.githubusercontent.com/kghunt/HoboDeck/main/pages/"      # o
 
 
 def read(text):
-    """The list: [{"Name", "File", "About"}...], without those only for Windows."""
+    """The list: [{"Name", "File", "About", "Pack"}...], without those only for Windows.
+
+    "linux 2" is one that versions before 1.38 cannot use, and they leave it out. Pack is the link of the tile pack its tiles are from."""
     data = json.loads(text)
     pages = data.get("Pages") if isinstance(data, dict) else None
     if not isinstance(pages, list):
         raise ValueError("not a list of pages")
     ok = lambda p: isinstance(p, dict) and isinstance(p.get("Name"), str) and p["Name"].strip() and isinstance(p.get("File"), str) \
-        and re.fullmatch(r"[a-z0-9-]{1,60}\.hobodeck", p["File"]) and (p.get("On") is None or "linux" in p["On"])
-    return [{"Name": p["Name"], "File": p["File"], "About": p["About"] if isinstance(p.get("About"), str) else ""} for p in pages if ok(p)]
+        and re.fullmatch(r"[a-z0-9-]{1,60}\.hobodeck", p["File"]) and (p.get("On") is None or "linux" in p["On"] or "linux 2" in p["On"]) \
+        and (p.get("Pack") is None or isinstance(p["Pack"], str) and re.fullmatch(r"https://github\.com/kghunt/HoboDeck/tree/main/packs/[a-z0-9-]{1,60}", p["Pack"]))
+    return [{"Name": p["Name"], "File": p["File"], "About": p["About"] if isinstance(p.get("About"), str) else "", "Pack": p.get("Pack")} for p in pages if ok(p)]
 
 
 def listed():
@@ -37,8 +40,8 @@ def describe(pages):
         if not t or not t["Kind"]:
             return
         kind = t["Kind"]
-        does = t["Arg"] if kind == "keys" else "opens these" if kind == "submenu" else tiles.NAMES[kind]
-        if kind in ("open", "macro", "toggle", "webhook", "web", "pack"):
+        does = t["Arg"] if kind == "keys" else "opens these" if kind == "submenu" else "from the tile pack" if kind == "pack" else tiles.NAMES[kind]
+        if kind in ("open", "macro", "toggle", "webhook", "web"):
             does += ": " + t["Arg"].replace("\n", "; ")
         lines.append(before + tiles.label(t) + ": " + does)
         tell(t["Hold"], before + "    held, ")
@@ -62,7 +65,7 @@ def choose(window):
     """Asks which to add. Everything is fetched in the background."""
     from gi.repository import Gtk
 
-    from . import ui
+    from . import setups, ui
     got = {}
 
     def show(entries, error):
@@ -91,9 +94,14 @@ def choose(window):
                     else:
                         does.set_label("It could not be fetched.")
             ui.in_background(lambda: get(e), came)
+
+        def add():
+            window.put_pages(got[now[0]["File"]])
+            if now[0]["Pack"]:
+                setups.offer_pack(window, now[0]["Pack"])
         for w in (ui.group("", ui.choice("App", [(e["File"], e["Name"]) for e in entries], now[0]["File"], pick)), about, scroll):
             box.append(w)
-        d = window.ask("Ready-made pages", "Each comes up on the deck by itself while its app is in front, and is yours to change once added.", "Add", lambda: window.put_pages(got[now[0]["File"]]), extra=box, show=False)
+        d = window.ask("Ready-made pages", "Each comes up on the deck by itself while its app is in front, and is yours to change once added.", "Add", add, extra=box, show=False)
         pick(now[0]["File"])
         d.present()
     ui.in_background(listed, show)

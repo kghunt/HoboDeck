@@ -10,6 +10,7 @@ tile does before you add it. After that it is your own page: change what you lik
 | **Autodesk Fusion** | Windows | Extrude, Press Pull, Fillet, Hole, the sketch tools, Joint, Move, Measure |
 | **Google Chrome** | Windows, Linux | Back, forward, tabs, reload, find, downloads and Chrome's volume |
 | **OBS Studio** | Windows, Linux | Stream, record, pause, replay buffer, save replay and stream health |
+| **Prusa printer** | Windows, Linux | Progress, end time, time so far, temperatures and the print's name. Needs HoboDeck 1.38 or later |
 | **SolidCraft** | Windows, Linux | Extrude, Press Pull, Fillet, Hole, the sketch tools, views, Joint, Move, Measure |
 | **Visual Studio Code** | Windows, Linux | Commands, files, search, run, breakpoints, definitions, source control |
 
@@ -22,5 +23,7 @@ HoboDeck is not connected with any of these apps' makers.
 2. Click **Save... > This page...** and leave out private settings if it asks.
 3. Open a pull request that adds the `.hobodeck` file to this folder, an entry in `index.json` and a row in the table above. `On` in the entry lists
    `windows` or `linux` if it is only for one of them. Say where the shortcuts are from.
+
+A page can use tiles from a pack in this repository's [packs](../packs) folder: give its link as `Pack`, and put `windows 2` and `linux 2` in `On`, as versions before 1.38 cannot add it.
 
 Please use only shortcuts, volumes and HoboDeck's own tiles, not ones that open programs, run several steps or call web addresses.

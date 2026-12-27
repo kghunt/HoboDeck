@@ -19,6 +19,16 @@
    "About": "Streaming, recording and replays, with how the stream is doing. Set up OBS on the Connections tab first."
   },
   {
+   "Name": "Prusa printer",
+   "File": "prusa.hobodeck",
+   "On": [
+    "windows 2",
+    "linux 2"
+   ],
+   "Pack": "https://github.com/kghunt/HoboDeck/tree/main/packs/prusa",
+   "About": "The print's progress, end time, time so far and temperatures. Comes up with PrusaSlicer. HoboDeck asks for the printer's address and password after you add it."
+  },
+  {
    "Name": "SolidCraft",
    "File": "solidcraft.hobodeck",
    "About": "Modelling, sketch and view tools. Hold Press Pull for Hole, Line for Construction, Dimension for Project, Trim for Offset, Front for Back and Top for Bottom. For its usual shortcuts."

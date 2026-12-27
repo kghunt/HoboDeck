@@ -1,0 +1,53 @@
+{
+ "HoboDeck": "1.38",
+ "Pages": [
+  {
+   "Name": "Prusa",
+   "Games": "prusa-slicer.exe",
+   "Tiles": [
+    {
+     "Kind": "pack",
+     "Label": "",
+     "Arg": "kghunt/hobodeck/packs/prusa#progress|Progress|",
+     "Colour": 1,
+     "Icon": ""
+    },
+    {
+     "Kind": "pack",
+     "Label": "",
+     "Arg": "kghunt/hobodeck/packs/prusa#ends|Print ends|",
+     "Colour": 2,
+     "Icon": ""
+    },
+    {
+     "Kind": "pack",
+     "Label": "",
+     "Arg": "kghunt/hobodeck/packs/prusa#elapsed|Printing for|",
+     "Colour": 0,
+     "Icon": ""
+    },
+    {
+     "Kind": "pack",
+     "Label": "",
+     "Arg": "kghunt/hobodeck/packs/prusa#nozzle|Nozzle|",
+     "Colour": 3,
+     "Icon": ""
+    },
+    {
+     "Kind": "pack",
+     "Label": "",
+     "Arg": "kghunt/hobodeck/packs/prusa#bed|Bed|",
+     "Colour": 3,
+     "Icon": ""
+    },
+    {
+     "Kind": "pack",
+     "Label": "",
+     "Arg": "kghunt/hobodeck/packs/prusa#file|Print|",
+     "Colour": 1,
+     "Icon": ""
+    }
+   ]
+  }
+ ]
+}
