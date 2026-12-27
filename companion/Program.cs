@@ -63,6 +63,8 @@ namespace HoboDeck
         public string Name = "";           // what the user calls it
         public string Start = "";          // the page it starts on: discord, go|<page name>, or empty for the usual one
         public bool FollowApps = true;     // change page to suit the app or game in use
+        public string Offline = "";        // what it does without a PC: nothing, OfflineMode.Clock, or go|<page name>
+        public bool OfflineStay = true;    // and keep the screen on
         public string Profile = "";        // which set of pages is its own
         public string WifiEnc, WifiAddress;   // the key shared with it for Wi-Fi, if that is set up, and where it was last
 
@@ -210,6 +212,36 @@ namespace HoboDeck
             var all = new List<DeckInfo>();
             lock (gate) foreach (KeyValuePair<string, ScreenSettings> s in Screens) if (s.Value != null) all.Add(new DeckInfo { Id = s.Key, Name = s.Value.Name });
             return all;
+        }
+
+        // The decks that start on a page, or show it without a PC, follow its new name. Both are as go|<page name>.
+        public void PageRenamed(string profile, string was, string now)
+        {
+            lock (gate)
+            {
+                foreach (string id in new List<string>(Screens.Keys))
+                {
+                    ScreenSettings s = Screens[id];
+                    if (s == null || ProfileOf(id) != profile || (s.Start != was && s.Offline != was)) continue;
+                    s = s.Copy();
+                    if (s.Start == was) s.Start = now;
+                    if (s.Offline == was) s.Offline = now;
+                    Screens[id] = s;
+                }
+                Save();
+            }
+        }
+
+        // The tiles of the page a deck shows without a PC, or null for only a clock.
+        public List<TileDef> OfflineTiles(string id, string choice)
+        {
+            if (choice == null || !choice.StartsWith("go|")) return null;
+            lock (gate)
+            {
+                string its = ProfileOf(id);
+                TilePage p = Pages.Find(x => x.Profile == its && x.Name == choice.Substring(3));
+                return p == null ? null : p.Tiles;
+            }
         }
 
         // Unlike ChangeDeck, this leaves the settings a new deck starts with alone.
@@ -849,6 +881,7 @@ namespace HoboDeck
                 UpdateDeck = id => { Deck d = decks.ById(id); if (d != null) ShowFlash(d.Version >= UsbUpdate.Since, d.Port); },
                 WifiSetup = SetUpWifi,
                 DiscordSetup = ShowSetup, InstallFirmware = () => { Deck d = Chosen(); ShowFlash(false, d == null ? null : d.Port); }, CheckForUpdate = () => CheckForUpdate(true),
+                OfflineChanged = decks.Refresh,
                 ScreenChanged = () => { Deck d = Chosen(); if (d != null) d.Send(config.ScreenLine(d.View.Id)); },
                 TilesSwapped = SwapState,
                 AlertsChanged = () => { if (DiscordNeeded) StartDiscord(); decks.Refresh(); }, TryAlert = TryAlert,
@@ -1527,6 +1560,23 @@ namespace HoboDeck
             List<string> lines = RenderPage(deck);
             ActiveAlert a = deck.View.Firmware >= Alerts.Since ? alerts.Now(DateTime.UtcNow) : null;
             if (a != null) lines.Insert(lines.Count - 1, Alerts.Line(a));
+            if (deck.View.Firmware >= OfflineMode.Since) lines.AddRange(TellOffline(deck));
+            return lines;
+        }
+
+        // What the deck should do without this PC, when that has changed. Also now and then for the time, as the deck's own clock drifts.
+        List<string> TellOffline(Deck deck)
+        {
+            ScreenSettings s = config.ScreenOf(deck.View.Id);
+            bool on = !string.IsNullOrEmpty(s.Offline);
+            var lines = new List<string>();
+            if (on) lines = OfflineMode.Tiles(config.OfflineTiles(deck.View.Id, s.Offline), services.Lights.Find);
+            lines.Add("OFFE");
+            string told = on + " " + s.OfflineStay + "\n" + string.Join("\n", lines);
+            if (told == deck.OfflineTold && (!on || Math.Abs((DateTime.UtcNow - deck.OfflineAt).TotalMinutes) < 30)) return new List<string>();
+            deck.OfflineTold = told;
+            deck.OfflineAt = DateTime.UtcNow;
+            lines.Insert(0, OfflineMode.Head(on, s.OfflineStay, DateTime.UtcNow));
             return lines;
         }
 

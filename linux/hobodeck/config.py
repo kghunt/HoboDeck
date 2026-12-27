@@ -10,7 +10,7 @@ import threading
 from . import alerts, lights, tiles
 from .util import CONFIG_DIR, log
 
-SCREEN = {"Rotation": 1, "Brightness": 100, "Gamma": 0, "VolumeStyle": 0, "Invert": True, "Name": "", "Start": "", "FollowApps": True, "Profile": "", "WifiAddress": ""}
+SCREEN = {"Rotation": 1, "Brightness": 100, "Gamma": 0, "VolumeStyle": 0, "Invert": True, "Name": "", "Start": "", "FollowApps": True, "Offline": "", "OfflineStay": True, "Profile": "", "WifiAddress": ""}
 DEFAULTS = {
     "ClientId": "", "Volumes": {}, "Games": [], "NotGames": [], "Screens": {}, "SoundOutput": "", "SoundAlso": "",
     "CallOn": False, "CallMic": "", "CallMicLevel": 100, "CallSoundLevel": 100, "CallMicMuted": False, "CallSoundsMuted": False,

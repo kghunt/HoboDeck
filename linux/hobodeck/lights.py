@@ -94,7 +94,7 @@ class Lights:
         n = len(self.boxes)
         return "Not set up" if not n else self.boxes[0]["Name"] if n == 1 else "%d set up" % n
 
-    def _find(self, box):
+    def find(self, box):
         return next((b for b in self.boxes if b["Id"] == box), None)
 
     def list(self):
@@ -106,7 +106,7 @@ class Lights:
             return self.latest.setdefault(box, Latest(lambda: self._ask(box), 3, 12, "lights"))
 
     def _ask(self, box):
-        b = self._find(box)
+        b = self.find(box)
         if not b:
             raise Trouble("Not set up")
         try:
@@ -125,14 +125,14 @@ class Lights:
 
         def look():
             for b in search():
-                if self._find(b["Id"]):
+                if self.find(b["Id"]):
                     self.keep(b)
         spawn(look)
 
     def keep(self, found, key=None):
         """Saves a light, or the new address of one there already."""
         with self.config.gate:
-            old = self._find(found["Id"])
+            old = self.find(found["Id"])
             new = {**(old or found), "Address": found["Address"]}
             if key:
                 new["Cert"] = found["Cert"]
@@ -149,7 +149,7 @@ class Lights:
         box = lamp_in(arg).rpartition("/")[0]
         if not lamp_in(arg):
             return None, "Choose a light"
-        if not self._find(box):
+        if not self.find(box):
             return None, "Not set up"
         all_, error = self._of(box).get()
         if all_ is None:
@@ -182,7 +182,7 @@ class Lights:
                 l.update(on=on, bright=bright if bright > 0 else l["bright"])
             if not again:
                 try:
-                    self.write(self._find(box), lamp_in(arg).rpartition("/")[2], on, bright)
+                    self.write(self.find(box), lamp_in(arg).rpartition("/")[2], on, bright)
                 except Exception:
                     self._of(box).forget()
                     raise
@@ -195,7 +195,7 @@ class Lights:
     def tap(self, arg):
         """Returns a short note to show for a moment, or None."""
         box, _, which = lamp_in(arg).rpartition("/")
-        b = self._find(box)
+        b = self.find(box)
         if not b:
             return "Not set up" if lamp_in(arg) else "Choose a light"
         l = next((l for l in self.read(b) if l["id"] == which), None)

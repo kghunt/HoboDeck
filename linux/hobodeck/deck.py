@@ -44,6 +44,7 @@ class Deck:
         self.dirty = True
         self.wake = os.eventfd(0, os.EFD_NONBLOCK | os.EFD_CLOEXEC)   # so the link can sleep until there is something to do
         self.outbox = deque()
+        self.offline_told, self.offline_at = None, 0     # what it has been told to do without a PC, and when
 
     @property
     def on_wifi(self):
@@ -88,7 +89,7 @@ class Deck:
                             if not self.on_wifi:
                                 self.owner.plugged_in(self)
                             self.owner.connected(self)
-                        self.dirty = True
+                        self.dirty, self.offline_told = True, None      # it may have lost the time
                     if not self.linked:
                         continue
                     last_seen = time.monotonic()

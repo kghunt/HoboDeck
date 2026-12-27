@@ -5,7 +5,7 @@ import time
 
 from . import alerts as al
 from . import extras as ex
-from . import epic, firmware, icons, keys, packs, pictures, push, scripts, servers, services, steam, system, tiles
+from . import epic, firmware, icons, keys, offline, packs, pictures, push, scripts, servers, services, steam, system, tiles
 from .audio import Audio, CallAudio, is_level, step
 from .deck import Decks, View
 from .discord import Discord
@@ -250,7 +250,8 @@ class Engine:
         """The page, with any alert over it."""
         lines = self._render_page(deck)
         a = self.alerts.now() if deck.view.firmware >= al.SINCE else None
-        return lines[:-1] + [al.line(a), lines[-1]] if a else lines
+        lines = lines[:-1] + [al.line(a), lines[-1]] if a else lines
+        return lines + offline.tell(self.config, deck, deck.view, self.lights.find) if deck.view.firmware >= offline.SINCE else lines
 
     def _render_page(self, deck):
         view = deck.view

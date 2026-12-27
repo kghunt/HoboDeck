@@ -30,6 +30,7 @@ class FakeDeck:
         self.speaking, self.cfg, self.problems = {}, None, []
         self.pings = self.frames = 0
         self.updated = None
+        self.offline, self.offline_times = None, 0
         self.wifi = []           # network, password and key
         self.damage = 0          # how many update blocks to spoil
         self.last_rx = 0
@@ -117,6 +118,14 @@ class FakeDeck:
             self.speaking[f[1]] = f[2] == "1"
         elif c == "CFG":
             self.cfg = tuple(map(int, f[1:]))
+        elif c == "OFF":
+            self.offline_coming = {"head": f[1:], "tiles": []}
+        elif c == "OFFT":
+            if len(f) != 10:
+                self.problems.append("OFFT has %d fields" % len(f))
+            self.offline_coming["tiles"].append(f[1:])
+        elif c == "OFFE":
+            self.offline, self.offline_times = self.offline_coming, self.offline_times + 1
         elif c == "PIC":
             p = self.coming_picture
             if not p or f[1] != p[0] or (int(f[2]), int(f[3])) != self.size:

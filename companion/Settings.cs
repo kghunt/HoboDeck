@@ -28,7 +28,7 @@ namespace HoboDeck
         public Action AlertsChanged = delegate { }, AllowMessages = delegate { };
         public Action<AlertRule> TryAlert = delegate { };
         public Func<string> MessagesStatus = () => "";
-        public Action ScreenChanged = delegate { };
+        public Action ScreenChanged = delegate { }, OfflineChanged = delegate { };
         public Action<string, string> TilesSwapped = delegate { };   // the ids of two tiles that changed places
         public Action<int, int> SubmenuShown = delegate { };         // page, and the square whose submenu is being edited, or -1
     }
@@ -47,18 +47,18 @@ namespace HoboDeck
         readonly AppActions app;
         bool loading;
 
-        readonly ComboBox rotation = List(210), gamma = List(210), volumes = List(210), main = List(250), also = List(250), deck = List(250), start = List(250);
-        readonly CheckBox invert = Flip("Invert colours"), follow = Flip("Change page to suit the app or game in use");
+        readonly ComboBox rotation = List(210), gamma = List(210), volumes = List(210), main = List(250), also = List(250), deck = List(250), start = List(250), offline = List(210);
+        readonly CheckBox invert = Flip("Invert colours"), follow = Flip("Change page to suit the app or game in use"), stay = Flip("Keep the screen on then");
         readonly TrackBar brightness = Slide(1, 20, 200, "Brightness");
         readonly Label level = Value(40), name = Value(200), gameLine = Value(250), wifiLine = Value(200);
-        readonly List<string> startArgs = new List<string>();
+        readonly List<string> startArgs = new List<string>(), offlineArgs = new List<string>();
         string id;   // the deck on show
         readonly Button wifiButton;
         // Clicks go to the tray, which may ask or refuse, so the switches follow what really happened.
         readonly CheckBox startup = Flip("Start with Windows", false), admin = Flip("Start as administrator", false);
         readonly List<string> mainIds = new List<string>(), alsoIds = new List<string>();
         readonly Card screenCard;
-        readonly Row noDeck, whichDeck, naming, starts, follows, game, wifi;
+        readonly Row noDeck, whichDeck, naming, starts, follows, game, wifi, without, stays;
 
         public SettingsPage(Config config, AppActions app)
         {
@@ -86,6 +86,10 @@ namespace HoboDeck
                 app.WifiSetup(id, FindForm());
                 ShowState();
             }));
+            without = c.Add("With the PC off", " ", offline);
+            offline.SelectedIndexChanged += delegate { if (!loading && offline.SelectedIndex >= 0) SaveOffline(); };
+            stays = c.Fill(stay);
+            stay.CheckedChanged += delegate { if (!loading) SaveOffline(); };
             game = c.Add("Game being played", null, gameLine);
 
             c = screenCard = Group(First, "Screen");
@@ -148,7 +152,8 @@ namespace HoboDeck
             // A deck with firmware too old to say which one it is cannot have settings of its own.
             Show(decks.Count == 0, noDeck);
             Show(decks.Count > 1, whichDeck);
-            Show(decks.Count > 0 && id != null, naming, starts, follows, wifi);
+            Show(decks.Count > 0 && id != null, naming, starts, follows, wifi, without);
+            if (decks.Count == 0 || id == null) Show(false, stays);
             Show(decks.Count > 0, screenCard);
             name.Text = string.IsNullOrWhiteSpace(s.Name) ? "None yet" : s.Name;
             start.Items.Clear();
@@ -160,6 +165,16 @@ namespace HoboDeck
             foreach (TilePage p in config.PagesCopy(pages)) if (!startArgs.Contains("go|" + p.Name)) { start.Items.Add(p.Name); startArgs.Add("go|" + p.Name); }
             start.SelectedIndex = Math.Max(0, startArgs.IndexOf(s.Start ?? ""));
             follow.Checked = s.FollowApps;
+            offline.Items.Clear();
+            offlineArgs.Clear();
+            offline.Items.Add("Screen off");
+            offlineArgs.Add("");
+            offline.Items.Add("A clock");
+            offlineArgs.Add(OfflineMode.Clock);
+            foreach (TilePage p in config.PagesCopy(pages)) if (!offlineArgs.Contains("go|" + p.Name)) { offline.Items.Add("Page: " + p.Name); offlineArgs.Add("go|" + p.Name); }
+            int chosen = offlineArgs.IndexOf(s.Offline ?? "");
+            offline.SelectedIndex = chosen < 0 ? 1 : chosen;   // a page that has gone leaves a clock
+            stay.Checked = s.OfflineStay;
             rotation.SelectedIndex = Math.Max(0, Array.IndexOf(Rotations, s.Rotation));
             brightness.Value = Math.Max(1, Math.Min(20, s.Brightness / 5));
             invert.Checked = s.Invert;
@@ -186,10 +201,21 @@ namespace HoboDeck
                 if (wifiLine.Text != how) wifiLine.Text = how;
                 string says = old ? "Update..." : "Set up...";
                 if (wifiButton.Text != says) wifiButton.Text = says;
+                ScreenSettings s = config.ScreenOf(id);
+                Say(without, OfflineMode.Says(s.Offline, now.Firmware, s.WifiEnc != null, config.OfflineTiles(id, s.Offline), app.Services == null ? (Func<string, LightBox>)(b => null) : app.Services.Lights.Find));
+                offline.Enabled = now.Firmware >= OfflineMode.Since;
+                Show(now.Firmware >= OfflineMode.Since && !string.IsNullOrEmpty(s.Offline), stays);
             }
             startup.Checked = app.StartsWithWindows();
             admin.Checked = app.StartsAsAdmin();
             Arrange();
+        }
+
+        void SaveOffline()
+        {
+            config.ChangeDeck(id, s => { s.Offline = offlineArgs[offline.SelectedIndex]; s.OfflineStay = stay.Checked; });
+            app.OfflineChanged();
+            ShowState();
         }
 
         void SaveScreen()

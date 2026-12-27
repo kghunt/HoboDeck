@@ -730,6 +730,29 @@ the deck plugged into the PC:
 - The link is encrypted, with a new key made for each setup and passed down the cable. HoboDeck does not keep your Wi-Fi password. The
   **deck does, unencrypted**, so click **Turn off** before you give the deck away, which makes it forget the network.
 
+### With the PC off
+
+A deck with firmware 25 or later can stay useful while the PC is off or asleep. On the **Settings** tab, beside **With the PC off**, choose:
+
+- **Screen off:** as it comes. The deck shows its logo for a minute, then turns its screen off.
+- **A clock:** a large clock and the date.
+- **Page: ...** one of the deck's pages, with the tiles that the deck can run by itself. The others are left out.
+
+These tiles work without the PC:
+
+| Tile | Without the PC |
+| --- | --- |
+| **Clock** and **Date** | As usual. |
+| **Light** | WLED and Elgato Key Light, with brightness controls and sliders. Hue and Govee need the PC. |
+| **Webhook** | An `http://` address with no headers of its own, such as a [Home Assistant webhook](https://www.home-assistant.io/docs/automation/trigger/#webhook-trigger), which needs no token. |
+
+- The deck needs power of its own, such as a USB charger. Many PCs turn their USB ports off when they shut down.
+- Lights and webhooks need the deck to be set up for [Wi-Fi](#wi-fi), even if it normally uses the cable. The clock does not, but without Wi-Fi it forgets the time if the deck loses power.
+- It takes up to half a minute to change over after the PC has gone. The usual page comes back by itself when HoboDeck does.
+- Holds and double taps need the PC.
+- **Keep the screen on then** is on to begin with. Turn it off to have the screen go dark after a minute, and touch it to see it again.
+- The page, with its lights' and webhooks' addresses, is **kept on the deck, unencrypted**, like your Wi-Fi password. Choose **Screen off** before you give the deck away, which clears it.
+
 ### CPU temperature and fans
 
 Windows only lets a driver read these, so they need two extra steps:
@@ -808,7 +831,8 @@ channel and server. Turn off **Show what the message says** to show only who wro
 
 With a game data tile, HoboDeck listens for games on port 47801, from this PC only.
 
-With [Wi-Fi](#wi-fi) on, HoboDeck also looks for your deck on your home network.
+With [Wi-Fi](#wi-fi) on, HoboDeck also looks for your deck on your home network. If you choose something for it to show [with the PC off](#with-the-pc-off), a deck on Wi-Fi
+gets the time from `pool.ntp.org` or `time.google.com`.
 
 Never share `hobodeck.json` or `hobodeck.log` (it lists Discord user IDs).
 

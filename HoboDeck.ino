@@ -22,6 +22,7 @@
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4> <how volumes change 0-3>   (remembered by the deck; for the last see volumeMode)
 //                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
+//                OFF, OFFT and OFFE   (what to do without a PC; see Offline.h)
 //                WIFI | WIFI SCAN | WIFI SET <network> <password> <key> | WIFI OFF   (over USB only; the three are base64)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m> | T <id> =<volume> (from a slider)
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page) | BACK (the one before)
@@ -42,10 +43,11 @@
 #include <esp_partition.h>
 #include <esp_rom_crc.h>
 #include <mbedtls/base64.h>
+#include "Offline.h"
 #include "WifiLink.h"
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 24;
+static const int FIRMWARE_VERSION = 25;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -120,6 +122,12 @@ char backName[24] = "", incomingBack[24], nextName[24] = "", incomingNext[24];
 char waitText[64] = "";                  // under the logo, while there is no PC
 uint32_t wifiLooked = 0, lastRx = 0, lastHello = 0, lastActive = 0;
 
+// Without a PC the deck can carry on by itself. local: it is doing so now, with its own tiles in custom.
+Offline off;
+bool local = false, localClock = false;   // localClock: with only a clock, which fills the screen
+uint32_t lostAt = 0, localAt = 0, offPlace = 0;   // offPlace: where it is kept in picFlash
+static const uint32_t LOCAL_AFTER_MS = 10000, NOTE_MS = 2500;
+
 // Where the PC is. USB always wins, as plugging the deck in is a choice somebody has just made.
 WifiLink wifi;
 Stream *pc = &Serial;
@@ -188,6 +196,7 @@ Icon *newIcon(const char *key) {
 }
 
 // Below the first function that uses Icon, as Arduino puts its list of functions above the first one it finds.
+bool live() { return linked || local; }   // tiles are on show, whoever they are from
 bool alerting() { return linked && alert.title[0]; }
 Slider slide = {};
 uint32_t slideAt = 0, slideSentAt = 0;   // when it was last touched, and last told the PC
@@ -198,7 +207,7 @@ int slideReadings = 0;
 uint32_t slideReadAt = 0;
 static const uint32_t SLIDE_CLOSE_MS = 5000, SLIDE_SEND_MS = 120, SLIDE_SETTLE_MS = 900;
 // Something fills the screen, so the page under it is not to be drawn.
-bool hidden() { return alerting() || (linked && slide.id[0]); }
+bool hidden() { return alerting() || localClock || (live() && slide.id[0]); }
 int alertButtons() { int n = 0; while (n < 3 && alert.buttons[n][0]) n++; return n; }
 
 // Pictures that fill a tile are too big to keep in memory, so they live in the part of the flash that Arduino sets aside for
@@ -232,7 +241,7 @@ uint32_t picCrc, picAskedAt;
 void openPictures() {
   picFlash = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, nullptr);
   if (!picFlash) return;
-  picCount = min((uint32_t)MAX_PICS, picFlash->size / PIC_PLACE);
+  picCount = min((uint32_t)MAX_PICS, picFlash->size / PIC_PLACE - 1);   // the last place is for offline mode
   for (int i = 0; i < picCount; i++) {
     PicHead head;
     if (esp_partition_read(picFlash, i * PIC_PLACE, &head, sizeof head) || head.magic != PIC_MAGIC) continue;
@@ -335,7 +344,7 @@ int sideW() {
   return constrain(max(tft.textWidth(backName, 2), tft.textWidth(nextName, 2)) + 30, 58, most);
 }
 int wifiArcs = -1;   // how strong the Wi-Fi is, 0 to 3, or -1 while it is not in use
-int signalW() { return linked && wifiArcs >= 0 ? 24 : 0; }
+int signalW() { return live() && wifiArcs >= 0 ? 24 : 0; }
 int nameX() { return sideW() + 4 + signalW(); }
 int whisperW() { return cols == 3 ? 66 : 58; }
 int whisperX() { return screenW - sideW() - 4 - whisperW(); }
@@ -431,15 +440,16 @@ void drawSignal() {
 void checkSignal() {
   static const int steps[] = {-80, -70, -60};
   int was = wifiArcs, now = -1;
-  if (linked && pc == &wifi) {
+  if (local ? wifi.on : linked && pc == &wifi) {
     int dbm = WiFi.RSSI();
     now = 0;
-    if (!dbm) now = max(was, 0);   // it is just joining again
+    if (local && !wifi.joined()) now = 0;
+    else if (!dbm) now = max(was, 0);   // it is just joining again
     else for (int i = 0; i < 3; i++) if (dbm >= steps[i] + (was > i ? -3 : 0)) now = i + 1;
   }
   if (now == was) return;
   wifiArcs = now;
-  if (!linked || !awake) return;
+  if (!live() || !awake) return;
   if ((was < 0) != (now < 0)) drawHeader();   // the name moves over for it
   else drawSignal();
 }
@@ -862,8 +872,42 @@ void openSlide(int slot) {
   drawSlide(true);
 }
 
+// The clock by itself, as large as fits. all: the screen has something else on it.
+void drawClock(bool all) {
+  static char was[16], wasDay[24];
+  char now[16] = "--:--", day[24] = "";
+  if (off.knowsTime()) {
+    tm t = off.local();
+    Offline::clock(t, false, now, sizeof now);
+    Offline::day(t, day, sizeof day);
+  }
+  if (all) {
+    tft.fillScreen(C_BG);
+    was[0] = wasDay[0] = 0;
+  }
+  int font = tft.textWidth("00:00", 8) <= screenW ? 8 : 7, y = screenH / 2;
+  tft.setTextDatum(MC_DATUM);
+  if (strcmp(was, now)) {
+    tft.setTextColor(TFT_WHITE, C_BG);
+    tft.setTextPadding(tft.textWidth("00:00", font));
+    tft.drawString(now, screenW / 2, y - 14, font);
+    strcpy(was, now);
+  }
+  if (strcmp(wasDay, day)) {
+    tft.setTextColor(C_SOFT, C_BG);
+    tft.setTextPadding(200);
+    tft.drawString(day, screenW / 2, y + 48, 4);
+    strcpy(wasDay, day);
+  }
+  tft.setTextPadding(0);
+}
+
 void drawAll() {
-  if (!linked) {
+  if (local && localClock) {
+    drawClock(true);
+    return;
+  }
+  if (!live()) {
     drawSplash();
     return;
   }
@@ -914,6 +958,132 @@ void followSlide() {
   slide.vol = slideSent = t->vol;
   slide.muted = t->muted;
   drawSlide(recolour);
+}
+
+// ---- Offline mode: the deck's own tiles, while there is no PC. Offline.h has the rest. ----
+
+bool offIconsKept = true;   // or they are still to come from the PC, and to be saved
+
+// What its own tiles show now.
+void localTile(int slot, Tile &t) {
+  const OffTile &o = off.saved.tiles[slot];
+  memset(&t, 0, sizeof t);
+  t.vol = t.bar = -1;
+  if (!o.kind) return;
+  t.id[0] = '0' + slot;
+  strlcpy(t.name, o.label, sizeof t.name);
+  strlcpy(t.icon, o.icon, sizeof t.icon);
+  t.colour = o.colour;
+  if (o.kind == 'c' || o.kind == 'd') {
+    strcpy(t.value, "--");
+    if (!off.knowsTime()) return;
+    tm now = off.local();
+    if (o.kind == 'c') {
+      bool half = !strcmp(o.action, "12h");
+      Offline::clock(now, half, t.value, sizeof t.value);
+      if (half) strlcat(t.value, now.tm_hour < 12 ? " AM" : " PM", sizeof t.value);
+      Offline::day(now, t.detail, sizeof t.detail);
+    } else {
+      snprintf(t.value, sizeof t.value, "%d %s", now.tm_mday, Offline::month(now));
+      snprintf(t.detail, sizeof t.detail, "%d", now.tm_year + 1900);
+    }
+    return;
+  }
+  Offline::State s = off.state(slot);
+  if (!wifi.joined()) {
+    strcpy(t.detail, "No Wi-Fi");
+  } else if (o.kind == 'r') {
+    if (s.note[0] && millis() - s.noteAt < NOTE_MS) {
+      strlcpy(t.detail, s.note, sizeof t.detail);
+      t.lit = true;
+    }
+  } else if (s.known != 1) {
+    strcpy(t.detail, s.known ? "No answer" : "Loading");
+  } else if (!strcmp(o.action, "level")) {
+    t.light = true;
+    t.vol = t.bar = s.bright;
+    t.muted = !s.on;
+  } else {
+    if (s.on) snprintf(t.detail, sizeof t.detail, "On, %d%%", s.bright);
+    else strcpy(t.detail, "Off");
+    t.lit = s.on && (!isdigit(o.action[0]) || abs(atoi(o.action) - s.bright) <= 2);
+  }
+}
+
+void startLocal() {
+  localClock = true;
+  for (int i = 0; i < 6; i++) {
+    localTile(i, custom[i]);
+    if (custom[i].id[0]) localClock = false;
+  }
+  local = true;
+  slide.id[0] = tapped[0] = 0;
+  mode = 'C';
+  tabName[0] = backName[0] = nextName[0] = message[0] = 0;
+  strcpy(title, "Offline");
+  // Their icons, if they are not still here from before.
+  uint32_t at = offPlace + Offline::ICONS_AT, magic = 0;
+  if (picFlash) esp_partition_read(picFlash, at, &magic, sizeof magic);
+  for (int i = 0; magic == Offline::MAGIC && i < 6; i++) {
+    static Icon icon;
+    if (esp_partition_read(picFlash, at + sizeof magic + i * sizeof icon, &icon, sizeof icon)) break;
+    if (!icon.key[0] || icon.key[8] || icon.got != ICON_BYTES || findIcon(icon.key)) continue;
+    *newIcon(icon.key) = icon;
+    findIcon(icon.key)->used = millis();
+  }
+  off.start();
+  if (off.saved.stay && !awake) setAwake(true);
+  checkSignal();
+  drawAll();
+}
+
+void stopLocal() {
+  off.stop();
+  local = localClock = false;
+  slide.id[0] = tapped[0] = 0;
+  if (pressed) holdFired = true;   // it was meant for a tile that has gone
+}
+
+// Draws what has changed.
+void followLocal(uint32_t now) {
+  if (now - localAt < 100) return;
+  localAt = now;
+  if (localClock) {
+    drawClock(false);
+    return;
+  }
+  static Tile t;
+  for (int i = 0; i < 6; i++) {
+    localTile(i, t);
+    if (!memcmp(&t, &custom[i], sizeof t)) continue;
+    custom[i] = t;
+    drawTile(i);
+  }
+  if (slide.id[0]) followSlide();
+}
+
+// Saves the icons of its own tiles, once they are all here. The same ones are not written twice.
+void keepOffIcons() {
+  offIconsKept = true;
+  if (!picFlash) return;
+  uint32_t at = offPlace + Offline::ICONS_AT, magic = 0;
+  esp_partition_read(picFlash, at, &magic, sizeof magic);
+  bool same = magic == Offline::MAGIC;
+  static const Icon none = {};
+  for (int i = 0; i < 6 && same; i++) {
+    char had[9] = "";
+    esp_partition_read(picFlash, at + sizeof magic + i * sizeof(Icon), had, sizeof had);
+    Icon *icon = findIcon(off.saved.tiles[i].icon);
+    same = !strncmp(had, icon ? icon->key : "", sizeof had);
+  }
+  if (same) return;
+  esp_partition_erase_range(picFlash, at, PIC_PLACE - Offline::ICONS_AT);
+  for (int i = 0; i < 6; i++) {
+    Icon *icon = findIcon(off.saved.tiles[i].icon);
+    esp_partition_write(picFlash, at + sizeof magic + i * sizeof(Icon), icon ? icon : &none, sizeof(Icon));
+  }
+  magic = Offline::MAGIC;
+  esp_partition_write(picFlash, at, &magic, sizeof magic);   // last, so half of them is none
 }
 
 // Sends the panel's own memory back as hex, so the display can be checked from the PC.
@@ -1034,23 +1204,26 @@ void receiveUpdate(uint32_t size, const char *md5) {
 // Asks for the first icon or picture on show that is not here, one at a time.
 void askIcon() {
   if (!linked) return;
-  for (int s = 0; s < 6; s++) {
-    Tile *t = tileAt(s);
-    if (!t || !isButton(t) || !t->icon[0]) continue;
-    if (isPicture(t)) {
-      if (!picCount || findPicture(t->icon, tileW, tileH) >= 0) continue;
-      if (!strcmp(picKey, t->icon) && picW == tileW && picH == tileH && millis() - picAskedAt < 1500) return;
-      askPicture(t->icon);
+  for (int s = 0; s < 12; s++) {   // the page's, then those for offline mode
+    Tile *t = s < 6 ? tileAt(s) : nullptr;
+    const char *key = s >= 6 ? (off.saved.on ? off.saved.tiles[s - 6].icon : "") : t && isButton(t) ? t->icon : "";
+    if (!key[0]) continue;
+    if (key[0] == 'p') {
+      if (!picCount || findPicture(key, tileW, tileH) >= 0) continue;
+      if (!strcmp(picKey, key) && picW == tileW && picH == tileH && millis() - picAskedAt < 1500) return;
+      askPicture(key);
       return;
     }
-    Icon *icon = findIcon(t->icon);
+    if (s >= 6 && offIconsKept) continue;
+    Icon *icon = findIcon(key);
     if (icon && icon->got == ICON_BYTES) continue;
-    if (!strcmp(iconAsked, t->icon) && millis() - iconAskedAt < 1500) return;
-    strcpy(iconAsked, t->icon);
+    if (!strcmp(iconAsked, key) && millis() - iconAskedAt < 1500) return;
+    strcpy(iconAsked, key);
     iconAskedAt = millis();
-    pc->printf("ICON\t%s\n", t->icon);
+    pc->printf("ICON\t%s\n", key);
     return;
   }
+  if (!offIconsKept) keepOffIcons();
 }
 
 // The rest of a picture has come: save it and show it.
@@ -1192,6 +1365,7 @@ void handleLine(char *s) {
     strcpy(message, incomingMessage);
     whisper = incomingWhisper;
     page = min(page, pageCount() - 1);
+    if (local) stopLocal();
     alert = incomingAlert;
     if (newAlert) {
       slide.id[0] = 0;
@@ -1219,7 +1393,16 @@ void handleLine(char *s) {
       custom[s].speaking = f[2][0] == '1';
       if (linked) drawTile(s);
     }
+  } else if (!strcmp(cmd, "OFF")) {
+    off.head(n, f);
+  } else if (!strcmp(cmd, "OFFT")) {
+    off.tile(n, f);
+  } else if (!strcmp(cmd, "OFFE")) {
+    off.done();
+    offIconsKept = false;
+    askIcon();
   } else if (!strcmp(cmd, "UPDATE") && n >= 3) {
+    if (local) stopLocal();
     receiveUpdate(strtoul(f[1], nullptr, 10), f[2]);
   } else if (!strcmp(cmd, "WIFI") && pc == &Serial) {   // never over Wi-Fi: the cable is what makes it safe
     wifiAsked = true;
@@ -1293,14 +1476,21 @@ void sayHello(Print &to) {
   to.printf("CYDDECK\t%d\t%012llx\t%d\t%d\t%d\t%d\n", FIRMWARE_VERSION, ESP.getEfuseMac(), rotation, invertColours ? 1 : 0, brightness, gammaMode);
 }
 
+// What was done to a tile: for the PC, or for the deck itself while there is none.
+void tell(const char *id, char action) {
+  if (local) off.act(atoi(id), action);
+  else pc->printf("T\t%s\t%c\n", id, action);
+}
+
 void sendTouch(int slot, char action) {
   Tile *t = tileAt(slot);
-  if (t && t->vol >= 0) pc->printf("T\t%s\t%c\n", t->id, action);
+  if (t && t->vol >= 0) tell(t->id, action);
 }
 
 void sendSlide() {
   if (slide.vol == slideSent) return;
-  pc->printf("T\t%s\t=%d\n", slide.id, slide.vol);
+  if (local) off.act(atoi(slide.id), '=', slide.vol);
+  else pc->printf("T\t%s\t=%d\n", slide.id, slide.vol);
   slideSent = slide.vol;
   slideSentAt = millis();
 }
@@ -1370,7 +1560,7 @@ char volumePart(int slot) {
 
 // Says that the waiting tap was only one.
 void sendTapped() {
-  if (tapped[0] && linked) pc->printf("T\t%s\tp\n", tapped);
+  if (tapped[0] && live()) tell(tapped, 'p');
   tapped[0] = 0;
 }
 
@@ -1434,7 +1624,11 @@ void readTouch() {
         if (!holdFired && now - alertAt > ALERT_GRACE_MS) pc->printf("T\talert:%s\t%c\n", alert.key, did);
         return;
       }
-      if (linked && slide.id[0]) {
+      if (localClock) {
+        pressSlot = NO_SLOT;
+        return;
+      }
+      if (live() && slide.id[0]) {
         pressSlot = NO_SLOT;
         slideTouch(pressX, pressY);
         return;
@@ -1448,19 +1642,19 @@ void readTouch() {
           pc->printf("T\t%s\td\n", t->id);
         } else sendTapped();
       }
-      if (linked && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
-      if (linked && pressSlot < 0 && pressSlot != NO_SLOT) drawHeader();
+      if (live() && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
+      if (live() && pressSlot < 0 && pressSlot != NO_SLOT) drawHeader();
       return;
     }
     int x, y;
     touchAt(p, x, y);
     drag(x, y);
-    if (linked && slide.id[0]) {
+    if (live() && slide.id[0]) {
       slideTouch(x, y);
       return;
     }
     if (dragging || alerting()) return;
-    if (linked && volumeMode == 1 && (repeating || !holdFired) && pressSlot >= 0 && tileAt(pressSlot) && !isButton(tileAt(pressSlot))) {
+    if (live() && volumeMode == 1 && (repeating || !holdFired) && pressSlot >= 0 && tileAt(pressSlot) && !isButton(tileAt(pressSlot))) {
       char part = volumePart(pressSlot);
       if (part != 'm' && now - pressAt > REPEAT_AFTER_MS && now - repeatedAt > REPEAT_MS) {
         repeating = holdFired = true;
@@ -1469,7 +1663,7 @@ void readTouch() {
       }
       return;
     }
-    if (linked && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
+    if (live() && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
     } else if (linked && !holdFired && pressSlot >= 0 && isButton(tileAt(pressSlot)) && tileAt(pressSlot)->hold && now - pressAt > HOLD_MS) {
@@ -1485,7 +1679,7 @@ void readTouch() {
   }
   if (!pressed || now - lastTouch < RELEASE_MS) return;
   pressed = false;
-  if (!linked) return;
+  if (!live()) return;
   if (slide.id[0]) {
     slideReleased();
     return;
@@ -1506,7 +1700,7 @@ void readTouch() {
     if (!holdFired && t && t->twice) {
       strlcpy(tapped, t->id, sizeof tapped);
       tappedAt = lastTouch;
-    } else if (!holdFired && t) pc->printf("T\t%s\tp\n", t->id);
+    } else if (!holdFired && t) tell(t->id, 'p');
     if (t) drawTile(pressSlot);
     return;
   }
@@ -1543,6 +1737,8 @@ void setup() {
   if (gammaMode) applyGamma();
   applyScreen();
   openPictures();
+  offPlace = picCount * PIC_PLACE;
+  off.begin(picFlash, offPlace);
   wifi.begin(prefs);
   touchSpi.begin(T_CLK, T_MISO, T_MOSI, T_CS);
   ts.begin(touchSpi);
@@ -1580,9 +1776,10 @@ void loop() {
     signalAt = now;
     checkSignal();
   }
+  off.loop(wifi.joined());
   readTouch();
   now = millis();
-  if (linked && slide.id[0] && !pressed && now - slideAt > SLIDE_CLOSE_MS) closeSlide();
+  if (live() && slide.id[0] && !pressed && now - slideAt > SLIDE_CLOSE_MS) closeSlide();
   if (alerting() && awake && !alert.steady && now - alertAt < ALERT_FLASH_MS + ALERT_BLINK_MS) {
     bool lit = now - alertAt < ALERT_FLASH_MS && (now - alertAt) / ALERT_BLINK_MS % 2 == 0;
     if (lit != alertLit) {
@@ -1605,7 +1802,7 @@ void loop() {
     slide.id[0] = 0;
     wifi.drop();
     pc = &Serial;
-    lastActive = now;
+    lastActive = lostAt = now;
     drawAll();
   }
   // Over Wi-Fi it still says hello on USB, in case it is plugged into a PC.
@@ -1615,8 +1812,10 @@ void loop() {
     if (!linked && pc == &wifi) sayHello(wifi);
   }
   if (!linked) {
-    if (awake && now - lastActive > SLEEP_MS) setAwake(false);
-    if (awake) idleSplash(now);
+    if (!local && off.saved.on && now - lostAt > LOCAL_AFTER_MS) startLocal();
+    if (local) followLocal(now);
+    if (awake && now - lastActive > SLEEP_MS && !(local && off.saved.stay)) setAwake(false);
+    if (awake && !local) idleSplash(now);
   }
   delay(2);
 }

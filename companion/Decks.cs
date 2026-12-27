@@ -64,6 +64,8 @@ namespace HoboDeck
         public volatile string WifiState; // what the deck last said of its Wi-Fi: off, joining, on, missing, password, failed
         public volatile List<string> Networks;   // the ones it can see, strongest first, once it has looked
         List<string> seeing = new List<string>();
+        public string OfflineTold;        // what it has been told to do without a PC, and when
+        public DateTime OfflineAt;
 
         public bool OnWifi { get { return Name.StartsWith(Wifi.Prefix); } }
         public string Where { get { return OnWifi ? "Wi-Fi" : Name; } }
@@ -106,6 +108,7 @@ namespace HoboDeck
                             int version;
                             if (f.Length < 2 || !int.TryParse(f[1], out version)) version = 0;
                             Version = version;
+                            OfflineTold = null;   // it may have lost the time
                             if (Port == null)
                             {
                                 Log.Write("deck found on " + Where + ", firmware " + version);

@@ -692,6 +692,8 @@ class Window(Adw.ApplicationWindow):
                     t["Arg"] = "go|" + name
             if self.deck and self.config.screen(self.deck)["Start"] == "go|" + old:
                 self.config.change_screen(self.deck, Start="go|" + name)
+            if self.deck and self.config.screen(self.deck)["Offline"] == "go|" + old:
+                self.config.change_screen(self.deck, Offline="go|" + name)
             self.changed(squares=False)
             self._draw_pages()
         self.ask_name("Rename page", old, "Rename", rename)
@@ -1185,7 +1187,7 @@ class Window(Adw.ApplicationWindow):
                 c.change_screen(i, Name=text.strip())
             names = [("", "The one marked on the Tiles page")] + ([("discord", "Discord")] if c.discord_ready else []) + [("go|" + p["Name"], p["Name"]) for p in self.pages]
             page.add(group("Deck", entry("Name", s["Name"], called), choice("Page to start on", names, s["Start"], lambda v: c.change_screen(i, Start=v)),
-                           switch("Follow my apps and games", s["FollowApps"], lambda on: c.change_screen(i, FollowApps=on), "Pages set to show with an app do so by themselves."), setups.wifi_row(self, i)))
+                           switch("Follow my apps and games", s["FollowApps"], lambda on: c.change_screen(i, FollowApps=on), "Pages set to show with an app do so by themselves."), setups.wifi_row(self, i), *setups.offline_rows(self, i)))
             page.add(group("Screen",
                            choice("Way up", [(1, "Landscape"), (3, "Landscape, other way up"), (0, "Portrait"), (2, "Portrait, other way up")], s["Rotation"], lambda v: screen(Rotation=v)),
                            slider("Brightness", s["Brightness"], 5, 100, lambda v: screen(Brightness=v)),

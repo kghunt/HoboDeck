@@ -65,9 +65,9 @@ namespace HoboDeck
             return action == "" || action == "level" ? name : name + (action == "up" ? " +" : action == "down" ? " -" : " " + action + "%");
         }
 
-        static string BoxOf(string lamp) { int i = lamp.LastIndexOf('/'); return i < 0 ? "" : lamp.Substring(0, i); }
+        public static string BoxOf(string lamp) { int i = lamp.LastIndexOf('/'); return i < 0 ? "" : lamp.Substring(0, i); }
 
-        LightBox Find(string id) { return Boxes.Find(b => b.Id == id); }
+        public LightBox Find(string id) { return Boxes.Find(b => b.Id == id); }
 
         // Everything a tile can control, for the editor. Empty until the lights have answered.
         public List<Lamp> List()

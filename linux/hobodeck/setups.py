@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from . import epic, fps, gamedata, lights, packs, recorder, scripts, servers, tiles, ui, wifi
+from . import epic, fps, gamedata, lights, offline, packs, recorder, scripts, servers, tiles, ui, wifi
 from .util import Trouble, log, why
 
 
@@ -43,6 +43,30 @@ def wifi_row(window, deck_id):
     tell()
     window.live.append(tell)
     return r
+
+
+def offline_rows(window, deck_id):
+    """What the deck does with the PC off."""
+    config, e, s = window.config, window.engine, window.config.screen(deck_id)
+    pages = [("", "Screen off"), (offline.CLOCK, "A clock")] + [("go|" + p["Name"], "Page: " + p["Name"]) for p in window.pages]
+    now = s["Offline"] if s["Offline"] in dict(pages) else offline.CLOCK     # a page that has gone leaves a clock
+
+    def change(**values):
+        config.change_screen(deck_id, **values)
+        e.decks.refresh()
+        tell()
+    r = ui.choice("With the PC off", pages, now, lambda v: change(Offline=v))
+    stay = ui.switch("Keep the screen on then", s["OfflineStay"], lambda on: change(OfflineStay=on))
+
+    def tell():
+        d, choice = e.decks.by_id(deck_id), config.screen(deck_id)["Offline"]
+        text = offline.says(choice, d.version if d else offline.SINCE, config.has("wifi-" + deck_id), offline.page_of(config, deck_id), e.lights.find)
+        if r.get_subtitle() != text:
+            r.set_subtitle(text)
+        stay.set_visible(bool(choice))
+    tell()
+    window.live.append(tell)
+    return r, stay
 
 
 def wifi_window(window, deck_id):

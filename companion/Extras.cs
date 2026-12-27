@@ -459,6 +459,24 @@ namespace HoboDeck
             return r;
         }
 
+        // Its parts, if it is simple enough for the deck to send by itself: not encrypted, and with no headers of its own, as those are often keys.
+        public static bool Plain(string arg, out string method, out string address, out string path, out string body)
+        {
+            Request r = Parse(arg);
+            method = address = path = body = "";
+            if (r == null) return false;
+            Uri u = new Uri(r.Url);
+            string usual = r.Body.StartsWith("{") || r.Body.StartsWith("[") ? "application/json" : "text/plain";
+            foreach (KeyValuePair<string, string> h in r.Headers)
+                if (!h.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase) || !h.Value.StartsWith(usual, StringComparison.OrdinalIgnoreCase)) return false;
+            if (u.Scheme != "http" || u.UserInfo != "" || u.HostNameType == UriHostNameType.IPv6 || !System.Text.RegularExpressions.Regex.IsMatch(r.Method, "^[A-Z]{3,7}\\z")) return false;
+            method = r.Method;
+            address = u.IsDefaultPort ? u.Host : u.Host + ":" + u.Port;
+            path = u.PathAndQuery;
+            body = r.Method == "GET" ? "" : r.Body;
+            return true;
+        }
+
         // What the tile shows under its label: the method and the site, such as "POST homeassistant.local".
         public static string Describe(string arg)
         {

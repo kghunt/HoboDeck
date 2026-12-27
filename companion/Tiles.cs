@@ -1240,6 +1240,7 @@ namespace HoboDeck
                 if (!pages.Exists(p => "go|" + p.Name == was))
                     foreach (TilePage p in pages) p.Has(t => { if (t.Kind == "page" && t.Arg == was) t.Arg = "go|" + name; return false; });
                 Commit();
+                if (!pages.Exists(p => "go|" + p.Name == was)) config.PageRenamed(profile, was, "go|" + name);
                 ShowPages(pageIndex);
             };
             remove.Click += delegate {
