@@ -17,6 +17,7 @@ class TileView:
 
     def __init__(self, value="", detail="", bar=-1, lit=False, label=None, icon=None):
         self.value, self.detail, self.bar, self.lit, self.label, self.icon = value, detail, bar, lit, label, icon
+        self.colour = -1        # instead of the tile's own
 
 
 class Timing:

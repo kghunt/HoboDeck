@@ -112,6 +112,8 @@ namespace HoboDeck
         public bool DiscordEnabled = true;
         public string ObsHost = "127.0.0.1:4455", ObsEnc;   // OBS's WebSocket server, and its password
         public string HaHost = "", HaEnc;                   // Home Assistant's address, and the access token
+        public bool ScriptsOn;                              // let other devices fill in tiles, with this key
+        public string ScriptsKeyEnc;
         public string TwitchId = "", TwitchAccessEnc, TwitchRefreshEnc;
         public string CalendarEnc;                          // calendar addresses, one to a line; anyone with one can read the calendar
         public List<string> EpicPlayed = new List<string>();   // ids of Epic games, the last one played first
@@ -287,6 +289,7 @@ namespace HoboDeck
         [ScriptIgnore] public string ClientSecret { get { return Decrypt(SecretEnc); } }
         [ScriptIgnore] public string ObsPassword { get { return Decrypt(ObsEnc); } }
         [ScriptIgnore] public string HaToken { get { return Decrypt(HaEnc); } }
+        [ScriptIgnore] public string ScriptsKey { get { return Decrypt(ScriptsKeyEnc); } }
         [ScriptIgnore] public string TwitchAccess { get { return Decrypt(TwitchAccessEnc); } }
         [ScriptIgnore] public string TwitchRefresh { get { return Decrypt(TwitchRefreshEnc); } }
         [ScriptIgnore] public string Calendars { get { return Decrypt(CalendarEnc) ?? ""; } }
@@ -458,6 +461,7 @@ namespace HoboDeck
         static void Main(string[] args)
         {
             Libraries.Hook();
+            if (Array.IndexOf(args, "--tile") >= 0) { Environment.Exit(Push.RunTile(args)); return; }   // a script has a tile to fill in
             if (Array.IndexOf(args, "--alert") >= 0) { Environment.Exit(Push.Run(args)); return; }   // another program has something to say
             // The installer calls these.
             if (Array.IndexOf(args, "--quit") >= 0) { Copies.Quit(); return; }
@@ -588,7 +592,9 @@ namespace HoboDeck
             Updater.CleanUp(Application.ExecutablePath);
             ui.CreateControl();
             if (demo == null) Copies.Listen(() => ui.BeginInvoke((Action)Leave), () => ui.BeginInvoke((Action)delegate { ShowApp(0); }));
-            if (demo == null) Push.Listen(Pushed);
+            services.Scripts.Changed = decks.Refresh;
+            services.Scripts.Show = Pushed;
+            if (demo == null) { Push.Listen(Pushed, services.Scripts.Set); services.Scripts.Listen(); }
             if (demo == null && Libraries.Missing(Copies.Folder)) ThreadPool.QueueUserWorkItem(delegate { FetchLibraries(); });
             if (demo == null)
             {
@@ -613,6 +619,7 @@ namespace HoboDeck
             try { call.Leave(); }
             catch (Exception e) { Log.Write("leaving: " + e.Message); }
             services.Fps.Stop();
+            services.Scripts.Save();
             base.ExitThreadCore();
         }
 
@@ -1225,6 +1232,7 @@ namespace HoboDeck
                     return string.Join("\t", "K", slot, id, Text.Field(label, 30), "", g == null ? "No game" : "No sound yet", -1, t.Colour % 6, 0);
                 return VolumeLine(slot, id, label, new AppVolume { Volume = g.Volume, Muted = g.Muted }, t.Colour % 6);
             }
+            int colour = t.Colour;
             switch (t.Kind)
             {
                 case "cpu": value = ready ? Math.Round(stats.Cpu) + "%" : "--"; bar = ready ? (int)Math.Round(stats.Cpu) : 0; break;
@@ -1313,6 +1321,7 @@ namespace HoboDeck
                 detail = v.Detail;
                 bar = v.Bar;
                 lit = v.Lit;
+                if (v.Colour >= 0) colour = v.Colour;
             }
             if (flash)
             {
@@ -1331,7 +1340,7 @@ namespace HoboDeck
                 }
             if (picture == null && full == "") picture = Icons.Get(icon);
             return string.Join("\t", "K", slot, id, Text.Field(label ?? TileKinds.Label(t), 30), Text.Field(value, 14),
-                               Text.Field(detail, 22), bar, t.Colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, own.Hold != null && TileKinds.CanHold(own) ? 1 : 0, own.Double != null && TileKinds.CanHold(own) ? 1 : 0);
+                               Text.Field(detail, 22), bar, colour % 6, lit ? 1 : 0, 0, full != "" ? full : picture == null ? "" : picture.Key, own.Hold != null && TileKinds.CanHold(own) ? 1 : 0, own.Double != null && TileKinds.CanHold(own) ? 1 : 0);
         }
 
         static string Gb(double gb) { return gb.ToString(gb < 10 ? "0.0" : "0", CultureInfo.InvariantCulture); }

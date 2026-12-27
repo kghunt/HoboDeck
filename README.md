@@ -36,6 +36,7 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 - **Automation:** smart tiles that do one thing or another (if OBS is open, save a replay, otherwise open it), macros you can record, on/off toggles and webhooks for IFTTT, Discord and more.
 - **Pages for apps and games** that show themselves when one is in use, with [ready-made ones](https://github.com/kghunt/HoboDeck/tree/main/pages) to add.
 - **Lights** from Philips Hue, Elgato, WLED and Govee, switched and dimmed from a tile.
+- **Tiles from scripts:** let your own scripts or Home Assistant fill in tiles and show alerts.
 - **Tile packs:** add tiles other people have made from a GitHub link, or [make your own](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md).
 - **Page files** to back up your pages, move to another PC or share one with a friend.
 - **Several decks** at once, each with its own pages.
@@ -216,6 +217,7 @@ zero).
 | **Game volume** | The game you are playing, as on the Discord page: tap the top half for louder, the bottom for quieter, hold to mute. |
 | **OBS** | Streaming, recording, pause, replay buffer, virtual camera, a scene or an audio source's mute. See [OBS](#obs). |
 | **Light** | Switches or dims a Philips Hue, Elgato, WLED or Govee light. See [Lights](#lights). |
+| **Filled in by a script** | Whatever your own script or Home Assistant sends it. See [Tiles from scripts](#tiles-from-scripts). |
 | **Tile pack** | A tile made by someone else, added from a GitHub link. See [Tile packs](#tile-packs). |
 | **Home Assistant** | A light, switch, scene, script or sensor. See [Home Assistant](#home-assistant). |
 | **Twitch** | Viewers, followers, a clip, a marker or a chat message. See [Twitch](#twitch). |
@@ -326,6 +328,72 @@ if ($answer.Trim() -eq "Yes") { shutdown /s /t 30 }
 - Another alert with the same title takes the place of the last one.
 - It exits with 0 if the alert was shown, 1 if it was not, and 2 if something was wrong with the options, and says why.
 - Only programs you run yourself on that PC can do this. Nothing is opened to your network.
+
+### Tiles from scripts
+
+A script can fill in a tile with whatever it likes: how a backup went, how far a print has got, or a reading from something you built.
+
+1. On the **Tiles** tab, choose **Filled in by a script** for a square and give it a name, such as *Backup*.
+2. Have your script run HoboDeck with `--tile`, that name, and what to show. In PowerShell:
+
+```powershell
+$hobo = "$env:LOCALAPPDATA\Programs\HoboDeck\HoboDeck.exe"
+& $hobo --tile "Backup" "OK" "12 GB copied" --colour green
+& $hobo --tile "Print" "64%" "20 min left" --bar 64
+```
+
+On Linux the program is `hobodeck`, with the same options. After the name come the large words, with room for 14 characters, and the small ones under them, with room for 22.
+Leave either out if you do not need it.
+
+| Option | What it does |
+| --- | --- |
+| `--bar 64` | Draws a bar, from 0 to 100. |
+| `--colour red` | `blue`, `orange`, `green`, `red`, `purple` or `teal`. It is the tile's own colour unless you say. |
+| `--lit` | Lights the tile up, to stand out. |
+| `--seconds 3600` | Says *No news lately* if nothing more comes within that time, so you notice a script that has stopped. |
+| `--clear` | Forgets what the tile was showing. |
+
+- Each time replaces everything the tile showed before.
+- What it shows is kept when HoboDeck restarts. You can fill in a tile before you have added it.
+- Tapping the tile does nothing, but you can choose something for holding or double-tapping it.
+- HoboDeck has to be running. It exits with 0 if the tile was filled in, 1 if it was not, and 2 if something was wrong with the options, and says why.
+
+To have the script ask you something, use an [alert](#alerts-from-other-programs).
+
+### Scripts on other devices
+
+Home Assistant, a Raspberry Pi or anything else on your network can fill in tiles and show alerts too, once you allow it:
+
+1. On the **Connections** tab, open **Scripts setup...** and turn on **Let devices on my network fill in tiles and show alerts.** On Linux it is on the **Connections** page.
+2. If Windows asks about its firewall, allow **private networks** only. On Linux, allow TCP port 47802 if you use a firewall.
+3. Copy the key. Everything has to send it.
+
+Send a POST to `/tile` or `/alert` at the address shown there, with JSON:
+
+```bash
+curl http://192.168.1.50:47802/tile -H "Authorization: Bearer YOUR-KEY" -d '{"name": "Print", "value": "64%", "detail": "20 min left", "bar": 64}'
+curl http://192.168.1.50:47802/alert -H "Authorization: Bearer YOUR-KEY" -d '{"title": "Print finished", "colour": "green"}'
+```
+
+- A tile takes `name`, `value`, `detail`, `bar`, `colour`, `lit`, `seconds` and `clear`. An alert takes `title`, `text`, `colour`, `seconds`, `sound`, `flash` and `buttons`, a list written as for `--button`.
+- It answers `{"ok": true}`, or `{"error": "..."}` with the reason.
+
+**Home Assistant.** Click **Copy for Home Assistant**, paste it into its `configuration.yaml` and restart it. If that file already has a `rest_command:` line, add the two commands under that one instead.
+Then use them as actions in an automation:
+
+```yaml
+action: rest_command.hobodeck_tile
+data:
+  name: "Washing"
+  value: "{{ states('sensor.washer_state') }}"
+  colour: green
+```
+
+To only show a sensor or switch a light, the [Home Assistant](#home-assistant) tile is simpler and needs none of this.
+
+**Is it safe?** It is off until you turn it on. Only addresses on your own network can use it, and only with the key. They can put words on the deck, and alert buttons that call a web address if you tap them. They cannot run programs,
+press keys or read anything. It is plain http, so somebody else on your network could see the key: only use it on a network you trust, and never open the port on your router. **New key...** shuts out everything that has the old one.
+If your PC's address changes, update what sends to it, or give the PC a fixed address in your router.
 
 ### Recording a macro
 

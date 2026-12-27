@@ -24,6 +24,7 @@ namespace HoboDeck
             Add("Twitch", "Viewers, followers, clips, stream markers and chat messages.", () => s.Twitch.Status, () => new TwitchSetup(config, s.Twitch).ShowDialog(FindForm()), () => app.ShowHelp("twitch"));
             Add("Calendar", "Your next event, from Google, Outlook, iCloud and others.", () => s.Calendar.Status, () => new CalendarSetup(config, s.Calendar).ShowDialog(FindForm()), () => app.ShowHelp("calendar"));
             Add("Tile packs", "More tiles, made by other people, from a GitHub link.", () => s.Packs.Status, () => new PacksSetup(config, s.Packs).ShowDialog(FindForm()), () => app.ShowHelp("tile-packs"));
+            Add("Scripts", "Tiles and alerts from your own scripts, here or on other devices.", () => s.Scripts.Status, () => new ScriptsSetup(config, s.Scripts).ShowDialog(FindForm()), () => app.ShowHelp("tiles-from-scripts"));
             card.Add(null, "All of these are optional. Passwords and tokens are stored encrypted on this PC, and never go into page files.");
             Arrange();
             var timer = new System.Windows.Forms.Timer { Interval = 1000, Enabled = true };

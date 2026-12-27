@@ -1,5 +1,6 @@
 // Lets other programs on this PC put an alert on the deck: HoboDeck.exe --alert "Title" "Text" [options]
-// That copy hands the alert over a named pipe to the one that is running, and with --wait says which button was tapped.
+// or fill in a tile, see Scripts.cs: HoboDeck.exe --tile "Name" "Value" "Detail" [options]
+// That copy hands it over a named pipe to the one that is running, and with --wait says which button was tapped.
 // Only programs run by the same person can reach the pipe. A button never runs anything by itself: HoboDeck may be running as administrator.
 using System;
 using System.Collections.Generic;
@@ -83,9 +84,10 @@ namespace HoboDeck
         // show puts one on the deck, or returns null with the reason.
         public delegate ActiveAlert Shower(PushedAlert p, out string problem);
 
-        public static void Listen(Shower show) { Listen(show, Name); }
+        // set fills in a tile, or returns the reason it cannot.
+        public static void Listen(Shower show, Func<ScriptTile, string> set) { Listen(show, Name, set); }
 
-        public static void Listen(Shower show, string name)
+        public static void Listen(Shower show, string name, Func<ScriptTile, string> set = null)
         {
             var who = new PipeSecurity();
             who.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
@@ -98,7 +100,7 @@ namespace HoboDeck
                         var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, Busiest, PipeTransmissionMode.Byte, PipeOptions.None, 4096, 4096, who);
                         try { pipe.WaitForConnection(); }
                         catch { pipe.Dispose(); throw; }
-                        new Thread(() => { using (pipe) try { Serve(pipe, show); } catch (Exception e) { Log.Write("alert from a program: " + e.Message); } }) { IsBackground = true, Name = "pushed alert" }.Start();
+                        new Thread(() => { using (pipe) try { Serve(pipe, show, set); } catch (Exception e) { Log.Write("alert from a program: " + e.Message); } }) { IsBackground = true, Name = "pushed alert" }.Start();
                     }
                     catch (IOException) { Thread.Sleep(500); }   // all are in use, or one left at once
                     catch (UnauthorizedAccessException e) { Log.Write("alerts from programs: " + e.Message); return; }
@@ -106,9 +108,19 @@ namespace HoboDeck
             }) { IsBackground = true, Name = "pushed alerts" }.Start();
         }
 
-        static void Serve(NamedPipeServerStream pipe, Shower show)
+        static void Serve(NamedPipeServerStream pipe, Shower show, Func<ScriptTile, string> set)
         {
             string line = ReadLine(pipe), problem = null;
+            if (set != null && line.StartsWith("tile\t"))
+            {
+                ScriptTile t = null;
+                try { t = new JavaScriptSerializer().Deserialize<ScriptTile>(line.Substring(5)); }
+                catch (ArgumentException) { }
+                catch (InvalidOperationException) { }
+                problem = t == null ? "That was not understood" : set(t);
+                Say(pipe, problem == null ? "ok" : "no\t" + problem);
+                return;
+            }
             PushedAlert p = null;
             try { p = new JavaScriptSerializer().Deserialize<PushedAlert>(line); }
             catch (ArgumentException) { }
@@ -134,15 +146,30 @@ namespace HoboDeck
             string problem;
             PushedAlert p = Parse(args, out problem);
             if (p == null) { print(problem + ".\n" + Usage, true); return 2; }
+            return Send(new JavaScriptSerializer().Serialize(p), p.Wait, name, print);
+        }
+
+        public static int RunTile(string[] args) { return RunTile(args, Name, Print); }
+
+        public static int RunTile(string[] args, string name, Action<string, bool> print)
+        {
+            string problem;
+            ScriptTile t = Scripts.Parse(args, out problem);
+            if (t == null) { print(problem + ".\n" + Scripts.Usage, true); return 2; }
+            return Send("tile\t" + new JavaScriptSerializer().Serialize(t), false, name, print);
+        }
+
+        static int Send(string line, bool wait, string name, Action<string, bool> print)
+        {
             try
             {
                 using (var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut))
                 {
                     pipe.Connect(2000);
-                    Say(pipe, new JavaScriptSerializer().Serialize(p));
+                    Say(pipe, line);
                     string said = ReadLine(pipe);
                     if (said != "ok") { print((said.StartsWith("no\t") ? said.Substring(3) : "HoboDeck did not answer") + ".", true); return 1; }
-                    if (!p.Wait) return 0;
+                    if (!wait) return 0;
                     said = ReadLine(pipe);
                     if (!said.StartsWith("end\t")) { print("HoboDeck closed.", true); return 1; }
                     if (said.Length > 4) print(said.Substring(4), false);

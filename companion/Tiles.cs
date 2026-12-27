@@ -149,7 +149,7 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "smart", "server", "fps", "gamedata", "obshealth", "light", "pack" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "smart", "server", "fps", "gamedata", "obshealth", "light", "pack", "script" };
         // What holding a tile can do: things that happen at once, with nothing to show.
         public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack" };
         // Volume tiles already mute when held.
@@ -161,7 +161,7 @@ namespace HoboDeck
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
             "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes", "Change page", "Game volume", "OBS (stream, record, scenes...)", "Call audio: on / off", "Call audio: my microphone", "Call audio: sound tiles",
-            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)", "Epic Games (play or close a game)", "Smart tile (if..., then...)", "Game server (players, map, join)", "FPS (game frame rate)", "Game data (speed, health, ammo...)", "Stream health (from OBS)", "Light (Hue, Elgato, WLED, Govee)", "Tile pack (made by others)"
+            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)", "Epic Games (play or close a game)", "Smart tile (if..., then...)", "Game server (players, map, join)", "FPS (game frame rate)", "Game data (speed, health, ammo...)", "Stream health (from OBS)", "Light (Hue, Elgato, WLED, Govee)", "Tile pack (made by others)", "Filled in by a script"
         };
         // The same kinds as the editor lists them: by name, with the empty one first.
         public static readonly string[] Sorted = ByName(All), SortedHold = ByName(HoldKinds);
@@ -216,6 +216,7 @@ namespace HoboDeck
                 case "calendar": return "meeting appointment outlook google";
                 case "light": return "lamp philips key light brightness dim smart home bulb strip";
                 case "ha": return "smart home switch sensor script";
+                case "script": return "program api rest push status command custom own";
                 case "pack": return "plugin add-on addon github extension community";
                 case "twitch": return "followers stream marker";
                 case "steam": case "epic": return "launch open start";
@@ -331,6 +332,7 @@ namespace HoboDeck
                 case "fan":
                     int bar = t.Arg.IndexOf('|');
                     return bar >= 0 ? t.Arg.Substring(bar + 1) : "Fan";
+                case "script": return string.IsNullOrWhiteSpace(t.Arg) ? "Script" : t.Arg.Trim();
                 case "ping": return string.IsNullOrWhiteSpace(t.Arg) ? "Ping" : t.Arg.Trim();
                 case "screenshot": return "Screenshot";
                 case "snip": return "Snip";
@@ -405,7 +407,7 @@ namespace HoboDeck
                 case "vram": return 4;
                 case "gtemp": case "ctemp": return 1;
                 case "ping": case "fan": case "net": case "web": return 5;
-                case "webhook": return 2;
+                case "webhook": case "script": return 2;
                 case "sound": return 4;
                 case "soundstop": return 3;
                 case "appvol": return 4;
@@ -1347,7 +1349,7 @@ namespace HoboDeck
             examples.LinkClicked += delegate { ShowExamples(); };
             tiles.Controls.Add(examples);
             argBox.SetBounds(x, 195, w, 24);
-            argBox.TextChanged += delegate { if (!loading && Current.Kind == "pack") { Current.Arg = Packs.Typed(Current.Arg, argBox.Text); Commit(); } if (!loading && (Current.Kind == "open" || Current.Kind == "ping" || Current.Kind == "countdown")) { Current.Arg = argBox.Text.Trim(); Commit(); } if (!loading && Current.Kind == "twitch") { Current.Arg = "say|" + argBox.Text; Commit(); } if (!loading && Current.Kind == "server") { Current.Arg = GameServers.Typed(argBox.Text, Current.Arg); Commit(); } if (!loading && Current.Kind == "smart") { Current.Arg = Smart.What(Current.Arg) + "|" + argBox.Text.Trim(); Commit(); hint.Text = SmartHint(Current); loading = true; ListChoices(Current); loading = false; } SaveSound(); };
+            argBox.TextChanged += delegate { if (!loading && Current.Kind == "pack") { Current.Arg = Packs.Typed(Current.Arg, argBox.Text); Commit(); } if (!loading && (Current.Kind == "open" || Current.Kind == "ping" || Current.Kind == "script" || Current.Kind == "countdown")) { Current.Arg = argBox.Text.Trim(); Commit(); } if (!loading && Current.Kind == "twitch") { Current.Arg = "say|" + argBox.Text; Commit(); } if (!loading && Current.Kind == "server") { Current.Arg = GameServers.Typed(argBox.Text, Current.Arg); Commit(); } if (!loading && Current.Kind == "smart") { Current.Arg = Smart.What(Current.Arg) + "|" + argBox.Text.Trim(); Commit(); hint.Text = SmartHint(Current); loading = true; ListChoices(Current); loading = false; } SaveSound(); };
             argBox.KeyDown += RecordShortcut;
             tiles.Controls.Add(argBox);
             foreach (string n in TileKinds.MediaNames) mediaBox.Items.Add(n);
@@ -2705,10 +2707,16 @@ namespace HoboDeck
                     + "It takes under a minute, and it keeps your tiles.", "HoboDeck", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) app.UpdateDeck(deckId);
         }
 
+        string ScriptHint()
+        {
+            List<string> heard = app.Services == null ? new List<string>() : app.Services.Scripts.Heard();
+            return "A script fills this in by running HoboDeck --tile with this name. Help with this tile shows how." + (heard.Count == 0 ? "" : " Names used so far: " + string.Join(", ", heard.GetRange(0, Math.Min(5, heard.Count))) + ".");
+        }
+
         void ShowArg()
         {
             TileDef t = Current;
-            bool keys = t.Kind == "keys", open = t.Kind == "open", ping = t.Kind == "ping", media = t.Kind == "media", shot = t.Kind == "screenshot";
+            bool keys = t.Kind == "keys", open = t.Kind == "open", ping = t.Kind == "ping" || t.Kind == "script", media = t.Kind == "media", shot = t.Kind == "screenshot";
             // Set once: Visible reads back false while the window is not yet on screen.
             bool showArgLabel = keys || open || ping || media || shot;
             Show(shot, screenBox);
@@ -2763,7 +2771,7 @@ namespace HoboDeck
             Show(open || sound, browse);
             Show((t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled, getDriver);
             Show(media, mediaBox);
-            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
+            argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : t.Kind == "script" ? "Name the script uses" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
                          : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : t.Kind == "page" ? "Go to" : t.Kind == "obs" ? "Action, scene or source" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
                          : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
                          : weather ? "Town" : t.Kind == "calendar" ? "Show" : t.Kind == "light" ? "Light" : t.Kind == "pack" ? "Tile" : t.Kind == "ha" ? "Light, switch, scene or sensor" : t.Kind == "twitch" || t.Kind == "steam" || t.Kind == "epic" ? "Show or do"
@@ -2796,6 +2804,7 @@ namespace HoboDeck
                 case "dmic": hint.Text = "Mutes you in Discord, so your call sees it. It follows Discord's own mute button too. Needs Discord set up on the Connections tab."; break;
                 case "mute": hint.Text = "Mutes the PC's speakers or headset. The tile lights up while muted."; break;
                 case "open": hint.Text = "For example C:\\Games\\game.exe or https://example.com. To add options, put quotes around the path: \"C:\\Games\\game.exe\" -windowed"; break;
+                case "script": hint.Text = ScriptHint(); break;
                 case "ping": hint.Text = "A name or IP address, such as 1.1.1.1, your router or a game server. Pinged every 2 seconds while the page is on the deck."; break;
                 case "gpu": case "vram": case "gtemp": hint.Text = "The graphics card in use, as Task Manager shows it."; break;
                 case "fan":

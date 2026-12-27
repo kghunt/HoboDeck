@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from . import epic, fps, gamedata, lights, packs, recorder, servers, tiles, ui, wifi
+from . import epic, fps, gamedata, lights, packs, recorder, scripts, servers, tiles, ui, wifi
 from .util import Trouble, log, why
 
 
@@ -346,6 +346,45 @@ def games_groups(window):
     return [data_group, rate]
 
 
+def scripts_group(window):
+    c, s = window.config, window.engine.scripts
+    where, key = ui.row("Address"), ui.row("Key")
+
+    def follow():
+        on = c["ScriptsOn"]
+        where.set_subtitle("http://%s:%d" % (scripts.address(), s.port) if on else "")
+        key.set_subtitle("Saved. Copy it to use it." if on else "")
+        for b in buttons:
+            b.set_sensitive(on)
+
+    def switch(on):
+        if on and not c.secret("scripts"):
+            c.set_secret("scripts", scripts.new_key())
+        c.set(ScriptsOn=on)
+        s.listen()
+        follow()
+
+    def put(text, said):
+        window.get_clipboard().set(text)
+        window.toast(said)
+
+    def fresh():
+        c.set_secret("scripts", scripts.new_key())
+        window.toast("There is a new key")
+    buttons = [ui.button("Copy", lambda: put(c.secret("scripts"), "Copied")),
+               ui.button("New key...", lambda: window.ask("Make a new key?", "Everything using the old one stops working until it has the new one.", "New key", fresh, danger=True)),
+               ui.button("Copy", lambda: put(scripts.for_home_assistant(where.get_subtitle(), c.secret("scripts")), "Copied. Paste it into configuration.yaml and restart Home Assistant"))]
+    for b in buttons[:2]:
+        key.add_suffix(b)
+    g = ui.group("Scripts", window._status(s.status),
+                 ui.switch("Let devices on my network fill in tiles and show alerts", c["ScriptsOn"], switch,
+                           "They need the key, and can only show things. It is not hidden from others on your network, so only use this on one you trust. A firewall on this PC has to allow port %d." % s.port),
+                 where, key, ui.row("Home Assistant's settings for this", buttons[2]),
+                 subtitle="Scripts on this PC need nothing set up: they run hobodeck with --tile or --alert. Turn this on for other devices, such as Home Assistant.")
+    follow()
+    return g
+
+
 # ---- The rows of tiles that use these ----
 
 def _pick_game(window, t, arg, again):
@@ -380,6 +419,10 @@ def setting(window, t, g, arg, again, typed, note):
             g.add(ui.entry(tile["asks"], packs.text_in(t["Arg"]), lambda text: typed(packs.typed(t["Arg"], text))))
         if not got:
             note("Tiles made by other people. Add packs on the Connections page.")
+    elif kind == "script":
+        g.add(ui.entry("Name the script uses", t["Arg"], typed))
+        heard = e.scripts.heard()[:5]
+        note("A script fills this in by running hobodeck --tile with this name. The help shows how." + (" Names used so far: %s." % ", ".join(heard) if heard else ""))
     elif kind == "server":
         got = e.servers.list()
         g.add(ui.choice("Server", [("", "Choose..." if got else "Asking the servers Steam remembers..." if got is None else "None are answering")] + (got or []),

@@ -15,12 +15,12 @@ DEFAULTS = {
     "ClientId": "", "Volumes": {}, "Games": [], "NotGames": [], "Screens": {}, "SoundOutput": "", "SoundAlso": "",
     "CallOn": False, "CallMic": "", "CallMicLevel": 100, "CallSoundLevel": 100, "CallMicMuted": False, "CallSoundsMuted": False,
     "WhisperVolume": 10, "ObsHost": "127.0.0.1:4455", "HaHost": "", "TwitchId": "", "Profiles": [], "Pages": [], "Alerts": [], "Secrets": [], "UpdateTold": "",
-    "LightBoxes": [], "Packs": [], "EpicPlayed": [],
+    "LightBoxes": [], "Packs": [], "EpicPlayed": [], "ScriptsOn": False,
 }
 
 
 class Secrets:
-    """discord, discord-access, discord-refresh, obs, ha, twitch-access, twitch-refresh and calendar; and light-, pack- and wifi- with the id
+    """discord, discord-access, discord-refresh, obs, ha, twitch-access, twitch-refresh, calendar and scripts; and light-, pack- and wifi- with the id
     of what they are for."""
 
     def __init__(self, folder):

@@ -1,6 +1,7 @@
 """Lets other programs on this PC put an alert on the deck: hobodeck --alert "Title" "Text" [options]
+or fill in a tile, see scripts.py: hobodeck --tile "Name" "Value" "Detail" [options]
 
-That copy hands the alert over a socket to the one that is running, and with --wait says which button was tapped.
+That copy hands it over a socket to the one that is running, and with --wait says which button was tapped.
 Only the same person's programs can reach the socket. A button never runs anything by itself."""
 import json
 import os
@@ -86,8 +87,9 @@ def rule(p):
 class Listener:
     """show(message, seconds) puts one on the deck and returns it, or raises a ValueError with the reason."""
 
-    def __init__(self, show, where=None):
-        self.show, self.where, self.socket = show, where or path(), None
+    def __init__(self, show, where=None, set_=None):
+        """set_ fills in a tile, or raises a ValueError with the reason."""
+        self.show, self.set, self.where, self.socket = show, set_, where or path(), None
         self.room = threading.Semaphore(BUSIEST)
 
     def start(self):
@@ -146,6 +148,12 @@ class Listener:
                     p = json.loads(_read(c))
                 except ValueError:
                     p = None
+                if self.set and isinstance(p, dict) and "Tile" in p:
+                    try:
+                        self.set(p)
+                    except ValueError as e:
+                        return _say(c, "no\t%s" % e)
+                    return _say(c, "ok")
                 if not isinstance(p, dict) or not isinstance(p.get("Title"), str) or not p["Title"].strip():
                     return _say(c, "no\tIt needs a title")
                 p["Text"] = p.get("Text") if isinstance(p.get("Text"), str) else ""
@@ -174,6 +182,20 @@ def run(args, where=None):
     except ValueError as e:
         print("%s.\n%s" % (e, USAGE), file=sys.stderr)
         return 2
+    return send(p, p["Wait"], where)
+
+
+def run_tile(args, where=None):
+    from . import scripts
+    try:
+        t = scripts.parse(args)
+    except ValueError as e:
+        print("%s.\n%s" % (e, scripts.USAGE), file=sys.stderr)
+        return 2
+    return send(t, False, where)
+
+
+def send(p, wait, where):
     said = "HoboDeck is not running"
     try:
         with socket.socket(socket.AF_UNIX) as s:
@@ -183,7 +205,7 @@ def run(args, where=None):
             _say(s, json.dumps(p))
             got = _read(s)
             if got == "ok":
-                if not p["Wait"]:
+                if not wait:
                     return 0
                 s.settimeout(None)
                 got = _read(s)

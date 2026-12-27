@@ -5,7 +5,7 @@ import time
 
 from . import alerts as al
 from . import extras as ex
-from . import epic, firmware, icons, keys, packs, pictures, push, servers, services, steam, system, tiles
+from . import epic, firmware, icons, keys, packs, pictures, push, scripts, servers, services, steam, system, tiles
 from .audio import Audio, CallAudio, is_level, step
 from .deck import Decks, View
 from .discord import Discord
@@ -16,7 +16,7 @@ from .obs import Obs
 from .sounds import SoundBoard, beep
 from .util import field, log, spawn, why
 
-SERVICES = ("playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "server", "fps", "gamedata", "light", "pack")
+SERVICES = ("playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "server", "fps", "gamedata", "light", "pack", "script")
 FLASH = 1.5      # seconds that a tile shows what holding it or a double tap has just done
 
 
@@ -76,6 +76,7 @@ class Engine:
         self.stats, self.pinger = system.Stats(), system.Pinger()
         self.extras = ex.Extras(self.audio, self.board, self.act)
         self.alerts, self.self_acting = al.Alerts(self.decks.refresh, lambda: spawn(beep)), al.SelfActing()
+        self.scripts = scripts.Scripts(config, self.decks.refresh, self._pushed)
         self.pushed = None                       # hears alerts from other programs
         self.alerts.cpu, self.alerts.gpu = lambda: self.stats.cpu_temp, lambda: self.stats.gpu_temp
         self.alerts.holds, self.alerts.events, self.alerts.stream = self.holds, self.calendar.coming, self.obs.live
@@ -94,12 +95,13 @@ class Engine:
         self.discord.changed, self.discord.speaking_changed = self.decks.refresh, self.decks.speaking
 
     def start(self):
-        self.pushed = push.Listener(self._pushed)
+        self.pushed = push.Listener(self._pushed, set_=self.scripts.set)
         for work in (self._poll_sound, self._poll_tiles, self._poll_apps, self._poll_alerts):
             spawn(work, name=work.__name__)
         self.decks.start()
         if not self.demo:
             self.pushed.start()
+            self.scripts.listen()
             self.obs.start()
             if self.discord_needed():
                 self.discord.start()
@@ -111,6 +113,8 @@ class Engine:
     def stop(self):
         if self.pushed:
             self.pushed.stop()
+        self.scripts.stop()
+        self.scripts.save()
         self.decks.stop()
         self.board.stop_all()
         self.call.stop()
@@ -336,7 +340,7 @@ class Engine:
             elif note:
                 del self.notes[tile]
         picture = None if full else v.icon if v.icon and t["Icon"] == "auto" else icons.get(icon)
-        return k_line(slot, tile, v.label or label, v.value, v.detail, v.bar, colour, v.lit, 0, full or (picture.key if picture else ""), *marks)
+        return k_line(slot, tile, v.label or label, v.value, v.detail, v.bar, v.colour if v.colour >= 0 else colour, v.lit, 0, full or (picture.key if picture else ""), *marks)
 
     def _describe(self, view, tile, t, own):
         kind, arg, s, V = t["Kind"], t["Arg"], self.stats, ex.TileView
@@ -350,6 +354,8 @@ class Engine:
             return self.extras.describe(tile, t)
         if kind in ("steam", "epic", "server", "pack"):
             return {"steam": self.steam, "epic": self.epic, "server": self.servers, "pack": self.packs}[kind].describe(arg, own)
+        if kind == "script":
+            return self.scripts.describe(arg)
         if kind == "fps":
             return self.fps.describe(arg, self.games.current is not None)
         if kind in ("gamedata", "light"):
@@ -559,7 +565,7 @@ class Engine:
         if kind in ex.KINDS:
             return kind in ex.TAPPABLE
         return {"ha": services.HomeAssistant.tappable, "twitch": services.Twitch.tappable, "steam": steam.tappable, "epic": steam.tappable, "pack": packs.tappable}.get(
-            kind, lambda a: kind not in ("", "ping", "fan", "weather", "calendar", "obshealth", "fps", "gamedata") + tiles.STATS)(arg)
+            kind, lambda a: kind not in ("", "ping", "fan", "weather", "calendar", "obshealth", "fps", "gamedata", "script") + tiles.STATS)(arg)
 
     def _tap(self, t, tile, shown, held, twice=False):
         kind, game = t["Kind"], self.epic if t["Kind"] == "epic" else self.steam if t["Kind"] == "steam" else None

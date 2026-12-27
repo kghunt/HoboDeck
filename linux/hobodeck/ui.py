@@ -1458,6 +1458,7 @@ class Window(Adw.ApplicationWindow):
         page.add(group("Calendar", self._status(e.calendar.status), where, row("Save", button("Save", calendar), subtitle="Saving it empty removes the calendars."),
                        subtitle="Use the private iCal address: in Google Calendar, a calendar's Settings > Secret address in iCal format."))
         page.add(setups.packs_group(self))
+        page.add(setups.scripts_group(self))
         for g in setups.games_groups(self):
             page.add(g)
         return page

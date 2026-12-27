@@ -1,10 +1,10 @@
-**Ready-made pages for the apps you use.** On both Windows and Linux.
+**Let your own scripts fill in tiles.** On both Windows and Linux.
 
-- **[Ready-made pages](https://github.com/kghunt/HoboDeck/blob/main/README.md#ready-made-pages):** add a page of tiles for Autodesk Fusion (on Windows), Google Chrome, OBS Studio, SolidCraft or Visual Studio Code. Each comes up on the deck by itself while its app is in front.
-- On the **Tiles** tab, click **Open... > Ready-made pages...** On Linux the button is **Ready-made pages...** You see what every tile does before you add it, and it is yours to change after that.
-- The list comes from [GitHub](https://github.com/kghunt/HoboDeck/tree/main/pages), so more pages can appear without a new version. You can [send in your own](https://github.com/kghunt/HoboDeck/tree/main/pages#adding-yours).
+- **[Tiles from scripts](https://github.com/kghunt/HoboDeck/blob/main/README.md#tiles-from-scripts):** choose **Filled in by a script** for a square, give it a name, and have your script run HoboDeck with `--tile`, that name and what to show. It can add a bar, a colour or light the tile up, and the tile can tell you when a script has gone quiet.
+- **[Scripts on other devices](https://github.com/kghunt/HoboDeck/blob/main/README.md#scripts-on-other-devices):** Home Assistant, a Raspberry Pi or anything else on your network can fill in tiles and show alerts too. Turn it on under **Connections > Scripts setup...**, which also has the settings to copy into Home Assistant.
+- That is off until you turn it on. Only devices on your own network that have the key can use it, and they can only show things: they cannot run programs, press keys or read anything. The key is not hidden from others on the network, so only use it on one you trust.
 
-The Fusion and SolidCraft pages have been used on a real deck. The others have been checked against each app's own list of shortcuts, but not tried in the app yet. If something does not work, please [say so](https://github.com/kghunt/HoboDeck/issues).
+Tiles from a script on the same PC have been used on a real deck. Sending from other devices has only been tested from the same PC, not yet from Home Assistant itself. If something does not work, please [say so](https://github.com/kghunt/HoboDeck/issues).
 
 **No new firmware** if your deck has firmware 24, which came with v1.35. HoboDeck offers it to older decks.
 

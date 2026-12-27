@@ -138,7 +138,7 @@ namespace HoboDeck
                 case "playing": return "g:EC4F";
                 case "steam": return Steam.IconFor(arg);
                 case "epic": return Epic.IconFor(arg);
-                case "server": case "fps": case "gamedata": case "obshealth": return "";   // all figures
+                case "server": case "fps": case "gamedata": case "obshealth": case "script": return "";   // all figures
                 case "light": return "g:EA80";
                 case "pack": return Packs.IconFor(arg);
                 case "ha":

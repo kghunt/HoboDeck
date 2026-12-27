@@ -4,6 +4,9 @@ import threading
 
 
 def main():
+    if "--tile" in sys.argv:       # a script has a tile to fill in
+        from .push import run_tile
+        return run_tile(sys.argv)
     if "--alert" in sys.argv:      # another program has something to say
         from .push import run
         return run(sys.argv)

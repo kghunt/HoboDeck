@@ -65,6 +65,7 @@ namespace HoboDeck
                 case "calendar": return "calendar";
                 case "light": return "lights";
                 case "pack": return "tile-packs";
+                case "script": return "tiles-from-scripts";
                 case "ha": return "home-assistant";
                 case "twitch": return "twitch";
                 case "steam": return "steam";

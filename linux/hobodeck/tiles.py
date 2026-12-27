@@ -27,6 +27,7 @@ KINDS = [
     ("ha", "Home Assistant (lights, scenes...)", 1), ("twitch", "Twitch (viewers, clips, chat...)", 4),
     ("steam", "Steam (play a game, friends...)", 0), ("epic", "Epic Games (play or close a game)", 0), ("server", "Game server (players, map, join)", 2),
     ("fps", "FPS (game frame rate)", 3), ("gamedata", "Game data (speed, health, ammo...)", 1), ("light", "Light (Hue, Elgato, WLED, Govee)", 1), ("pack", "Tile pack (made by others)", 4),
+    ("script", "Filled in by a script", 2),
     ("smart", "Smart tile (if..., then...)", 1),
 ]
 KINDS = KINDS[:1] + sorted(KINDS[1:], key=lambda k: k[1].lower())   # as the editor lists them, after Empty
@@ -233,6 +234,8 @@ def default_label(t):
         return _after(arg, "Fan")
     if kind == "ping":
         return arg.strip() or "Ping"
+    if kind == "script":
+        return arg.strip() or "Script"
     if kind == "keys":
         return arg or "Shortcut"
     if kind == "media":

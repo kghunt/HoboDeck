@@ -168,6 +168,7 @@ namespace HoboDeck
         public readonly Fps Fps = new Fps();
         public readonly Lights Lights;
         public readonly Packs Packs;
+        public readonly Scripts Scripts;
 
         public Services(Config config)
         {
@@ -177,9 +178,10 @@ namespace HoboDeck
             Epic = new Epic(config);
             Lights = new Lights(config);
             Packs = new Packs(config);
+            Scripts = new Scripts(config);
         }
 
-        public static bool Has(string kind) { return kind == "light" || kind == "pack" || kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch" || kind == "steam" || kind == "epic" || kind == "server" || kind == "fps" || kind == "gamedata"; }
+        public static bool Has(string kind) { return kind == "light" || kind == "script" || kind == "pack" || kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch" || kind == "steam" || kind == "epic" || kind == "server" || kind == "fps" || kind == "gamedata"; }
 
         public static bool Tappable(TileDef t)
         {
@@ -199,6 +201,7 @@ namespace HoboDeck
                 case "server": return Servers.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
                 case "light": return Lights.Describe(t.Arg);
                 case "pack": return Packs.Describe(t.Arg, string.IsNullOrWhiteSpace(t.Label));
+                case "script": return Scripts.Describe(t.Arg);
                 case "fps": return Fps.Describe(t.Arg);
                 case "gamedata": return Data.Describe(t.Arg);
                 default: return Twitch.Describe(t.Arg);
