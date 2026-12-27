@@ -732,6 +732,10 @@ the deck plugged into the PC:
 
 ### With the PC off
 
+<p>
+  <img src="docs/offline-clock.jpg" width="60%" alt="The deck with the PC off, showing a large clock at 18:45 and the date, Sun 27 Dec">
+</p>
+
 A deck with firmware 25 or later can stay useful while the PC is off or asleep. On the **Settings** tab, beside **With the PC off**, choose:
 
 - **Screen off:** as it comes. The deck shows its logo for a minute, then turns its screen off.
