@@ -34,7 +34,7 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 - **Home Assistant:** lights, switches, scenes and sensors, picked from a list.
 - **Twitch:** viewers, followers, clips, stream markers and chat messages.
 - **Automation:** smart tiles that do one thing or another (if OBS is open, save a replay, otherwise open it), macros you can record, on/off toggles and webhooks for IFTTT, Discord and more.
-- **Pages for apps and games** that show themselves when one is in use.
+- **Pages for apps and games** that show themselves when one is in use, with [ready-made ones](https://github.com/kghunt/HoboDeck/tree/main/pages) to add.
 - **Lights** from Philips Hue, Elgato, WLED and Govee, switched and dimmed from a tile.
 - **Tile packs:** add tiles other people have made from a GitHub link, or [make your own](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md).
 - **Page files** to back up your pages, move to another PC or share one with a friend.
@@ -585,12 +585,24 @@ commas, or click **Add...** and pick an open app or one of your
 Steam or Epic games. The deck shows that page while the app is in front, or while its
 game is being played, then goes back to the page you were on (unless you changed page in the meantime).
 
+### Ready-made pages
+
+HoboDeck has pages ready to add for Autodesk Fusion (on Windows), Google Chrome, OBS Studio, SolidCraft and Visual Studio Code. Each comes up by itself while its app is in front.
+
+1. On the **Tiles** tab, click **Open... > Ready-made pages...** under the list of pages. On Linux the button is **Ready-made pages...**
+2. Choose the app. You see what every tile does, such as *Extrude: E*.
+3. Click **Add**. It goes after your own pages, and is yours to change.
+
+They use the shortcuts each app comes with. If you changed yours in the app, change the tile to match. If you already have a page that shows with the same app, yours still comes up.
+
+The list is fetched from [HoboDeck's page on GitHub](https://github.com/kghunt/HoboDeck/tree/main/pages), so more can appear without a new version. You can send in your own.
+
 ### Backup and sharing
 
 Use the buttons under the page list:
 
 - **Save...** saves the page you are editing, to give to a friend, or all the pages of the deck you are working on as a backup.
-- **Open...** adds the pages in a file after yours or, for a backup, puts
+- **Open... > From a file...** adds the pages in a file after yours or, for a backup, puts
   them in their place.
 
 Your Discord, OBS, Home Assistant, Twitch and calendar details never go into these files. Webhook, value, macro and toggle

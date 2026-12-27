@@ -44,7 +44,12 @@ namespace HoboDeck
         public static List<TilePage> Open(string path)
         {
             if (new FileInfo(path).Length > 8 << 20) throw new InvalidDataException();
-            PageFile f = new JavaScriptSerializer { MaxJsonLength = 16 << 20 }.Deserialize<PageFile>(File.ReadAllText(path));
+            return Read(File.ReadAllText(path));
+        }
+
+        public static List<TilePage> Read(string json)
+        {
+            PageFile f = new JavaScriptSerializer { MaxJsonLength = 16 << 20 }.Deserialize<PageFile>(json);
             if (f == null || f.Pages == null) throw new InvalidDataException();
             f.Pages.RemoveAll(p => p == null);
             foreach (TilePage p in f.Pages) p.Normalise();

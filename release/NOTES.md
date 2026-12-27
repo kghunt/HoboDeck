@@ -1,13 +1,12 @@
-**Volume sliders, hold to keep changing a volume, and Discord alerts for only the messages you care about.** On both Windows and Linux.
+**Ready-made pages for the apps you use.** On both Windows and Linux.
 
-- **Volume sliders:** tap a volume on the deck and a slider fills the screen, vertical or horizontal. It works for people in a call, your game, apps and call audio.
-- **Hold to repeat:** or keep the volume tiles as they are, with holding the top or bottom changing the volume until you let go, and a tap in the middle to mute. Choose under **Settings > Volume tiles**, for each deck. Nothing changes until you do. See [Volumes and sliders](https://github.com/kghunt/HoboDeck/blob/main/README.md#volumes-and-sliders).
-- **Brightness control for lights:** a light tile can now work like a volume, slider included.
-- **Discord alerts say which server and channel** a message is from. You can limit them to mentions, direct messages, or certain servers, channels or people. See [Which Discord messages](https://github.com/kghunt/HoboDeck/blob/main/README.md#which-discord-messages).
+- **[Ready-made pages](https://github.com/kghunt/HoboDeck/blob/main/README.md#ready-made-pages):** add a page of tiles for Autodesk Fusion (on Windows), Google Chrome, OBS Studio, SolidCraft or Visual Studio Code. Each comes up on the deck by itself while its app is in front.
+- On the **Tiles** tab, click **Open... > Ready-made pages...** On Linux the button is **Ready-made pages...** You see what every tile does before you add it, and it is yours to change after that.
+- The list comes from [GitHub](https://github.com/kghunt/HoboDeck/tree/main/pages), so more pages can appear without a new version. You can [send in your own](https://github.com/kghunt/HoboDeck/tree/main/pages#adding-yours).
 
-**The deck needs firmware 24** for sliders and hold to repeat. HoboDeck offers to install it. If your deck has firmware 13 or later there are no buttons to press.
+The Fusion and SolidCraft pages have been used on a real deck. The others have been checked against each app's own list of shortcuts, but not tried in the app yet. If something does not work, please [say so](https://github.com/kghunt/HoboDeck/issues).
 
-The sliders have been used on a real deck. The brightness control and the Discord choices have passed their tests with simulated lights and messages, but have not been tried on real ones yet, and the Linux app has not been used on a real desktop. If something does not work, please [say so](https://github.com/kghunt/HoboDeck/issues).
+**No new firmware** if your deck has firmware 24, which came with v1.35. HoboDeck offers it to older decks.
 
 **To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 

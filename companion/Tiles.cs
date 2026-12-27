@@ -1206,12 +1206,18 @@ namespace HoboDeck
             up = Theme.Symbol("E74A", "Move this page up", tip);
             down = Theme.Symbol("E74B", "Move this page down", tip);
             tools.AddRange(new[] { add, rename, up, down, remove });
-            Button openFile = SideButton("Open...", "Add the pages in a file, or go back to a backup", OpenPages, tip), save = SideButton("Save...", "Save this page to share it, or back up all of them", null, tip);
+            Button openFile = SideButton("Open...", "Add a ready-made page for an app, or the pages in a file", null, tip), save = SideButton("Save...", "Save this page to share it, or back up all of them", null, tip);
             save.Click += delegate {
                 var menu = new ContextMenuStrip();
                 menu.Items.Add("This page...", null, delegate { SavePages(false); });
                 menu.Items.Add("All of this deck's pages, as a backup...", null, delegate { SavePages(true); });
                 menu.Show(save, new Point(0, 0), ToolStripDropDownDirection.AboveRight);   // the button is at the bottom of the window
+            };
+            openFile.Click += delegate {
+                var menu = new ContextMenuStrip();
+                menu.Items.Add("Ready-made pages...", null, delegate { AddReadyPages(); });
+                menu.Items.Add("From a file...", null, delegate { OpenPages(); });
+                menu.Show(openFile, new Point(0, 0), ToolStripDropDownDirection.AboveRight);
             };
             files.AddRange(new[] { openFile, save });
             add.Click += delegate {
@@ -1826,6 +1832,15 @@ namespace HoboDeck
                                                   ".\n\nPut them in place of the pages this deck has now? Choose No to add them after those.", "HoboDeck", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (how == DialogResult.Cancel) return;
             UsePages(got, how == DialogResult.Yes);
+        }
+
+        void AddReadyPages()
+        {
+            List<TilePage> got;
+            using (var f = new ReadyPages()) { if (f.ShowDialog(this) != DialogResult.OK) return; got = f.Chosen; }
+            TilePage had = got.ConvertAll(p => ReadyPage.Before(pages, p)).Find(p => p != null);
+            UsePages(got, false);
+            if (had != null) MessageBox.Show(this, "Added. Your page " + had.Name + " already shows with this app, so it still comes up instead of the new one. To change that, clear its Show with these apps box, or move the new page above it.", "HoboDeck");
         }
 
         void UsePages(List<TilePage> got, bool replace)

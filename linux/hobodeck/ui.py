@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
-from . import alerts, audio, deck, extras, firmware, icons, keys, pictures, services, sounds, steam, system, tiles, tray, update
+from . import alerts, audio, deck, extras, firmware, gallery, icons, keys, pictures, services, sounds, steam, system, tiles, tray, update
 from .util import Trouble, log, spawn, why
 
 APP_ID = "io.github.kghunt.HoboDeck"
@@ -376,6 +376,7 @@ class Window(Adw.ApplicationWindow):
                                 ("go-up-symbolic", "Move up", lambda: self._move_page(-1)), ("go-down-symbolic", "Move down", lambda: self._move_page(1)),
                                 ("user-trash-symbolic", "Delete", self._delete_page)):
             tools.append(button(icon, work, "flat", tip=tip))
+        ready = button("Ready-made pages...", lambda: gallery.choose(self), "flat", tooltip_text="Add a page for an app you use")
         files = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER, margin_bottom=10)
         files.append(button("Open...", self._open_pages, "flat", tooltip_text="Add the pages in a .hobodeck file"))
         files.append(button("Save...", self._save_pages, "flat", tooltip_text="Save pages to a .hobodeck file"))
@@ -388,7 +389,7 @@ class Window(Adw.ApplicationWindow):
         back.append(self.redo_button)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         side.set_size_request(190, -1)
-        for w in (Gtk.ScrolledWindow(child=self.page_list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER), tools, files):
+        for w in (Gtk.ScrolledWindow(child=self.page_list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER), tools, ready, files):
             side.append(w)
 
         self.grid = Gtk.Grid(row_spacing=10, column_spacing=10, row_homogeneous=True, column_homogeneous=True, halign=Gtk.Align.CENTER)
@@ -768,6 +769,19 @@ class Window(Adw.ApplicationWindow):
         self.ask("Save pages", "To back them up, move them to another PC or share them." + (" Some tiles may hold passwords or private addresses, so think before sharing those." if private else ""),
                  "Save...", save, extra=box)
 
+    def put_pages(self, pages, ready=True):
+        """Adds pages after yours. ready: from the ready-made ones."""
+        self.commit()
+        had = next((y for y in (gallery.before(self.pages, p) for p in pages) if y), None) if ready else None
+        self.page = len(self.pages)
+        self.slot, self.inner, self.inside = 0, None, False
+        self.pages = tiles.add_pages(self.pages, pages)
+        self.changed(squares=False)
+        self._draw_pages()
+        self._on_deck()
+        if had:
+            self.toast("Your page %s already shows with this app, so it still comes up instead" % had["Name"])
+
     def _open_pages(self):
         def read(path):
             try:
@@ -781,16 +795,10 @@ class Window(Adw.ApplicationWindow):
                 return
 
             def add():
-                self.commit()
-                self.page = len(self.pages)
-                self.slot, self.inner, self.inside = 0, None, False
                 if quiet and quiet.get_active():
                     for t in alone:
                         t["Auto"] = False
-                self.pages = tiles.add_pages(self.pages, pages)
-                self.changed(squares=False)
-                self._draw_pages()
-                self._on_deck()
+                self.put_pages(pages, False)
             acts = tiles.acting_tiles(pages)
             text = "It has: " + ", ".join(p["Name"] for p in pages) + "."
             if acts:
