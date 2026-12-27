@@ -115,6 +115,7 @@ namespace HoboDeck
         public string CalendarEnc;                          // calendar addresses, one to a line; anyone with one can read the calendar
         public List<string> EpicPlayed = new List<string>();   // ids of Epic games, the last one played first
         public List<SavedPack> Packs = new List<SavedPack>();      // replaced, never changed in place
+        public List<AlertRule> Alerts = new List<AlertRule>();     // replaced, never changed in place
         public List<LightBox> LightBoxes = new List<LightBox>();   // replaced, never changed in place
         public string SkipVersion = "";   // a release the user chose to skip, such as v1.8
         public List<DeckProfile> Profiles = new List<DeckProfile>();
@@ -134,6 +135,9 @@ namespace HoboDeck
             if (c.EpicPlayed == null) c.EpicPlayed = new List<string>();
             if (c.Packs == null) c.Packs = new List<SavedPack>();
             c.Packs.RemoveAll(p => p == null || string.IsNullOrEmpty(p.Id) || p.Json == null);
+            if (c.Alerts == null) c.Alerts = new List<AlertRule>();
+            c.Alerts.RemoveAll(r => r == null || Array.IndexOf(HoboDeck.Alerts.Kinds, r.Kind) < 0);
+            foreach (AlertRule r in c.Alerts) r.Normalise();
             if (c.LightBoxes == null) c.LightBoxes = new List<LightBox>();
             c.LightBoxes.RemoveAll(b => b == null || string.IsNullOrEmpty(b.Id));
             if (c.Profiles == null) c.Profiles = new List<DeckProfile>();
@@ -164,6 +168,9 @@ namespace HoboDeck
         }
 
         // The list is replaced, never changed in place, so readers can keep the one they got.
+        public List<AlertRule> AlertsNow { get { lock (gate) return Alerts; } }
+        public void SetAlerts(List<AlertRule> rules) { lock (gate) { Alerts = rules.ConvertAll(r => { AlertRule c = r.Copy(); c.Normalise(); return c; }); Save(); } }
+
         public List<TilePage> PagesNow { get { lock (gate) return Pages; } }
 
         public List<TilePage> PagesCopy(string profile) { lock (gate) return Pages.FindAll(p => p.Profile == profile).ConvertAll(p => p.Copy()); }
@@ -435,6 +442,7 @@ namespace HoboDeck
         static void Main(string[] args)
         {
             Libraries.Hook();
+            if (Array.IndexOf(args, "--alert") >= 0) { Environment.Exit(Push.Run(args)); return; }   // another program has something to say
             // The installer calls these.
             if (Array.IndexOf(args, "--quit") >= 0) { Copies.Quit(); return; }
             if (Array.IndexOf(args, "--uninstall") >= 0) { Setup.Remove(); return; }
@@ -473,6 +481,8 @@ namespace HoboDeck
         readonly Stats stats = new Stats();
         readonly Pinger pinger = new Pinger();
         readonly Extras extras = new Extras();
+        readonly Alerts alerts = new Alerts();
+        readonly SelfActing self = new SelfActing();
         volatile string chosenId;         // the deck being set up in the app window
         bool discordStarted;
         // What a hold or double tap has just done, by the tile it was on, which shows it for a moment.
@@ -490,6 +500,14 @@ namespace HoboDeck
             games = new Games(config);
             if (demoMode) demo = DemoPeople();
 
+            alerts.Changed = decks.Refresh;
+            alerts.Cpu = () => stats.CpuTempC;
+            alerts.Gpu = () => stats.GpuTemp;
+            alerts.Holds = arg => Holds(new TileDef { Kind = "smart", Arg = arg }, false);
+            alerts.Events = services.Calendar.Coming;
+            alerts.Stream = obs.Live;
+            discord.WantsNotes = () => config.AlertsNow.Exists(r => r.On && r.Kind == "dm");
+            discord.Notified += (channel, title, body) => alerts.Message(config.AlertsNow, channel, title, body);
             decks.Render = Render;
             decks.Touched = OnTouch;
             decks.Paired = config.Paired;
@@ -510,6 +528,7 @@ namespace HoboDeck
             menu.Items.Add(gameItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Tiles...", null, delegate { ShowApp(0); });
+            menu.Items.Add("Alerts...", null, delegate { ShowApp(5); });
             menu.Items.Add("Settings...", null, delegate { ShowApp(1); });
             menu.Items.Add("Help...", null, delegate { ShowApp(4); });
             menu.Items.Add(new ToolStripSeparator());
@@ -547,11 +566,13 @@ namespace HoboDeck
 
             new Thread(PollGame) { IsBackground = true, Name = "game" }.Start();
             new Thread(PollTiles) { IsBackground = true, Name = "tiles" }.Start();
+            new Thread(PollAlerts) { IsBackground = true, Name = "alerts" }.Start();
             new Thread(PollApps) { IsBackground = true, Name = "apps" }.Start();
             ThreadPool.QueueUserWorkItem(delegate { adminStart = AdminStart.Enabled; });
             Updater.CleanUp(Application.ExecutablePath);
             ui.CreateControl();
             if (demo == null) Copies.Listen(() => ui.BeginInvoke((Action)Leave), () => ui.BeginInvoke((Action)delegate { ShowApp(0); }));
+            if (demo == null) Push.Listen(Pushed);
             if (demo == null && Libraries.Missing(Copies.Folder)) ThreadPool.QueueUserWorkItem(delegate { FetchLibraries(); });
             if (demo == null)
             {
@@ -645,10 +666,13 @@ namespace HoboDeck
         // Whisper and Discord mic tiles work with the Discord page turned off too.
         bool DiscordNeeded
         {
-            get { return DiscordOn || (config.DiscordReady && config.CallOn) || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind) || Smart.NeedsDiscord(t)))); }
+            get { return DiscordOn || (config.DiscordReady && config.CallOn) || (config.DiscordReady && config.PagesNow.Exists(p => p.Has(t => TileKinds.NeedsDiscord(t.Kind) || Smart.NeedsDiscord(t)))) || (config.DiscordReady && config.AlertsNow.Exists(r => r.On && (r.Kind == "dm" || Smart.NeedsDiscord(AlertIf(r))))); }
         }
 
-        bool ObsTiles { get { return config.PagesNow.Exists(p => p.Has(t => t.Kind == "obs" || t.Kind == "obshealth" || Smart.NeedsObs(t))); } }
+        // An alert's condition, as a smart tile would have it.
+        static TileDef AlertIf(AlertRule r) { return new TileDef { Kind = r.Kind == "when" ? "smart" : "", Arg = r.Arg }; }
+
+        bool ObsTiles { get { return config.PagesNow.Exists(p => p.Has(t => t.Kind == "obs" || t.Kind == "obshealth" || Smart.NeedsObs(t))) || config.AlertsNow.Exists(r => r.On && (r.Kind == "obs" || Smart.NeedsObs(AlertIf(r)))); } }
         string ObsStatus() { return ObsTiles || obsSetup != null ? obs.Status : "no OBS tiles yet"; }
 
         void StartDiscord()
@@ -804,6 +828,9 @@ namespace HoboDeck
                 DiscordSetup = ShowSetup, InstallFirmware = () => { Deck d = Chosen(); ShowFlash(false, d == null ? null : d.Port); }, CheckForUpdate = () => CheckForUpdate(true),
                 ScreenChanged = () => { Deck d = Chosen(); if (d != null) d.Send(config.ScreenLine(d.View.Id)); },
                 TilesSwapped = SwapState,
+                AlertsChanged = () => { if (DiscordNeeded) StartDiscord(); decks.Refresh(); }, TryAlert = TryAlert,
+                MessagesStatus = () => !config.DiscordReady ? "Set up Discord first" : discord.NotesStatus,
+                AllowMessages = () => { if (!config.DiscordReady) { ShowSetup(); return; } StartDiscord(); if (!discord.NotesOn) discord.Reauthorise(); },
                 SubmenuShown = (page, square) => { Deck d = DeckFor(page); if (d != null) { d.View.Sub = square < 0 ? null : "p" + page + "s" + square; d.Refresh(); } }
             };
             tilesForm = new TilesForm(config, page => {
@@ -908,7 +935,9 @@ namespace HoboDeck
                     }
                     if (kinds.Contains("gamedata")) services.Data.Playing = games.Current;
                     quick = kinds.Contains("gamedata") && services.Data.Now() != null;
-                    if (on.Count == 0) continue;
+                    if (second)
+                        foreach (AlertRule r in config.AlertsNow) if (r.On && (r.Kind == "ctemp" || r.Kind == "gtemp") && !kinds.Contains(r.Kind)) kinds.Add(r.Kind);
+                    if (kinds.Count == 0) continue;
                     if (!second) { foreach (Deck d in on) d.Refresh(); continue; }
                     if (kinds.Contains("fps")) { GameState g = games.Current; services.Fps.Want(g == null ? null : g.Path); }
                     stats.WantCpuTemp = kinds.Contains("ctemp");
@@ -981,7 +1010,7 @@ namespace HoboDeck
             if (t.Kind == "appvol") { apps.Apply(t.Arg.Split('|')[0], action); return; }
             if (t.Kind == "gamevol") { games.Apply(action); return; }
             if (t.Kind == "callmic" || t.Kind == "callsnd") { call.Tap(t.Kind == "callmic", action); return; }
-            if ((t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg, held)) || (t.Kind == "epic" && services.Epic.Asks(id, t.Arg, held)) || (t.Kind == "server" && services.Servers.Asks(id))) menu = null;   // stay open for the second tap
+            if (Asks(id, t, held)) menu = null;   // stay open for the second tap
             if (t.Kind == "" || t.Kind == "ping" || t.Kind == "fan" || t.Kind == "obshealth" || TileKinds.IsStat(t.Kind)) return;
             bool extra = Extras.IsExtra(t.Kind);
             if (extra && !Extras.Tappable(t.Kind)) return;
@@ -994,7 +1023,7 @@ namespace HoboDeck
             Func<bool> stillOpen = () => t.Kind == "epic" ? services.Epic.StillOpen() : services.Steam.StillOpen();
             ThreadPool.QueueUserWorkItem(delegate {
                 string note;
-                try { note = TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : t.Kind == "epic" ? services.Epic.Tap(id, t.Arg, held) : t.Kind == "server" ? services.Servers.Tap(id, t.Arg) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t); }
+                try { note = Do(id, t, held); }
                 catch (Exception e) { Log.Write("tile " + t.Kind + " failed: " + e.Message); note = "Failed"; }
                 if (note != null && held) note = note.Replace("Tap again", "Hold again");
                 if (note != null && twice) note = note.Replace("Tap again to", "Double-tap to");
@@ -1011,6 +1040,19 @@ namespace HoboDeck
                 lock (notes) notes[menu ?? tile] = new KeyValuePair<string, DateTime>(!open ? "Closed" : held ? "Hold to force it" : twice ? "Double-tap to force" : "Tap to force it", DateTime.UtcNow.AddSeconds(open ? GameCloser.ForceFor - 10 : 2));
                 decks.Refresh();
             });
+        }
+
+        // Does what a tap on such a tile does. Returns a short note to show for a moment, or null.
+        string Do(string id, TileDef t, bool held)
+        {
+            bool extra = Extras.IsExtra(t.Kind), service = Services.Has(t.Kind);
+            return TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : t.Kind == "epic" ? services.Epic.Tap(id, t.Arg, held) : t.Kind == "server" ? services.Servers.Tap(id, t.Arg) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t);
+        }
+
+        // Would this only ask for a second tap?
+        bool Asks(string id, TileDef t, bool held)
+        {
+            return (t.Kind == "obs" && obs.Asks(id, t.Arg)) || (t.Kind == "steam" && services.Steam.Asks(id, t.Arg, held)) || (t.Kind == "epic" && services.Epic.Asks(id, t.Arg, held)) || (t.Kind == "server" && services.Servers.Asks(id));
         }
 
         // The tile becomes the one its hold or double tap stands for, so nobody has to remember which that was.
@@ -1426,6 +1468,7 @@ namespace HoboDeck
                 {
                     GoToPage(view, action == 'b' ? "prev" : "");
                 }
+                else if (id.StartsWith("alert:")) TapAlert(view, id.Substring(6), action);
                 else if (id.StartsWith("p") && id.Contains("s")) RunTile(view, id, action);
                 else if (id == "app") apps.Apply("", action);
                 else if (id == "callmore") view.CallPage++;
@@ -1444,7 +1487,206 @@ namespace HoboDeck
             decks.Refresh();
         }
 
+        // The page, with any alert over it.
         List<string> Render(Deck deck)
+        {
+            List<string> lines = RenderPage(deck);
+            ActiveAlert a = deck.View.Firmware >= Alerts.Since ? alerts.Now(DateTime.UtcNow) : null;
+            if (a != null) lines.Insert(lines.Count - 1, Alerts.Line(a));
+            return lines;
+        }
+
+        // Looks for things to tell of, and does what smart tiles set to act by themselves should.
+        void PollAlerts()
+        {
+            string shown = null;
+            while (true)
+            {
+                Thread.Sleep(1000);
+                try
+                {
+                    List<AlertRule> rules = config.AlertsNow;
+                    alerts.Check(rules, DateTime.Now);
+                    extras.Announced = rules.Exists(r => r.On && r.Kind == "countdown");
+                    if (extras.Announced) foreach (string label in extras.JustDone()) alerts.CountdownDone(rules, label);
+                    // One that has run out leaves the screen.
+                    ActiveAlert a = alerts.Now(DateTime.UtcNow);
+                    if (shown != (a == null ? null : a.Key)) { shown = a == null ? null : a.Key; decks.Refresh(); }
+                    ActAlone(DateTime.UtcNow);
+                }
+                catch (Exception e) { Log.Write("alerts: " + e.Message); }
+            }
+        }
+
+        void TryAlert(AlertRule r)
+        {
+            string text = r.Kind == "calendar" ? "Starts in " + Alerts.Number(r) + " minutes" : r.Kind == "dm" ? "Hello! Are you playing later?" : r.Kind == "countdown" ? "Time is up" : "This is how it will look";
+            alerts.Raise(r, r.Kind == "calendar" ? "Team meeting" : r.Kind == "dm" ? "A friend" : r.Kind == "countdown" ? "Countdown" : Alerts.Title(r), text, null, TimeSpan.FromSeconds(30));
+        }
+
+        // An alert another program sent.
+        ActiveAlert Pushed(PushedAlert p, out string problem)
+        {
+            problem = null;
+            List<Deck> now = decks.Now;
+            if (now.Count == 0) problem = "No deck is connected";
+            else if (!now.Exists(d => d.Version >= Alerts.Since)) problem = "The deck needs newer firmware";
+            return problem != null ? null : alerts.Raise(Push.Rule(p), p.Title, p.Text, null, TimeSpan.FromSeconds(p.Seconds));
+        }
+
+        void TapAlert(DeckView view, string key, char action)
+        {
+            int i = action - '1';
+            ActiveAlert a = alerts.Dismiss(key, i);
+            if (a == null || i < 0 || i >= a.Rule.Buttons.Count) return;
+            TileDef b = a.Rule.Buttons[i];
+            Log.Write("alert button " + b.Kind);
+            string id = "alert" + a.Rule.Id + i;
+            if (b.Kind == "answer") return;   // for the program that sent it
+            if (b.Kind == "page") { GoToPage(view, b.Arg); return; }
+            if (b.Kind == "reply") { string channel = a.Channel, say = b.Arg; ThreadPool.QueueUserWorkItem(delegate { string why = Reply(channel, say); if (why != null) Problem(why); }); return; }
+            ThreadPool.QueueUserWorkItem(delegate {
+                string note;
+                try
+                {
+                    if (b.Kind == "smart") { bool yes = Holds(b, true); b = Smart.Part(b, yes); }
+                    // Tapping the button was already a choice, but going live or closing a game still asks, and there is nothing left here to ask on.
+                    note = Asks(id, b, false) ? "That needs its own tile, as it asks first" : Do(id, b, false);
+                }
+                catch (Exception e) { Log.Write("alert button failed: " + e.Message); note = "Failed"; }
+                if (note == "Failed" || (note != null && note.StartsWith("That needs"))) Problem(note);
+                Thread.Sleep(150);
+                decks.Refresh();
+            });
+        }
+
+        // Says on the deck why an alert's button did nothing.
+        void Problem(string why) { Log.Write("alert button: " + why); alerts.Raise(new AlertRule { Kind = "note", Sound = false, Colour = 1 }, "That did not work", why, null, TimeSpan.FromSeconds(8)); }
+
+        // Discord lets nobody send messages for you, so this types it as you would: only once Discord says it is showing that
+        // chat, and only while it is the window in front. Then it goes back to what you were doing. Returns what went wrong, or null.
+        string Reply(string channel, string say)
+        {
+            say = Regex.Replace(say ?? "", @"\s+", " ").Trim();
+            if (say == "") return "There is nothing to send";
+            if (string.IsNullOrEmpty(channel)) return "This alert is only a test, so there is no chat to reply in";
+            if (!discord.OpenChannel(channel)) return "Discord did not open the chat";
+            IntPtr before = AppWindows.FrontWindow(), window = AppWindows.Find("Discord");
+            if (!AppWindows.Bring(window)) return "Discord could not be brought to the front";
+            Thread.Sleep(350);
+            if (AppWindows.FrontWindow() != window) return "Another window got in the way";
+            Macro.Run("type " + say);
+            Thread.Sleep(150);
+            if (AppWindows.FrontWindow() != window) return "It was typed but not sent";
+            Keyboard.Send("Enter");
+            Thread.Sleep(250);
+            if (before != window && before != IntPtr.Zero) AppWindows.Bring(before);
+            return null;
+        }
+
+        // Whether something with an on and an off is on now. null for anything else, or while that is not known.
+        bool? IsOn(TileDef t, out bool switches)
+        {
+            string detail;
+            bool lit;
+            switches = true;
+            switch (t.Kind)
+            {
+                case "mute": return AudioEndpoint.Muted(false);
+                case "mic": return AudioEndpoint.Muted(true);
+                case "dmic": return demo != null ? demoMuted : discord.SelfMuted;
+                case "whisper": return demo != null ? demoWhisper : discord.Whispering;
+                case "calllive": return config.CallOn;
+                case "obs":
+                    switches = Smart.Switches(t);
+                    if (!switches || !obs.Connected) return null;
+                    obs.Describe(t.Arg, out detail, out lit);
+                    return lit;
+                case "light":
+                    switches = Smart.Switches(t);
+                    if (!switches) return null;
+                    TileView v = services.Lights.Describe(t.Arg);
+                    return v.Lit ? true : v.Detail == "Off" ? false : (bool?)null;
+                case "ha":
+                    switches = Smart.Switches(t);
+                    return switches ? services.Home.On(t.Arg) : null;
+            }
+            switches = false;
+            return null;
+        }
+
+        class Waiting { public string Id; public TileDef Does; public bool On; public DateTime Until; }
+        readonly List<Waiting> waiting = new List<Waiting>();   // only used by ActAlone
+
+        // Smart tiles set to act by themselves, on the pages of the decks connected now.
+        void ActAlone(DateTime now)
+        {
+            List<TilePage> pages = config.PagesNow;
+            var used = new HashSet<int>();
+            foreach (Deck d in decks.Now) foreach (int i in PagesOf(d.View).At) used.Add(i);
+            var keys = new HashSet<string>();
+            foreach (int p in used)
+            {
+                if (p >= pages.Count) continue;
+                for (int s = 0; s < pages[p].Tiles.Count; s++)
+                {
+                    TileDef tile = pages[p].Tiles[s];
+                    LookAt("p" + p + "s" + s, tile, keys, now);
+                    if (tile.Kind == "submenu" && tile.Sub != null) for (int k = 0; k < tile.Sub.Count; k++) LookAt("p" + p + "s" + s + "k" + k, tile.Sub[k], keys, now);
+                }
+            }
+            self.Keep(keys);
+            foreach (Waiting w in waiting.ToArray()) if (now >= w.Until || TryAlone(w)) waiting.Remove(w);
+        }
+
+        void LookAt(string id, TileDef t, HashSet<string> keys, DateTime now)
+        {
+            if (t.Kind != "smart" || !t.Auto) return;
+            string key = id + "\n" + t.Arg;
+            for (int i = 0; i < 2; i++) { TileDef part = t.Sub[i]; key += "\n" + part.Kind + "\n" + part.Arg + part.Flip; }
+            keys.Add(key);
+            bool stopped;
+            bool? yes = self.Look(key, Holds(t, false), now, out stopped);
+            if (stopped)
+            {
+                Log.Write("a smart tile kept changing, so it has stopped acting by itself");
+                alerts.Raise(new AlertRule { Sound = false, Colour = 1 }, TileKinds.Label(t), "It kept setting itself off, so it no longer acts by itself. Change it, or restart HoboDeck.", null, TimeSpan.FromMinutes(5));
+            }
+            if (yes == null) return;
+            waiting.RemoveAll(w => w.Id.StartsWith(id + "a"));   // the other part no longer matters
+            TileDef does = Smart.Part(t, yes.Value);
+            if (does.Kind == "") return;
+            Log.Write("smart tile by itself: " + Smart.What(t.Arg) + (yes.Value ? " yes, " : " no, ") + does.Kind);
+            var next = new Waiting { Id = id + "a" + (yes.Value ? "t" : "e"), Does = does, On = yes.Value != does.Flip, Until = now.AddSeconds(30) };
+            if (!TryAlone(next)) waiting.Add(next);   // such as OBS, still starting
+        }
+
+        // False if it should be tried again shortly.
+        bool TryAlone(Waiting w)
+        {
+            TileDef t = w.Does;
+            if (!Smart.Alone(t)) return true;
+            if (t.Kind == "page")
+            {
+                int page = int.Parse(Regex.Match(w.Id, @"^p(\d+)").Groups[1].Value);
+                foreach (Deck d in decks.Now) if (PagesOf(d.View).At.Contains(page)) { GoToPage(d.View, t.Arg); d.Refresh(); }
+                return true;
+            }
+            bool switches;
+            bool? on = IsOn(t, out switches);
+            if (switches && on == null) return false;
+            if (switches && on.Value == w.On) return true;   // it is that way already
+            if (Asks(w.Id, t, false)) return true;           // nobody is there to answer
+            ThreadPool.QueueUserWorkItem(delegate {
+                try { Do(w.Id, t, false); }
+                catch (Exception e) { Log.Write("smart tile by itself failed: " + e.Message); }
+                Thread.Sleep(150);
+                decks.Refresh();
+            });
+            return true;
+        }
+
+        List<string> RenderPage(Deck deck)
         {
             DeckView view = deck.View;
             string screen = config.ScreenLine(view.Id);

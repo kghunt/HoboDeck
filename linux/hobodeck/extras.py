@@ -22,6 +22,7 @@ class TileView:
 class Timing:
     started = before = 0.0
     running = done = beeped = False
+    length, label = 0, ""          # a countdown's
 
     def elapsed(self):
         return self.before + (time.monotonic() - self.started if self.running else 0)
@@ -39,6 +40,7 @@ class Extras:
         self.net = system.NetSpeed()
         self.gate = threading.Lock()
         self.timing, self.toggles, self.fetches = {}, {}, {}
+        self.announced = False      # an alert for countdowns makes the sound instead, whether or not the tile is on show
 
     def swap(self, a, b):
         """Two tiles have changed places: a running stopwatch or a lit toggle goes with its tile."""
@@ -64,7 +66,7 @@ class Extras:
                 elif x.running or x.done:
                     self.timing[tile] = Timing()
                 else:
-                    x.started, x.running = time.monotonic(), True
+                    x.started, x.running, x.length, x.label = time.monotonic(), True, duration(arg), tiles.label(t)
         elif kind == "audioout":
             return self.audio.next_output(arg)
         elif kind == "macro":
@@ -80,6 +82,16 @@ class Extras:
                 on = self.toggles[tile] = not self.toggles.get(tile, False)
             return self.run(halves(arg)[0 if on else 1])
         return None
+
+    def just_done(self):
+        """The names of the countdowns that have finished since the last look."""
+        done = []
+        with self.gate:
+            for x in self.timing.values():
+                if x.length and not x.beeped and (x.done or (x.running and x.elapsed() >= x.length)):
+                    x.running, x.done, x.beeped = False, True, True
+                    done.append(x.label)
+        return done
 
     def describe(self, tile, t):
         kind, arg, v = t["Kind"], t["Arg"], TileView()
@@ -102,7 +114,7 @@ class Extras:
                     x.running, x.done = False, True
                 if x.done:
                     v.value, v.detail, v.bar, v.lit = "0:00", "Done! Tap to reset", 0, True
-                    if not x.beeped:
+                    if not x.beeped and not self.announced:
                         x.beeped = True
                         spawn(sounds.beep)
                 else:

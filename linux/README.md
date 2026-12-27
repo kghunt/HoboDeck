@@ -51,6 +51,9 @@ updates over USB with no buttons to press.
 
 | | On Linux |
 | --- | --- |
+| **Alerts: Reply in Discord** | HoboDeck has to bring Discord to the front to type in it. That works on X11, Hyprland and Sway. GNOME and KDE on Wayland allow it only while Discord runs as an X11 app. |
+| **Recording a macro** | Press the keys in the recording window itself, as Linux does not let programs see keys pressed in others. |
+| **Epic Games, frame rate, game data** | See [Games](#games). |
 | **Pages that follow an app** | Games started from Steam are always noticed. Other apps are noticed on X11; on Wayland only those running through XWayland, as Wayland does not tell programs which window is in front. |
 | **Screenshot** | Taken by the desktop, which asks for permission the first time, and always of every screen. |
 | **Keyboard shortcuts** | Pressed by a virtual keyboard, so they work in games and on Wayland. Shortcuts for Windows features need changing. |
@@ -61,8 +64,27 @@ updates over USB with no buttons to press.
 | **Passwords and tokens** | Kept in the desktop's keyring, or without one in `~/.config/hobodeck/secrets.json`, which only you can read. |
 | **Updates** | The app looks once a day and tells you when there is a new version. **Settings > Updates** or the notification opens its page; install the newer package from there. |
 
+### Games
+
+- **Epic Games:** Epic has no launcher for Linux, so these tiles are for the Epic games you installed with [Heroic](https://heroicgameslauncher.com). **Library** and
+  **Store** both open Heroic. A game HoboDeck closes is asked to stop, not sent a click on its X, so save first.
+- **FPS:** Linux does not tell other programs a game's frame rate, but [MangoHud](https://github.com/flightlessmango/MangoHud) can. Install it, turn on
+  **Connections > Frame rate**, and start the game with it: in Steam, set its launch options to `mangohud %command%`. The switch adds a few lines to
+  `~/.config/MangoHud/MangoHud.conf`, and turning it off takes them out. A game with a MangoHud settings file of its own does not use that one.
+- **Game data:** set up on the **Connections** tab.
+
+| Game | On Linux |
+| --- | --- |
+| **Counter-Strike 2**, **Forza**, **BeamNG.drive**, **Live for Speed** | As on Windows. |
+| **Euro Truck Simulator 2**, **American Truck Simulator** | The games' Linux versions, with [this version of the plugin](https://github.com/truckermudgeon/scs-sdk-plugin/releases) in `bin/linux_x64/plugins`. |
+| **Assetto Corsa** | Only with [simshmbridge](https://github.com/Spacefreak18/simshmbridge), as the game shares its figures only inside Proton. |
+| **Elite Dangerous** | When it is installed through Steam. |
+
+The Epic, frame rate, truck and Assetto Corsa parts were made from those projects' own code and descriptions, and have not been tried with the real games yet.
+If one does not work for you, [say so](https://github.com/kghunt/HoboDeck/issues).
+
 Setting up [Discord](../README.md#setting-up-discord), [OBS](../README.md#obs), [Home Assistant](../README.md#home-assistant),
-[Twitch](../README.md#twitch) and your [calendar](../README.md#calendar) works as on Windows, on the **Connections** tab. Discord can be the
+[Twitch](../README.md#twitch), your [calendar](../README.md#calendar), [lights](../README.md#lights) and [tile packs](../README.md#tile-packs) works as on Windows, on the **Connections** tab. [Wi-Fi](../README.md#wi-fi) is on the **Settings** tab. Discord can be the
 .deb, Snap or Flatpak version, but not the website.
 
 ## If something is wrong
@@ -86,7 +108,7 @@ PYTHONPATH=linux python3 -m hobodeck
 
 | | |
 | --- | --- |
-| `tests/run.sh` | The link, tiles, services and firmware update, against a pretend deck, Discord, OBS and web server. About 10 seconds. |
+| `tests/run.sh` | The link, tiles, services, alerts, Wi-Fi, lights, tile packs, games and firmware update, against pretend ones of each. About 15 seconds. |
 | `tests/window.py` | Draws the editor for every kind of tile. |
 | `tests/pointer.sh` | Clicks and drags in the window, on a headless GNOME of its own. |
 | `packaging/test.sh` | Installs the packages in Ubuntu, Debian, Fedora, Arch and openSUSE containers and runs the tests there. Needs Docker. |

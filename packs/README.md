@@ -1,6 +1,6 @@
 # Tile packs
 
-More tiles for HoboDeck. These need HoboDeck 1.33 or later on Windows.
+More tiles for HoboDeck. These need HoboDeck 1.33 or later on Windows, or 1.34 or later on Linux.
 
 To add one, copy its link, open **Connections > Tile packs setup...** in HoboDeck, paste it and click **Add...**. Then set a square
 to **Tile pack** and choose one of its tiles.

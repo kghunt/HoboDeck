@@ -40,7 +40,7 @@ SYMBOLS = [
     ("E707", "Map", "mark-location find-location"), ("E804", "Car", "emoji-travel"), ("E709", "Aeroplane", "airplane-mode"),
     ("E719", "Shop", "system-software-install"), ("E76E", "Smile", "face-smile"), ("E740", "Full screen", "view-fullscreen"),
     ("E8AB", "Switch", "object-flip-horizontal media-playlist-repeat"), ("E7A8", "Crop", "applets-screenshooter edit-cut"),
-    ("E701", "Wi-Fi", "network-wireless"), ("E702", "Bluetooth", "bluetooth-active bluetooth"), ("E749", "Printer", "printer"),
+    ("EA86", "Puzzle", "application-x-addon preferences-other"), ("E701", "Wi-Fi", "network-wireless"), ("E702", "Bluetooth", "bluetooth-active bluetooth"), ("E749", "Printer", "printer"),
     ("E790", "Palette", "preferences-color color-select"), ("E943", "Code", "utilities-terminal"), ("E8EF", "Calculator", "accessories-calculator"),
     ("E90F", "Spanner", "applications-engineering"), ("E8F1", "Library", "accessories-dictionary view-grid"), ("E76B", "Left", "go-previous"), ("E76C", "Right", "go-next"),
 ]
@@ -197,9 +197,12 @@ def usual(t):
     kind, arg = t["Kind"], t["Arg"]
     fixed = {"screenshot": "E722", "snip": "E7A8", "keys": "E765", "mute": "E767", "mic": "E720", "dmic": "E720", "audioout": "E7F6",
              "macro": "E945", "toggle": "E7E8", "smart": "E8AB", "webhook": "E71B", "sound": "EC4F", "soundstop": "E71A", "whisper": "E767", "submenu": "E8B7",
-             "callmenu": "E716", "calllive": "E717", "calendar": "E787", "playing": "EC4F"}
+             "callmenu": "E716", "calllive": "E717", "calendar": "E787", "playing": "EC4F", "light": "EA80"}
     if kind == "weather":
         return "s:2601"
+    if kind == "pack":
+        from . import packs
+        return packs.icon_for(arg)
     if kind == "media":
         code = {"Next": "E893", "Previous": "E892", "Stop": "E71A", "VolumeUp": "E767", "VolumeDown": "E767"}.get(arg, "E768")
     elif kind == "open":
@@ -216,6 +219,8 @@ def usual(t):
             return own
         code = {"close": "E711", "updates": "", "players": "", "open|friends": "E716", "open|library": "E8F1", "open|downloads": "E896",
                 "open|bigpicture": "E7F4", "status|online": "E77B", "status|away": "E708", "status|invisible": "E72E"}.get(what, "E7FC")
+    elif kind == "epic":
+        code = {"close": "E711", "open|library": "E8F1", "open|store": "E719"}.get(tiles.steam_what(arg), "E7FC")
     elif kind == "ha":
         domain = arg.split(".")[0]
         code = {"light": "EA80", "lock": "E72E", "scene": "E945", "script": "E945"}.get(domain, "" if "sensor" in domain else "E7E8")

@@ -6,6 +6,9 @@ $root = Split-Path $PSScriptRoot
 $build = Join-Path $root 'build'
 
 # The flash image without the empty space after the app.
+# The app would offer decks a firmware it does not have.
+$newest = (Get-ChildItem "$root\*.ino", "$root\*.h" | Sort-Object LastWriteTime -Descending)[0]
+if ($newest.LastWriteTime -gt (Get-Item "$build\HoboDeck.ino.bin").LastWriteTime) { throw "$($newest.Name) has changed since build\HoboDeck.ino.bin was made. Compile the firmware into the build folder first." }
 $merged = [IO.File]::ReadAllBytes("$build\HoboDeck.ino.merged.bin")
 $used = 0x10000 + (Get-Item "$build\HoboDeck.ino.bin").Length
 $image = New-Object byte[] $used
@@ -20,7 +23,7 @@ $facade = Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL\System.Runt
     $winrt "/r:$($facade.FullName)" /r:System.Management.dll /r:System.Security.dll /r:System.Web.Extensions.dll `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/r:$PSScriptRoot\lib\LibreHardwareMonitorLib.dll" `
     "/resource:$build\firmware.bin,firmware.bin" "/resource:$root\README.md,README.md" "/resource:$PSScriptRoot\HoboDeck.ico,HoboDeck.ico" "/win32icon:$PSScriptRoot\HoboDeck.ico" `
-    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Theme.cs" "$PSScriptRoot\Sounds.cs" "$PSScriptRoot\SoundTrim.cs" "$PSScriptRoot\Lights.cs" "$PSScriptRoot\Packs.cs" "$PSScriptRoot\Smart.cs" "$PSScriptRoot\Recorder.cs" "$PSScriptRoot\Picker.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Obs.cs" "$PSScriptRoot\Mixer.cs" "$PSScriptRoot\CallPage.cs" "$PSScriptRoot\Decks.cs" "$PSScriptRoot\Wifi.cs" "$PSScriptRoot\Icons.cs" "$PSScriptRoot\Pictures.cs" "$PSScriptRoot\Services.cs" "$PSScriptRoot\Calendar.cs" "$PSScriptRoot\Pages.cs" "$PSScriptRoot\Connections.cs" "$PSScriptRoot\Help.cs" "$PSScriptRoot\Steam.cs" "$PSScriptRoot\Epic.cs" "$PSScriptRoot\GameServer.cs" "$PSScriptRoot\GameData.cs" "$PSScriptRoot\Fps.cs" "$PSScriptRoot\Install.cs" "$PSScriptRoot\Cards.cs"
+    "$PSScriptRoot\Program.cs" "$PSScriptRoot\Discord.cs" "$PSScriptRoot\Audio.cs" "$PSScriptRoot\Flasher.cs" "$PSScriptRoot\Tiles.cs" "$PSScriptRoot\CpuTemp.cs" "$PSScriptRoot\Extras.cs" "$PSScriptRoot\Updater.cs" "$PSScriptRoot\Theme.cs" "$PSScriptRoot\Sounds.cs" "$PSScriptRoot\SoundTrim.cs" "$PSScriptRoot\Lights.cs" "$PSScriptRoot\Packs.cs" "$PSScriptRoot\Smart.cs" "$PSScriptRoot\Alerts.cs" "$PSScriptRoot\AlertsPage.cs" "$PSScriptRoot\Push.cs" "$PSScriptRoot\Recorder.cs" "$PSScriptRoot\Picker.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Obs.cs" "$PSScriptRoot\Mixer.cs" "$PSScriptRoot\CallPage.cs" "$PSScriptRoot\Decks.cs" "$PSScriptRoot\Wifi.cs" "$PSScriptRoot\Icons.cs" "$PSScriptRoot\Pictures.cs" "$PSScriptRoot\Services.cs" "$PSScriptRoot\Calendar.cs" "$PSScriptRoot\Pages.cs" "$PSScriptRoot\Connections.cs" "$PSScriptRoot\Help.cs" "$PSScriptRoot\Steam.cs" "$PSScriptRoot\Epic.cs" "$PSScriptRoot\GameServer.cs" "$PSScriptRoot\GameData.cs" "$PSScriptRoot\Fps.cs" "$PSScriptRoot\Install.cs" "$PSScriptRoot\Cards.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 # LibreHardwareMonitor and the DLLs it needs go beside the exe (see lib\THIRD-PARTY-NOTICES.txt).
 $libs = Get-ChildItem "$PSScriptRoot\lib" -Filter *.dll

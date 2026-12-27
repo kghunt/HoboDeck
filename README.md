@@ -77,7 +77,7 @@ Open HoboDeck from the Start menu or double-click its icon in the tray, or right
 right-click menu also shows the deck's port, Discord's state and the current game, **Update to v...** when a new
 release is out, and **Exit** (Discord puts its own volumes back while HoboDeck is not running).
 
-The **Tiles** tab sets up [your tiles](#your-own-tiles). The **Call audio** tab [sends
+The **Tiles** tab sets up [your tiles](#your-own-tiles). The **Alerts** tab has [things for the deck to tell you](#alerts). The **Call audio** tab [sends
 sound tiles into calls](#call-audio). The **Connections** tab sets up Discord, [OBS](#obs), [Home
 Assistant](#home-assistant), [Twitch](#twitch) and your [calendar](#calendar), and shows how each is doing. The
 **Help** tab has these instructions, with a search box; press F1 on a tile to go to the part about it. The **Settings**
@@ -137,7 +137,7 @@ on at the top left; each has [its own pages](#several-decks).
 - **Pages:** they are listed on the left. The buttons under the list add, rename, move up, move down and delete. The buttons at
   the top left and right of the deck go back and forward a page and name the page they go to, with the page you are on
   (or your Discord call) between them. The Discord page, if shown, comes first, and after the last page comes the first
-  again. The back button needs firmware 17.
+  again. The back button needs firmware 17. From firmware 22 you can also swipe left or right anywhere on the screen.
 - **Change page:** a **Change page** square goes to the next page, the previous one, Discord or a page you choose. It
   works inside a submenu too.
 - **Submenus:** a **Submenu** square opens more buttons over the squares around it, and tapping it again closes them.
@@ -149,7 +149,7 @@ on at the top left; each has [its own pages](#several-decks).
   [page for an app](#pages-for-apps-and-games) still takes over while that app is in use.
 - **Squares:** click one of the six squares, then choose what it does when tapped. The list is in alphabetical order, and typing in the box at
   its top filters it, also by related words such as "music". Drag one onto another to swap them, or onto
-  a page's name in the list to move it to that page. Each square also has a
+  a page's name in the list to move it to that page. The arrows above the squares, or Ctrl+Z and Ctrl+Y, undo and redo what you change. Each square also has a
   **Label** (blank uses the default), a **Colour** and an **Icon**. In portrait, the squares run two to a row.
 - **Icons:** new squares get the usual icon for what they do. Click the **Icon** button for another, for none, or for
   a small picture of your own above the label. **Give this page's tiles their usual icons** gives them to every square of a
@@ -184,10 +184,10 @@ zero).
 | **Clock**, **Date** | 24-hour or 12-hour clock. |
 | **Weather** | The temperature now, and today's high and low. Type a town, click **Find place** and pick it. In Celsius or Fahrenheit, from [Open-Meteo](https://open-meteo.com), with no account. |
 | **Calendar: next event** | Your next event and when it starts, lit when it is about to. See [Calendar](#calendar). |
-| **Game server** | How many people are on a server and which map it is running. Tap to join. Windows only. See [Game servers](#game-servers). |
-| **FPS** | The frame rate of the game you are playing, its 1% low, or the time each frame takes. Windows only. See [Frame rate](#frame-rate). |
-| **Game data** | Speed, gear, fuel, health, ammo, score and more, from games that share them. Windows only. See [Game data](#game-data). |
-| **Stream health** | Whether your stream is losing frames and why, from OBS. Windows only. See [OBS](#obs). |
+| **Game server** | How many people are on a server and which map it is running. Tap to join. See [Game servers](#game-servers). |
+| **FPS** | The frame rate of the game you are playing, its 1% low, or the time each frame takes. See [Frame rate](#frame-rate). |
+| **Game data** | Speed, gear, fuel, health, ammo, score and more, from games that share them. See [Game data](#game-data). |
+| **Stream health** | Whether your stream is losing frames and why, from OBS. See [OBS](#obs). |
 | **Value from a web address or file** | Line 1: an `https://` address or a file path. Line 2: the JSON path of the value, such as `current.temperature_2m` or `players[0].score`. Line 3 (optional): one for the line under it. With no paths it shows the first line of the text. Web addresses are fetched every 10 seconds, files read every 2. |
 
 ### Buttons
@@ -201,12 +201,12 @@ zero).
 | **App volume** | One app's volume: tap the top half for louder, the bottom for quieter, hold to mute. Choose an app, or let it follow whichever browser or music app is playing. A browser has one volume for all its tabs. |
 | **Game volume** | The game you are playing, as on the Discord page: tap the top half for louder, the bottom for quieter, hold to mute. |
 | **OBS** | Streaming, recording, pause, replay buffer, virtual camera, a scene or an audio source's mute. See [OBS](#obs). |
-| **Light** | Switches or dims a Philips Hue, Elgato, WLED or Govee light. Windows only. See [Lights](#lights). |
-| **Tile pack** | A tile made by someone else, added from a GitHub link. Windows only. See [Tile packs](#tile-packs). |
+| **Light** | Switches or dims a Philips Hue, Elgato, WLED or Govee light. See [Lights](#lights). |
+| **Tile pack** | A tile made by someone else, added from a GitHub link. See [Tile packs](#tile-packs). |
 | **Home Assistant** | A light, switch, scene, script or sensor. See [Home Assistant](#home-assistant). |
 | **Twitch** | Viewers, followers, a clip, a marker or a chat message. See [Twitch](#twitch). |
 | **Steam** | Plays or closes a game you pick from a list, and shows your last games, updates, friends and more. See [Steam](#steam). |
-| **Epic Games** | Plays or closes an Epic game you pick from a list, or starts the last one you played. Windows only. See [Epic Games](#epic-games). |
+| **Epic Games** | Plays or closes an Epic game you pick from a list, or starts the last one you played. See [Epic Games](#epic-games). |
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
@@ -233,7 +233,75 @@ replay, otherwise open OBS*. Choose **Smart tile** for a square, then set its pa
 
 Then and Otherwise can be anything a tile can do when held: shortcuts, macros, opening things, sounds, pages, OBS, Discord,
 Steam, webhooks and more. The tile shows what a tap would do now, with its icon, and is lit while the If is true.
-It only acts when you tap it, never by itself. **Examples...** has three to start from.
+**Examples...** has three to start from.
+
+Turn on **Also act by itself** and it does not wait for a tap: it does Then as soon as the If becomes true, and Otherwise when it stops. For example:
+*while a game is being played, turn the desk light off*, with the same light under both.
+
+- Things that are on or off, such as a light, the replay buffer or your microphone, are turned on by Then and off by Otherwise, and left alone if they are that way
+  already. Each has a switch to do it the other way round.
+- One tile does one thing each way. For two, such as starting the replay buffer *and* dimming a light, use two smart tiles.
+- It works from any page of a deck that is connected, not only the one on show.
+- Nothing happens for the first 5 seconds after HoboDeck starts or you change the tile, or when the If changes for less than a second.
+- It never goes live or closes a game by itself. A tile that sets itself off again and again is stopped, and the deck says so.
+- A page file from someone else can hold such tiles, so HoboDeck asks before it lets them act by themselves.
+
+### Alerts
+
+An alert fills the deck's screen, whatever page it is on, and flashes for 8 seconds unless you turn that off. Tap it and it goes away. Open the **Alerts** tab, click **Add an alert...** and
+choose what to be told of. This needs firmware 22, and 23 for one that does not flash. HoboDeck offers to install the newest.
+
+| Alert | When |
+| --- | --- |
+| **A calendar event is about to start** | As many minutes before as you choose. Needs your [calendar](#calendar). |
+| **A Discord message arrives** | When Discord would notify you. Needs [Discord set up](#setting-up-discord), and Discord asks you once to allow it. |
+| **A countdown finishes** | For a countdown tile, on any page. |
+| **The CPU** or **the graphics card gets too hot** | At the temperature you choose, held for 10 seconds. |
+| **My stream or recording is in trouble** | When [OBS](#obs) is losing frames, with the reason. |
+| **Something else happens...** | Anything a [smart tile](#smart-tiles) can check, such as an app opening. |
+
+Each has its own words, colour, flashing and sound if you want them, and **Show it now** to see how it looks. A message stays for 45 seconds and other alerts for 5 minutes.
+
+**Buttons.** An alert can have up to three buttons, each doing one of these. Without any, a tap anywhere dismisses it.
+
+- **Reply in Discord** with words you set beforehand, such as *gaming brb*. Discord lets no other app send messages for you, so HoboDeck opens that chat, types your
+  words, presses Enter and goes back to what you were doing. A full-screen game may minimise for a moment. It types only once Discord has shown the right chat and is in front.
+- **Call a web address,** as a webhook tile does.
+- **Open** an app, file or website, **press a keyboard shortcut,** run **several steps,** or do **the same as one of your tiles.**
+
+### Alerts from other programs
+
+Any program or script on the same PC can put an alert on the deck, by running HoboDeck with `--alert`, a title and, if you like, some text. HoboDeck has to be
+running with a deck connected. For example, in PowerShell:
+
+```powershell
+$hobo = "$env:LOCALAPPDATA\Programs\HoboDeck\HoboDeck.exe"
+& $hobo --alert "Backup finished" "12 GB copied" --colour green --no-flash
+```
+
+On Linux the program is `hobodeck`, with the same options:
+
+| Option | What it does |
+| --- | --- |
+| `--colour red` | `blue`, `orange`, `green`, `red`, `purple` or `teal`. It is red unless you say. |
+| `--no-flash` | Shows it without flashing. |
+| `--sound` | Makes a sound on the PC too. |
+| `--seconds 60` | How long it stays if nobody taps it. It is 300 unless you say. |
+| `--button "Label"` | Adds a button, up to three. Use it with `--wait`. |
+| `--button "Label=https://..."` | Adds a button that calls that web address. |
+| `--wait` | Waits until it leaves the screen, then prints the label of the button that was tapped, or nothing if none was. |
+
+So a script can ask you something and act on the answer:
+
+```powershell
+$answer = & $hobo --alert "Render finished" "Shut the PC down?" --button "Yes" --button "No" --wait | Out-String
+if ($answer.Trim() -eq "Yes") { shutdown /s /t 30 }
+```
+
+- PowerShell only waits for the answer, or for the exit code, with something like `| Out-String` after the command. Batch files, Python and Linux need nothing extra.
+- Another alert with the same title takes the place of the last one.
+- It exits with 0 if the alert was shown, 1 if it was not, and 2 if something was wrong with the options, and says why.
+- Only programs you run yourself on that PC can do this. Nothing is opened to your network.
 
 ### Recording a macro
 
@@ -331,7 +399,7 @@ and works with many other makes.
 
 ### Tile packs
 
-Windows only. A tile pack is a set of tiles someone has made for a website or device, shared on GitHub.
+A tile pack is a set of tiles someone has made for a website or device, shared on GitHub.
 
 1. Open **Connections > Tile packs setup...**, paste the pack's link and click **Add...**
 2. Check what it connects to, and choose **Yes** if you are happy with it. Type any settings it asks for.
@@ -384,7 +452,7 @@ what it does.
 
 ### Epic Games
 
-On Windows only. There is nothing to connect: HoboDeck reads the list of games Epic's launcher keeps on this PC. Set a square to **Epic Games** and
+There is nothing to connect: HoboDeck reads the list of games Epic's launcher keeps on this PC. (Epic has no launcher for Linux, so [there](https://github.com/kghunt/HoboDeck/blob/main/linux/README.md#games) it uses Heroic's list.) Set a square to **Epic Games** and
 choose what it does.
 
 - **Play a game:** pick one of your installed games. The tile has the game's own icon, and lights up while you play it.
@@ -399,7 +467,7 @@ To bring up a page while you play a game, see [Pages for apps and games](#pages-
 
 ### Game servers
 
-On Windows only. Set a square to **Game server** and pick one from the list, which has the servers Steam remembers: your favourites, with a star,
+Set a square to **Game server** and pick one from the list, which has the servers Steam remembers: your favourites, with a star,
 and those you have played on. Each is asked for its name, game and player count, which takes a few seconds, and any that do not answer are left out.
 Or type an address in the box below it, such as `203.0.113.5:27015`. Use the server's query port if it
 has a separate one.
@@ -413,15 +481,15 @@ the tile says **No answer**.
 
 ### Frame rate
 
-On Windows only. Set a square to **FPS** and choose **Frames per second**, **1% low** or **Frame time**. The 1% low is the rate during the slowest one in a hundred frames
+Set a square to **FPS** and choose **Frames per second**, **1% low** or **Frame time**. The 1% low is the rate during the slowest one in a hundred frames
 of the last 30 seconds, so it shows stutter that an average hides.
 
-Windows does the measuring, as it does for tools such as PresentMon. HoboDeck adds nothing to the game and reads nothing from it. It follows the game
+On Linux it [reads MangoHud's log](https://github.com/kghunt/HoboDeck/blob/main/linux/README.md#games). On Windows, Windows itself does the measuring, as it does for tools such as PresentMon. HoboDeck adds nothing to the game and reads nothing from it. It follows the game
 that [Game detection](#game-detection) finds, and measures only while the tile is on show. Extra frames made by the graphics driver may not be counted.
 
 ### Game data
 
-On Windows only. Set a square to **Game data** and choose what it shows. It follows whichever of these games is running, so one page of driving
+Set a square to **Game data** and choose what it shows. It follows whichever of these games is running, so one page of driving
 tiles suits them all. These games offer the figures to other programs themselves; HoboDeck never reads a game's memory.
 
 | Game | Shows | Setting up |
@@ -541,8 +609,6 @@ the deck plugged into the PC:
 - The link is encrypted, with a new key made for each setup and passed down the cable. HoboDeck does not keep your Wi-Fi password. The
   **deck does, unencrypted**, so click **Turn off** before you give the deck away, which makes it forget the network.
 
-The Linux app does not have this yet, and uses the cable.
-
 ### CPU temperature and fans
 
 Windows only lets a driver read these, so they need two extra steps:
@@ -615,6 +681,9 @@ goes only to the virtual cable; nothing is recorded. HoboDeck only goes online f
 - the servers you choose for game server tiles, which you also join when you tap;
 - the update check, an ordinary request for this repository's latest release;
 - the addresses you put in ping, value and webhook tiles.
+
+With a Discord message alert, HoboDeck sees the notifications Discord gives you. They are shown on the deck and forgotten, never saved. Turn off **Show what the message says** to show only that
+one came.
 
 With a game data tile, HoboDeck listens for games on port 47801, from this PC only.
 

@@ -21,11 +21,13 @@ KINDS = [
     ("sound", "Sound (play a file)", 4), ("soundstop", "Stop all sounds", 3),
     ("submenu", "Submenu (opens more buttons)", 0), ("page", "Change page", 5),
     ("whisper", "Discord: whisper", 1), ("dmic", "Discord: mute my mic", 3), ("callmenu", "Submenu: Discord call volumes", 0),
-    ("obs", "OBS (stream, record, scenes...)", 3),
+    ("obs", "OBS (stream, record, scenes...)", 3), ("obshealth", "Stream health (from OBS)", 3),
     ("calllive", "Call audio: on / off", 2), ("callmic", "Call audio: my microphone", 5), ("callsnd", "Call audio: sound tiles", 5),
     ("weather", "Weather", 1), ("calendar", "Calendar: next event", 0),
     ("ha", "Home Assistant (lights, scenes...)", 1), ("twitch", "Twitch (viewers, clips, chat...)", 4),
-    ("steam", "Steam (play a game, friends...)", 0), ("smart", "Smart tile (if..., then...)", 1),
+    ("steam", "Steam (play a game, friends...)", 0), ("epic", "Epic Games (play or close a game)", 0), ("server", "Game server (players, map, join)", 2),
+    ("fps", "FPS (game frame rate)", 3), ("gamedata", "Game data (speed, health, ammo...)", 1), ("light", "Light (Hue, Elgato, WLED, Govee)", 1), ("pack", "Tile pack (made by others)", 4),
+    ("smart", "Smart tile (if..., then...)", 1),
 ]
 KINDS = KINDS[:1] + sorted(KINDS[1:], key=lambda k: k[1].lower())   # as the editor lists them, after Empty
 NAMES = {k: n for k, n, c in KINDS}
@@ -33,7 +35,7 @@ COLOUR = {k: c for k, n, c in KINDS}
 COLOURS = ["Blue", "Orange", "Green", "Red", "Purple", "Teal"]
 # What holding a tile can do: things that happen at once, with nothing to show.
 HOLD_KINDS = ["", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro",
-              "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "webhook"]
+              "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack"]
 HOLD_KINDS = [""] + [k for k in NAMES if k and k in HOLD_KINDS]   # in the same order
 VOLUMES = ("appvol", "gamevol", "callmic", "callsnd")
 STATS = ("cpu", "ram", "gpu", "vram", "gtemp", "ctemp")
@@ -42,6 +44,8 @@ MEDIA = [("PlayPause", "Play / pause"), ("Next", "Next track"), ("Previous", "Pr
          ("VolumeUp", "Volume up"), ("VolumeDown", "Volume down")]
 OBS = [("stream", "Start / stop streaming", "Stream"), ("record", "Start / stop recording", "Record"), ("pause", "Pause recording", "Pause rec"),
        ("replay", "Save replay", "Save replay"), ("buffer", "Replay buffer on / off", "Replay"), ("cam", "Virtual camera on / off", "Camera")]
+OBS_HEALTH = [("", "How the stream is doing", "Stream"), ("dropped", "Frames lost on the way", "Lost frames"), ("bitrate", "Upload speed", "Upload"),
+              ("fps", "OBS frame rate", "OBS fps"), ("disk", "Disk space left to record", "Disk")]
 TWITCH = [("viewers", "Viewers, and time live", "Viewers"), ("followers", "Followers", "Followers"), ("clip", "Make a clip", "Clip"),
           ("marker", "Add a stream marker", "Marker"), ("say|", "Say something in my chat", "Say in chat")]
 STEAM = [("game", "Play a game", "Steam game"), ("recent|1", "Last game played", "Last game"), ("recent|2", "The one before that", "Recent game"),
@@ -50,6 +54,9 @@ STEAM = [("game", "Play a game", "Steam game"), ("recent|1", "Last game played",
          ("open|friends", "Open friends", "Friends"), ("open|library", "Open the library", "Library"), ("open|downloads", "Open downloads", "Downloads"),
          ("open|bigpicture", "Open Big Picture", "Big Picture"), ("status|online", "Show me as online", "Online"),
          ("status|away", "Show me as away", "Away"), ("status|invisible", "Show me as invisible", "Invisible")]
+EPIC = [("game", "Play a game", "Epic game"), ("recent|1", "Last game played", "Last game"), ("recent|2", "The one before that", "Recent game"),
+        ("recent|3", "Third last game played", "Recent game"), ("close", "Close a game", "Close game"), ("open|library", "Open the library", "Epic library"),
+        ("open|store", "Open the store", "Epic store")]
 # What a smart tile can look at. The setting is one of these, with a detail after the |: app|obs, time|18:00-23:00, scene|Live.
 IFS = [("app|", "An app is open"), ("front|", "An app is in front"), ("game|", "A game is being played"), ("playing|", "Music or a video is playing"),
        ("mic|", "The microphone is muted"), ("mute|", "The PC's sound is muted"), ("time|18:00-23:00", "It is between two times"),
@@ -63,7 +70,10 @@ def can_hold(kind):
 
 
 def new_tile(kind="", arg="", label=""):
-    return {"Kind": kind, "Label": label, "Arg": arg or ("app|" if kind == "smart" else ""), "Colour": COLOUR.get(kind, 0), "Icon": "auto" if kind else "", "Hold": None, "Double": None, "Sub": None}
+    """Auto: a smart tile that also acts by itself, whenever its If changes. Flip is for its two parts when it does: Then turns
+    things off rather than on, and Otherwise on."""
+    return {"Kind": kind, "Label": label, "Arg": arg or {"smart": "app|", "gamedata": "speed", "epic": "game"}.get(kind, ""), "Colour": COLOUR.get(kind, 0), "Icon": "auto" if kind else "", "Hold": None, "Double": None, "Sub": None,
+            "Auto": False, "Flip": False}
 
 
 def normalise_tile(t, inside=False):
@@ -72,7 +82,7 @@ def normalise_tile(t, inside=False):
     text = lambda k: t.get(k) if isinstance(t.get(k), str) else ""
     n = {"Kind": text("Kind") if text("Kind") in NAMES else "", "Label": text("Label"), "Arg": text("Arg").replace("\r", ""),
          "Colour": t.get("Colour") if t.get("Colour") in range(6) else 0, "Icon": text("Icon") if len(text("Icon")) <= 20000 else "",
-         "Hold": None, "Double": None, "Sub": None}
+         "Hold": None, "Double": None, "Sub": None, "Auto": t.get("Auto") is True and text("Kind") == "smart", "Flip": t.get("Flip") is True}
     if inside and n["Kind"] in MENUS:
         return new_tile()
     for k in ("Hold", "Double"):
@@ -195,6 +205,12 @@ def steam_id(arg):
     return p[1] if p[0] in ("game", "close", "players") and len(p) > 1 and re.fullmatch(r"\d{1,10}", p[1], re.ASCII) else None
 
 
+def epic_id(arg):
+    """The game an Epic setting is about, or None. Ids go into links, so nothing but these characters."""
+    p = arg.split("|")
+    return p[1] if p[0] in ("game", "close") and len(p) > 1 and re.fullmatch(r"[A-Za-z0-9_.\-]{1,64}", p[1]) else None
+
+
 def default_label(t):
     kind, arg = t["Kind"], t["Arg"]
     fixed = {"cpu": "CPU", "ram": "RAM", "gpu": "GPU", "vram": "GPU RAM", "gtemp": "GPU temp", "ctemp": "CPU temp", "screenshot": "Screenshot",
@@ -226,11 +242,21 @@ def default_label(t):
         return _after(arg, "App volume")
     if kind == "twitch":
         return arg[4:] or "Say in chat" if arg.startswith("say|") else _of(TWITCH, arg, "Viewers")
+    if kind == "obshealth":
+        return _of(OBS_HEALTH, arg, "Stream")
     if kind == "obs":
         return _of(OBS, arg, _after(arg, "OBS"))
     if kind == "steam":
         what, name = steam_what(arg), arg.split("|", 2)[2] if arg.count("|") > 1 else ""
         return ("Close " + name if what == "close" else name) if name and steam_id(arg) else _of(STEAM, what, "Steam")
+    if kind == "epic":
+        what, name = steam_what(arg), arg.split("|", 2)[2] if arg.count("|") > 1 else ""
+        return ("Close " + name if what == "close" else name) if name and epic_id(arg) else _of(EPIC, what, "Epic")
+    if kind in ("light", "pack", "server", "fps", "gamedata"):
+        from . import fps, gamedata, lights, packs, servers
+        if kind in ("fps", "gamedata"):
+            return _of(fps.ARGS if kind == "fps" else gamedata.READINGS, arg, "FPS" if kind == "fps" else "Game data")
+        return {"light": lights, "pack": packs, "server": servers}[kind].default_label(arg)
     if kind == "page":
         return "Previous" if arg == "prev" else "Discord" if arg == "discord" else arg[3:] if arg.startswith("go|") else "Next"
     if kind == "open":
@@ -312,7 +338,11 @@ def private_tiles(pages):
 
 
 def acting_tiles(pages):
-    return [t for t in every_tile(pages) if t["Kind"] in ("open", "macro", "toggle", "keys", "webhook") and t["Arg"].strip()]
+    return [t for t in every_tile(pages) if t["Kind"] in ("open", "macro", "toggle", "keys", "webhook", "pack") and t["Arg"].strip()]
+
+
+def self_acting(pages):
+    return [t for t in every_tile(pages) if t["Kind"] == "smart" and t["Auto"]]
 
 
 def add_pages(to, pages):

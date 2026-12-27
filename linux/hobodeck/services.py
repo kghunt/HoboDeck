@@ -163,6 +163,11 @@ class Calendar:
             found += ics.read(text, today - timedelta(days=1), today + timedelta(days=31))
         return (found,)
 
+    def coming(self):
+        """Every event of the next month, or None while that is not known."""
+        got = self.latest.get()[0] if self.config.has("calendar") else None
+        return got and got[0]
+
     def status(self):
         if not self.config.has("calendar"):
             return "Not set up"
@@ -302,6 +307,12 @@ class HomeAssistant:
         bright = a.get("brightness")
         return TileView(detail=_capital(state) + (", %d%%" % max(1, round(bright / 2.55)) if state == "on" and bright is not None else ""),
                         lit=state in ("on", "open", "opening", "unlocked", "playing"))
+
+    def on(self, arg):
+        """True or False, or None while that is not known."""
+        entity = _entity(arg)
+        s = self._state(entity).get()[0] if entity and self.ready else None
+        return {"on": True, "off": False}.get(str(s.get("state"))) if s else None
 
     def tap(self, arg):
         entity = _entity(arg)

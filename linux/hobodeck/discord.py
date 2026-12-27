@@ -16,6 +16,9 @@ from .util import ascii_text, http, log, spawn
 CHANNEL_EVENTS = ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")
 
 
+NOTE_SCOPE = "rpc.notifications.read"
+
+
 class SetupError(Exception):
     """Something only the user can fix, so retrying on a timer would be pointless."""
 
@@ -39,6 +42,10 @@ class Discord:
         self.gate, self.write_gate, self.wake = threading.RLock(), threading.Lock(), threading.Event()
         self.changed = lambda: None
         self.speaking_changed = lambda person, on: None
+        self.notified = lambda channel, title, body: None
+        self.wants_notes = lambda: False      # is there an alert for messages? Discord has to allow those, apart from the rest
+        self.notes_on = self.notes_refused = self.asked_notes = False
+        self.opened, self.opened_channel = threading.Event(), None
         self.sock = None
         self.status = "Starting"
         self.ask_user = False           # show Discord's permission prompt on the next connection
@@ -124,6 +131,21 @@ class Discord:
             self.config.save_volume(person, args["volume"])
         self._try("SET_USER_VOICE_SETTINGS", args)
 
+    @property
+    def notes_status(self):
+        return "Allowed" if self.notes_on else "Discord said no" if self.notes_refused else "Needs allowing"
+
+    def open_channel(self, channel):
+        """Shows a chat in Discord. True once Discord says that is the one it is showing."""
+        self.opened_channel = None
+        self.opened.clear()
+        try:
+            self._send("SELECT_TEXT_CHANNEL", {"channel_id": channel})
+        except OSError as e:
+            log("discord chat failed: %s" % e)
+            return False
+        return self.opened.wait(4) and self.opened_channel == channel
+
     # ---- The connection ----
 
     def start(self):
@@ -170,6 +192,7 @@ class Discord:
                 s, self.sock = self.sock, None
                 if s:
                     s.close()
+                self.notes_on = False
                 self._clear()   # Discord itself puts every volume back when the app disconnects
                 self.changed()
             self.wake.wait(wait)
@@ -248,6 +271,13 @@ class Discord:
             self._send("GET_SELECTED_VOICE_CHANNEL", {})
             self._send("SUBSCRIBE", {}, evt="VOICE_SETTINGS_UPDATE")
             self._send("GET_VOICE_SETTINGS", {})
+            self.notes_on = NOTE_SCOPE in (data.get("scopes") or [])
+            if self.notes_on:
+                self.notes_refused = False
+                self._send("SUBSCRIBE", {}, evt="NOTIFICATION_CREATE")
+        elif cmd == "SELECT_TEXT_CHANNEL":
+            self.opened_channel = data.get("id")
+            self.opened.set()
         elif cmd in ("GET_VOICE_SETTINGS", "SET_VOICE_SETTINGS"):
             self._voice(data)
         elif cmd == "GET_SELECTED_VOICE_CHANNEL":
@@ -255,6 +285,12 @@ class Discord:
 
     def _error(self, cmd, data):
         log("discord %s error %s: %s" % (cmd, data.get("code"), data.get("message")))
+        if cmd == "SELECT_TEXT_CHANNEL":
+            self.opened.set()
+            return
+        if cmd == "AUTHORIZE" and self.asked_notes and self.config.has("discord-access"):
+            self.notes_refused, self.ask_user = True, False     # carry on with what was allowed before
+            raise OSError("messages were not allowed")
         if cmd == "AUTHENTICATE":
             if not self.tried_refresh and self.config.has("discord-refresh"):
                 self.tried_refresh = True
@@ -272,11 +308,14 @@ class Discord:
         if evt == "READY":
             if self.ask_user or not self.config.has("discord-access"):
                 self._say("Approve the request in Discord")
-                self._send("AUTHORIZE", {"client_id": self.config["ClientId"], "scopes": ["rpc", "rpc.voice.read", "rpc.voice.write"]})
+                self.asked_notes = self.wants_notes()
+                self._send("AUTHORIZE", {"client_id": self.config["ClientId"], "scopes": ["rpc", "rpc.voice.read", "rpc.voice.write"] + [NOTE_SCOPE] * self.asked_notes})
             else:
                 self._authenticate()
         elif evt == "VOICE_CHANNEL_SELECT":
             self._send("GET_SELECTED_VOICE_CHANNEL", {})
+        elif evt == "NOTIFICATION_CREATE":
+            self.notified(data.get("channel_id"), data.get("title") or "", data.get("body") or "")
         elif evt == "VOICE_SETTINGS_UPDATE":
             self._voice(data)
         elif evt in ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE"):

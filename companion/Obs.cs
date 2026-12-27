@@ -97,6 +97,13 @@ namespace HoboDeck
             lock (samples) return samples.Count == 0 ? new TileView { Value = "--" } : Judge(samples[0], samples[samples.Count - 1], arg);
         }
 
+        // How a stream or recording is doing, or null with neither.
+        public TileView Live()
+        {
+            State s = now;
+            return s == null || !(s.Stream || s.Record) ? null : Health("");
+        }
+
         // Called with each look while there is a stream health tile.
         void Measure(Dictionary<string, object> stream, bool record)
         {
@@ -235,7 +242,7 @@ namespace HoboDeck
             s.Record = Flag(r, "outputActive");
             s.Paused = Flag(r, "outputPaused");
             s.RecordMs = Number(r, "outputDuration");
-            if (config.PagesNow.Exists(p => p.Has(t => t.Kind == "obshealth"))) Measure(stream, s.Record);
+            if (config.PagesNow.Exists(p => p.Has(t => t.Kind == "obshealth")) || config.AlertsNow.Exists(x => x.On && x.Kind == "obs")) Measure(stream, s.Record);
             else lock (samples) samples.Clear();
             // OBS refuses these when the feature is not set up.
             try { s.Buffer = Flag(Ask("GetReplayBufferStatus"), "outputActive"); } catch (Refused) { }

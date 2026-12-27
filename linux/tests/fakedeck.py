@@ -15,7 +15,7 @@ import zlib
 
 
 class FakeDeck:
-    def __init__(self, deck_id="0000a1b2c3d4", version=18):
+    def __init__(self, deck_id="0000a1b2c3d4", version=22):
         self.id, self.version = deck_id, version
         self.master, slave = pty.openpty()
         tty.setraw(self.master)
@@ -30,6 +30,7 @@ class FakeDeck:
         self.speaking, self.cfg, self.problems = {}, None, []
         self.pings = self.frames = 0
         self.updated = None
+        self.wifi = []           # network, password and key
         self.damage = 0          # how many update blocks to spoil
         self.last_rx = 0
         threading.Thread(target=self._run, daemon=True).start()
@@ -97,10 +98,21 @@ class FakeDeck:
                     self.problems.append("K field %d too long: %s" % (i, f[i]))
             self.coming["tiles"][int(f[1])] = {"id": f[2], "label": f[3], "value": f[4], "detail": f[5], "bar": int(f[6]), "colour": int(f[7]),
                                                "lit": f[8] == "1", "volume": int(f[9]), "icon": f[10], "hold": f[11] == "1", "twice": f[12] == "1"}
+        elif c == "ALERT":
+            if not 5 <= len(f) <= 8 or len(f[1]) > 11 or len(f[3]) > 63 or len(f[4]) > 95 or any(len(b) > 19 for b in f[5:]):
+                self.problems.append("ALERT does not fit")
+            self.coming["alert"] = {"id": "alert:" + f[1], "colour": int(f[2].rstrip("s")), "steady": f[2].endswith("s"), "title": f[3], "text": f[4], "buttons": f[5:]}
         elif c == "END":
             self.shown, self.linked = self.coming, True
             self.frames += 1
             self._ask()
+        elif c == "WIFI" and f[1:] == ["SCAN"]:
+            for n in (b"Home", b"Next door"):
+                self.say("NET", base64.b64encode(n).decode(), -50, 1)
+            self.say("NETS")
+        elif c == "WIFI" and (len(f) == 5 and f[1] == "SET" or f[1:] == ["OFF"]):
+            self.wifi = [base64.b64decode(x) for x in f[2:]]
+            self.say("WIFI", "on" if self.wifi else "off", "192.0.2.7" if self.wifi else "", -50)
         elif c == "SPK":
             self.speaking[f[1]] = f[2] == "1"
         elif c == "CFG":

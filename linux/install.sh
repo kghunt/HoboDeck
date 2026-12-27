@@ -35,7 +35,7 @@ system=yes; [ "${1:-}" = --no-sudo ] && system=no
 needs() {
     python3 - <<'P' 2>/dev/null
 import ctypes, shutil
-import gi, serial, PIL, websocket, dateutil
+import gi, serial, PIL, websocket, dateutil, cryptography
 for name, version in (("Gtk", "4.0"), ("Adw", "1"), ("Gst", "1.0"), ("Secret", "1")):
     gi.require_version(name, version)
 ctypes.CDLL("libxkbcommon.so.0")
@@ -44,16 +44,16 @@ P
 }
 if ! needs; then
     if command -v apt-get >/dev/null; then
-        get="apt-get install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-secret-1 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-good python3-serial python3-pil python3-websocket python3-dateutil pulseaudio-utils libxkbcommon0 esptool"
+        get="apt-get install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-secret-1 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-good python3-serial python3-pil python3-websocket python3-dateutil python3-cryptography pulseaudio-utils libxkbcommon0 esptool"
     elif command -v dnf >/dev/null; then
-        get="dnf install python3-gobject gtk4 libadwaita libsecret gstreamer1-plugins-good python3-pyserial python3-pillow python3-websocket-client python3-dateutil pulseaudio-utils libxkbcommon esptool"
+        get="dnf install python3-gobject gtk4 libadwaita libsecret gstreamer1-plugins-good python3-pyserial python3-pillow python3-websocket-client python3-dateutil python3-cryptography pulseaudio-utils libxkbcommon esptool"
     elif command -v pacman >/dev/null; then
-        get="pacman -S --needed python-gobject gtk4 libadwaita libsecret gst-plugins-good python-pyserial python-pillow python-websocket-client python-dateutil libpulse libxkbcommon esptool"
+        get="pacman -S --needed python-gobject gtk4 libadwaita libsecret gst-plugins-good python-pyserial python-pillow python-websocket-client python-dateutil python-cryptography libpulse libxkbcommon esptool"
     else
         get=
     fi
     if [ -z "$get" ]; then
-        echo "Install these with your package manager: Python 3 with PyGObject, pyserial, Pillow, websocket-client and dateutil; GTK 4, libadwaita, libsecret, GStreamer's good plugins, pactl and esptool."
+        echo "Install these with your package manager: Python 3 with PyGObject, pyserial, Pillow, websocket-client, dateutil and cryptography; GTK 4, libadwaita, libsecret, GStreamer's good plugins, pactl and esptool."
     elif [ $system = no ]; then
         echo "Some packages are missing. To install them:  sudo $get"
     else

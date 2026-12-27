@@ -6,7 +6,8 @@ import json
 import threading
 import time
 
-from . import tiles
+from . import alerts, tiles
+from .extras import TileView
 from .util import log, spawn
 
 
@@ -25,6 +26,48 @@ def answer(password, salt, challenge):
     return b64(b64(password + salt) + challenge)
 
 
+def sample(stream, record, stats):
+    n = lambda d, k: d.get(k) or 0
+    return {"at": time.monotonic(), "record": record, "stream": bool(stream.get("outputActive")), "reconnecting": bool(stream.get("outputReconnecting")),
+            "bytes": n(stream, "outputBytes"), "lost": n(stream, "outputSkippedFrames"), "sent": n(stream, "outputTotalFrames"), "congestion": n(stream, "outputCongestion"),
+            "lagged": n(stats, "renderSkippedFrames"), "drawn": n(stats, "renderTotalFrames"), "skipped": n(stats, "outputSkippedFrames"), "encoded": n(stats, "outputTotalFrames"),
+            "fps": n(stats, "activeFps"), "disk": n(stats, "availableDiskSpace") / 1024}
+
+
+def judge(a, z, arg):
+    """The stream's health now, from the first and last of the recent samples."""
+    share = lambda part, whole: 100 * part / whole if whole > 0 else 0
+    since = lambda part, whole: share(z[part] - a[part], z[whole] - a[whole])
+    seconds = z["at"] - a["at"]
+    lost, lagged, skipped = since("lost", "sent"), since("lagged", "drawn"), since("skipped", "encoded")
+    mbps = (z["bytes"] - a["bytes"]) * 8 / 1e6 / seconds if seconds > 0 else 0
+    rate, fps = "%.*f" % (1 if mbps < 100 else 0, mbps), "%d" % round(z["fps"])
+    if arg == "dropped":
+        return TileView("%.1f%%" % share(z["lost"], z["sent"]), "%d frames lost" % z["lost"], lit=lost >= 1) if z["stream"] else TileView("--", "Off air")
+    if arg == "bitrate":
+        return TileView(rate if z["stream"] and seconds > 0 else "--", "Off air" if not z["stream"] else "Reconnecting" if z["reconnecting"] else "Mb/s",
+                        lit=z["stream"] and z["reconnecting"])
+    if arg == "fps":
+        return TileView(fps, "%.1f%% missed" % (lagged + skipped) if lagged + skipped >= 0.1 else "None missed", lit=lagged >= 1 or skipped >= 1)
+    if arg == "disk":
+        return TileView("%.*f GB" % (1 if z["disk"] < 10 else 0, z["disk"]), "Free", lit=z["disk"] < 5)
+    if not z["stream"] and not z["record"]:
+        return TileView("Off air")
+    if z["stream"] and z["reconnecting"]:
+        return TileView("Offline", "Reconnecting", lit=True)
+    if z["stream"] and lost >= 1:
+        return TileView("Dropping", "%.0f%% lost: internet" % lost, lit=True)
+    if skipped >= 1:
+        return TileView("Overload", "Encoder too slow", lit=True)
+    if lagged >= 1:
+        return TileView("Lagging", "Graphics card busy", lit=True)
+    if z["record"] and z["disk"] < 2:
+        return TileView("Disk full", "Under 2 GB left", lit=True)
+    if z["stream"] and z["congestion"] >= 0.8:
+        return TileView("Strained", "Internet is slow", lit=True)
+    return TileView("Good", (rate + " Mb/s, " if z["stream"] else "Recording, ") + fps + " fps")
+
+
 class Obs:
     """What a tile does is stream, record, pause, replay, buffer, cam, scene|<name> or mute|<audio source>."""
 
@@ -39,12 +82,15 @@ class Obs:
         self.scenes, self.inputs = [], []
         self.last_id = 0
         self.confirm = (None, 0)
+        self.samples = []            # how the stream did over the last 10 seconds, oldest first
+        self.samples_gate = threading.Lock()
 
     def start(self):
         spawn(self._run, name="obs")
 
     def needed(self):
-        return self.wanted or any(t["Kind"] == "obs" or tiles.looks_at(t) in ("obs", "scene") for t in tiles.every_tile(self.config["Pages"]))
+        return self.wanted or any(r["On"] and r["Kind"] == "obs" or alerts.looks_at(r) in ("obs", "scene") for r in self.config["Alerts"]) \
+            or any(t["Kind"] in ("obs", "obshealth") or tiles.looks_at(t) in ("obs", "scene") for t in tiles.every_tile(self.config["Pages"]))
 
     def reconnect(self):
         """The settings changed: connect again with the new ones."""
@@ -149,6 +195,29 @@ class Obs:
             "record_ms": record["outputDuration"], "buffer": bool(self._maybe("GetReplayBufferStatus", "outputActive")),
             "cam": bool(self._maybe("GetVirtualCamStatus", "outputActive")), "scene": self.ask("GetCurrentProgramScene").get("currentProgramSceneName"),
             "mutes": {n: self._maybe("GetInputMute", "inputMuted", inputName=n) for n in names}}
+        if any(t["Kind"] == "obshealth" for t in tiles.every_tile(self.config["Pages"])) or any(r["On"] and r["Kind"] == "obs" for r in self.config["Alerts"]):
+            self.add(sample(stream, record["outputActive"], self.ask("GetStats")))
+
+    # ---- How the stream is doing ----
+
+    def add(self, s):
+        with self.samples_gate:
+            last = self.samples[-1] if self.samples else None
+            # A new stream starts counting again.
+            if last and (s["stream"] != last["stream"] or any(s[k] < last[k] for k in ("bytes", "sent", "lost", "drawn", "lagged", "encoded", "skipped"))):
+                self.samples = []
+            self.samples = [x for x in self.samples if s["at"] - x["at"] <= 10] + [s]
+
+    def health(self, arg):
+        if self.state is None:
+            return TileView("--", self._short())
+        with self.samples_gate:
+            return judge(self.samples[0], self.samples[-1], arg) if self.samples else TileView("--")
+
+    def live(self):
+        """How a stream or recording is doing, or None with neither."""
+        s = self.state
+        return self.health("") if s and (s["stream"] or s["record"]) else None
 
     def _list(self):
         """Scenes and audio sources, for the editor to offer."""

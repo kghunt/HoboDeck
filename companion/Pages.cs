@@ -25,6 +25,8 @@ namespace HoboDeck
         public static List<TileDef> PrivateTiles(List<TilePage> pages) { return All(pages, Private); }
         public static List<TileDef> ActingTiles(List<TilePage> pages) { return All(pages, Acts); }
 
+        public static List<TileDef> SelfActing(List<TilePage> pages) { return All(pages, t => t.Kind == "smart" && t.Auto); }
+
         static List<TileDef> All(List<TilePage> pages, Predicate<TileDef> which)
         {
             var found = new List<TileDef>();
@@ -75,6 +77,43 @@ namespace HoboDeck
         // The program of the window in front, such as photoshop.exe, or null.
         public static string Front() { return ExeOf(GetForegroundWindow()); }
 
+        public static IntPtr FrontWindow() { return GetForegroundWindow(); }
+
+        // The biggest window of a program, whatever version of it (Discord.exe, DiscordPTB.exe), or zero.
+        public static IntPtr Find(string start)
+        {
+            IntPtr best = IntPtr.Zero;
+            long most = 0;
+            EnumWindows((w, x) => {
+                RECT r;
+                if (!IsWindowVisible(w) || GetWindowTextLength(w) == 0) return true;
+                string exe = ExeOf(w);
+                if (exe == null || !exe.StartsWith(start, StringComparison.OrdinalIgnoreCase) || !GetWindowRect(w, out r)) return true;
+                long size = Math.Max(1, (long)(r.Right - r.Left) * (r.Bottom - r.Top));
+                if (size > most) { most = size; best = w; }
+                return true;
+            }, IntPtr.Zero);
+            return best;
+        }
+
+        // Brings a window to the front. Windows only lets the program in front do that, so this joins it for a moment.
+        public static bool Bring(IntPtr window)
+        {
+            if (window == IntPtr.Zero) return false;
+            if (IsIconic(window)) ShowWindow(window, 9);
+            uint pid, front = GetWindowThreadProcessId(GetForegroundWindow(), out pid), own = GetCurrentThreadId();
+            bool joined = front != 0 && front != own && AttachThreadInput(own, front, true);
+            BringWindowToTop(window);
+            SetForegroundWindow(window);
+            if (joined) AttachThreadInput(own, front, false);
+            for (int i = 0; i < 20; i++)
+            {
+                if (GetForegroundWindow() == window) return true;
+                System.Threading.Thread.Sleep(50);
+            }
+            return false;
+        }
+
         // Every program with a window open now, as its name and the window's title.
         public static List<KeyValuePair<string, string>> Open()
         {
@@ -117,6 +156,14 @@ namespace HoboDeck
         }
 
         delegate bool Each(IntPtr window, IntPtr x);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out RECT r);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr w);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool join);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
         [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr x);

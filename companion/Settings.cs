@@ -25,6 +25,9 @@ namespace HoboDeck
         public Action<string, IWin32Window> WifiSetup = delegate { };     // the window that puts a deck on Wi-Fi
         public Action<string> UpdateDeck = delegate { };                  // puts this version's firmware on it
         public Func<List<string>> ObsScenes = () => new List<string>(), ObsInputs = () => new List<string>();
+        public Action AlertsChanged = delegate { }, AllowMessages = delegate { };
+        public Action<AlertRule> TryAlert = delegate { };
+        public Func<string> MessagesStatus = () => "";
         public Action ScreenChanged = delegate { };
         public Action<string, string> TilesSwapped = delegate { };   // the ids of two tiles that changed places
         public Action<int, int> SubmenuShown = delegate { };         // page, and the square whose submenu is being edited, or -1

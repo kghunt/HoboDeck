@@ -71,6 +71,14 @@ namespace HoboDeck
             return Show(e.All, arg, named, now);
         }
 
+        // Everything coming up, or null while that is not known.
+        public List<CalendarEvent> Coming()
+        {
+            string why;
+            Events e = config.CalendarEnc == null ? null : latest.Get(out why);
+            return e == null ? null : e.All;
+        }
+
         public static TileView Show(List<CalendarEvent> all, string arg, bool named, DateTime now)
         {
             List<CalendarEvent> next = all.FindAll(x => x.End > now && !(arg == "timed" && x.AllDay));

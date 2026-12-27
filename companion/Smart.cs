@@ -80,6 +80,28 @@ namespace HoboDeck
             return t[0] <= t[1] ? now >= t[0] && now < t[1] : now >= t[0] || now < t[1];
         }
 
+        // Has it an on and an off? A tap changes it; a smart tile acting by itself sets it.
+        public static bool Switches(TileDef t)
+        {
+            switch (t.Kind)
+            {
+                case "mute": case "mic": case "dmic": case "whisper": case "calllive": return true;
+                case "obs": string what = (t.Arg ?? "").Split('|')[0]; return what == "record" || what == "pause" || what == "buffer" || what == "cam" || what == "mute";
+                case "light": return Lights.ActionIn(t.Arg) == "";
+                case "ha":
+                    string domain = (t.Arg ?? "").Split('.')[0];
+                    return domain == "light" || domain == "switch" || domain == "fan" || domain == "input_boolean" || domain == "humidifier" || domain == "siren";
+                default: return false;
+            }
+        }
+
+        // May it be done with nobody tapping? Going live and closing a game always need somebody.
+        public static bool Alone(TileDef t)
+        {
+            string arg = t.Arg ?? "";
+            return t.Kind != "" && !(t.Kind == "obs" && arg == "stream") && !(t.Kind == "steam" && arg.StartsWith("close")) && !(t.Kind == "epic" && arg.StartsWith("close"));
+        }
+
         // What to do with the answer: Then, or Otherwise.
         public static TileDef Part(TileDef t, bool yes) { return t.Sub != null && t.Sub.Count > 1 ? t.Sub[yes ? 0 : 1] : new TileDef(); }
 

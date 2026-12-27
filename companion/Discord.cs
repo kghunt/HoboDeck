@@ -40,6 +40,8 @@ namespace HoboDeck
 
         public event Action Changed = delegate { };
         public event Action<string, bool> SpeakingChanged = delegate { };
+        public event Action<string, string, string> Notified = delegate { };   // channel id, title and text of a notification
+        public Func<bool> WantsNotes = () => false;   // is there an alert for messages?
 
         readonly Config config;
         readonly object gate = new object();
@@ -54,6 +56,10 @@ namespace HoboDeck
         NamedPipeClientStream pipe;
         string selfId, channelId, channelName;
         string status = "Starting";
+        const string NoteScope = "rpc.notifications.read";
+        volatile bool notesOn, notesRefused, askedNotes;
+        volatile string openedChannel;
+        readonly AutoResetEvent opened = new AutoResetEvent(false);
         bool askUser;            // show Discord's permission prompt on the next connection
         bool triedRefresh;
         bool? selfMute;          // null until Discord has said
@@ -86,6 +92,20 @@ namespace HoboDeck
             catch (Exception e) { Log.Write("discord mute failed: " + e.Message); return false; }
             Changed();
             return true;
+        }
+
+        // Whether messages can be told of: Discord has to allow it once, apart from the rest.
+        public string NotesStatus { get { return notesOn ? "Allowed" : notesRefused ? "Discord said no" : "Needs allowing"; } }
+        public bool NotesOn { get { return notesOn; } }
+
+        // Shows a chat in Discord. True once Discord says that is the one it is showing.
+        public bool OpenChannel(string id)
+        {
+            openedChannel = null;
+            opened.Reset();
+            try { Send("SELECT_TEXT_CHANNEL", new Dictionary<string, object> { { "channel_id", id } }); }
+            catch (Exception e) { Log.Write("discord chat failed: " + e.Message); return false; }
+            return opened.WaitOne(4000) && openedChannel == id;
         }
 
         public VoiceSetup Voice { get { lock (gate) return voice; } }
@@ -250,6 +270,7 @@ namespace HoboDeck
                 {
                     if (pipe != null) pipe.Dispose();
                     pipe = null;
+                    notesOn = false;
                     // Discord itself puts every volume back when the app disconnects.
                     lock (gate) { people.Clear(); channelId = channelName = null; whisper.Clear(); whispering = false; selfMute = null; selfDeaf = false; voice = null; }
                     Changed();
@@ -311,6 +332,11 @@ namespace HoboDeck
                 case "AUTHENTICATE":
                     selfId = Str(Obj(data, "user"), "id");
                     SetStatus("Not in a voice channel");
+                    object allowed;
+                    notesOn = false;
+                    if (data.TryGetValue("scopes", out allowed) && allowed is System.Collections.IEnumerable)
+                        foreach (object s in (System.Collections.IEnumerable)allowed) if (NoteScope.Equals(s)) notesOn = true;
+                    if (notesOn) { notesRefused = false; Subscribe("NOTIFICATION_CREATE", null, true); }
                     Subscribe("VOICE_CHANNEL_SELECT", null, true);
                     Send("GET_SELECTED_VOICE_CHANNEL", new Dictionary<string, object>());
                     Subscribe("VOICE_SETTINGS_UPDATE", null, true);
@@ -323,6 +349,10 @@ namespace HoboDeck
                 case "GET_SELECTED_VOICE_CHANNEL":
                     EnterChannel(data);
                     break;
+                case "SELECT_TEXT_CHANNEL":
+                    openedChannel = Str(data, "id");
+                    opened.Set();
+                    break;
                 case "SET_USER_VOICE_SETTINGS":
                     Log.Write("discord set " + Str(data, "user_id") + " volume=" + Str(data, "volume") + " mute=" + Str(data, "mute"));
                     break;
@@ -333,6 +363,14 @@ namespace HoboDeck
         {
             string why = Str(data, "message");
             Log.Write("discord " + cmd + " error " + Str(data, "code") + ": " + why);
+            if (cmd == "SELECT_TEXT_CHANNEL") { opened.Set(); return; }
+            if (cmd == "AUTHORIZE" && askedNotes && config.AccessToken != null)
+            {
+                // Carry on with what was allowed before.
+                notesRefused = true;
+                askUser = false;
+                throw new IOException("messages were not allowed");
+            }
             if (cmd == "AUTHENTICATE")
             {
                 if (!triedRefresh && config.RefreshToken != null)
@@ -356,6 +394,9 @@ namespace HoboDeck
                 case "READY":
                     if (askUser || config.AccessToken == null) Authorise();
                     else Authenticate();
+                    break;
+                case "NOTIFICATION_CREATE":
+                    Notified(Str(data, "channel_id"), Str(data, "title"), Str(data, "body"));
                     break;
                 case "VOICE_CHANNEL_SELECT":
                     Send("GET_SELECTED_VOICE_CHANNEL", new Dictionary<string, object>());
@@ -398,7 +439,10 @@ namespace HoboDeck
         void Authorise()
         {
             SetStatus("Approve the request in Discord");
-            Send("AUTHORIZE", new Dictionary<string, object> { { "client_id", config.ClientId }, { "scopes", Scopes } });
+            askedNotes = WantsNotes();
+            var scopes = new List<string>(Scopes);
+            if (askedNotes) scopes.Add(NoteScope);
+            Send("AUTHORIZE", new Dictionary<string, object> { { "client_id", config.ClientId }, { "scopes", scopes.ToArray() } });
         }
 
         void Authenticate()

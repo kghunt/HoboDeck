@@ -25,6 +25,25 @@ def root():
     return next((r for r in map(os.path.expanduser, ROOTS) if os.path.isdir(os.path.join(r, "steamapps"))), None)
 
 
+def libraries(where=None):
+    """Every folder that games are installed in."""
+    where = where or root()
+    if not where:
+        return []
+    more = re.finditer(r'"path"\s+"([^"]+)"', system.read(os.path.join(where, "steamapps", "libraryfolders.vdf")) or "")
+    return sorted({os.path.realpath(p) for p in [where] + [m.group(1).replace("\\\\", "\\") for m in more]})
+
+
+def folder(game):
+    """Where a game is installed, or None."""
+    for place in libraries():
+        name = _field(system.read(os.path.join(place, "steamapps", "appmanifest_%s.acf" % game)) or "", "installdir")
+        path = os.path.join(place, "steamapps", "common", name)
+        if name and os.path.isdir(path):
+            return path
+    return None
+
+
 def _field(text, name):
     m = re.search(r'^\t"%s"\s+"((?:[^"\\]|\\.)*)"' % name, text, re.M | re.I)
     return re.sub(r"\\(.)", r"\1", m.group(1)) if m else ""
@@ -32,14 +51,8 @@ def _field(text, name):
 
 def games(where=None):
     """Every game in every library, by name: id, name, flags (Steam's own: 2 is waiting for an update, 4 is installed) and when last played."""
-    where = where or root()
-    if not where:
-        return []
-    places = [where]
-    for m in re.finditer(r'"path"\s+"([^"]+)"', system.read(os.path.join(where, "steamapps", "libraryfolders.vdf")) or ""):
-        places.append(m.group(1).replace("\\\\", "\\"))
     found = {}
-    for place in {os.path.realpath(p) for p in places}:
+    for place in libraries(where):
         for path in glob.glob(os.path.join(glob.escape(place), "steamapps", "appmanifest_*.acf")):
             text = system.read(path) or ""
             game, name = _field(text, "appid"), re.sub(r"[|\s]+", " ", re.sub("[\u2122\u00ae\u00a9]", "", _field(text, "name"))).strip()

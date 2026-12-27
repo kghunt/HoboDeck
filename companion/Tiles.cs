@@ -22,11 +22,14 @@ namespace HoboDeck
         public TileDef Hold;        // what holding it down does (only Kind and Arg count), or null
         public TileDef Double;      // the same for tapping it twice quickly
 
+        public bool Auto;           // a smart tile that also acts by itself, whenever its If changes
+        public bool Flip;           // a smart tile's part, acting by itself: Then turns things off rather than on, and Otherwise on
+
         public List<TileDef> Sub;   // a submenu's buttons, always five; how many are used depends on its size. Or a smart tile's Then and Otherwise
 
         public TileDef Copy()
         {
-            return new TileDef { Kind = Kind, Label = Label, Arg = Arg, Colour = Colour, Icon = Icon, Hold = Hold == null ? null : Hold.Copy(), Double = Double == null ? null : Double.Copy(),
+            return new TileDef { Kind = Kind, Label = Label, Arg = Arg, Colour = Colour, Icon = Icon, Auto = Auto, Flip = Flip, Hold = Hold == null ? null : Hold.Copy(), Double = Double == null ? null : Double.Copy(),
                                  Sub = Sub == null ? null : Sub.ConvertAll(t => t == null ? new TileDef() : t.Copy()) };
         }
 
@@ -52,6 +55,7 @@ namespace HoboDeck
             Kind = Kind ?? ""; Label = Label ?? ""; Arg = Arg ?? ""; Icon = Icon ?? "";
             if (Colour < 0 || Colour > 5) Colour = 0;
             if (Icon.Length > 20000) Icon = "";
+            if (Kind != "smart") Auto = false;
             Hold = Second(Hold);
             Double = Second(Double);
             if (Kind == "smart")
@@ -985,6 +989,9 @@ namespace HoboDeck
         readonly Action<string, string> swapped;
         readonly Action<int, int> submenuShown;
         readonly Label gridLabel = new Label { AutoSize = true, Location = new Point(Mid, 13) };
+        readonly CheckBox autoBox = new Switch { Text = "Also act by itself" }, flipBox = new Switch();
+        readonly AlertsPage alertsPage;
+        readonly Button undo, redo;
         readonly CheckBox closeBox = new Switch { Text = "Close once a button is pressed" };
         readonly Button editSub = new Button { Text = "Edit its buttons..." };
         readonly Action<int> changed;   // passes the page being edited, so the deck can show it
@@ -1042,7 +1049,7 @@ namespace HoboDeck
         readonly SettingsPage settings;
         readonly CallPage callPage;
         readonly ConnectionsPage connections;
-        readonly Button[] tabs = new Button[5];
+        readonly Button[] tabs = new Button[6];
         readonly HelpPage help = new HelpPage();
         const int TabHeight = 38;
         public const int Wide = 960, High = 560;   // the inside of each tab
@@ -1057,6 +1064,7 @@ namespace HoboDeck
             callPage.Visible = tab == 2;
             connections.Visible = tab == 3;
             help.Visible = tab == 4;
+            alertsPage.Visible = tab == 5;
             for (int i = 0; i < tabs.Length; i++)
             {
                 tabs[i].ForeColor = i == tab ? Theme.Accent : Theme.Muted;
@@ -1108,12 +1116,14 @@ namespace HoboDeck
             callPage = new CallPage(config, call ?? new CallAudio(config, null), () => changed(-1));
             actions.ShowHelp = ShowHelp;
             connections = new ConnectionsPage(config, actions);
-            foreach (Panel p in new Panel[] { tiles, settings, callPage, connections, help }) p.SetBounds(0, TabHeight, Wide, High);
-            string[] tabNames = { "Tiles", "Settings", "Call audio", "Connections", "Help" };
+            alertsPage = new AlertsPage(config, actions, () => pages);
+            foreach (Panel p in new Panel[] { tiles, settings, callPage, connections, help, alertsPage }) p.SetBounds(0, TabHeight, Wide, High);
+            string[] tabNames = { "Tiles", "Settings", "Call audio", "Connections", "Help", "Alerts" };
+            int[] places = { 0, 2, 3, 4, 5, 1 };   // where each tab goes along the top
             for (int i = 0; i < tabs.Length; i++)
             {
                 int tab = i;
-                var b = new Button { Text = tabNames[i], FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(8 + i * 104, 2, 100, TabHeight - 4), Font = new Font("Segoe UI Semibold", 10f), Cursor = Cursors.Hand };
+                var b = new Button { Text = tabNames[i], FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(8 + places[i] * 104, 2, 100, TabHeight - 4), Font = new Font("Segoe UI Semibold", 10f), Cursor = Cursors.Hand };
                 b.FlatAppearance.BorderSize = 0;
                 b.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 238, 255);
                 b.Click += delegate { ShowTab(tab); };
@@ -1271,6 +1281,14 @@ namespace HoboDeck
             tiles.Controls.AddRange(files.ToArray());
 
             tiles.Controls.Add(gridLabel);
+            undo = Theme.Symbol("E7A7", "Undo (Ctrl+Z)", tip);
+            redo = Theme.Symbol("E7A6", "Redo (Ctrl+Y)", tip);
+            undo.SetBounds(Mid + 372, 6, 28, 28);
+            redo.SetBounds(Mid + 404, 6, 28, 28);
+            undo.Click += delegate { Undo(past, future); };
+            redo.Click += delegate { Undo(future, past); };
+            tiles.Controls.Add(undo);
+            tiles.Controls.Add(redo);
             for (int i = 0; i < 6; i++)
             {
                 int s = i;
@@ -1394,6 +1412,12 @@ namespace HoboDeck
             editSub.SetBounds(x, 252, w, 27);
             editSub.Click += delegate { OpenSub(); };
             tiles.Controls.Add(editSub);
+            autoBox.SetBounds(x, 290, w, 26);
+            autoBox.CheckedChanged += delegate { if (loading) return; At(slot).Auto = autoBox.Checked; Commit(); hint.Text = SmartHint(At(slot)); ArrangeEditor(); };
+            tiles.Controls.Add(autoBox);
+            flipBox.SetBounds(x, 320, w, 26);
+            flipBox.CheckedChanged += delegate { if (loading) return; Current.Flip = flipBox.Checked; Commit(); };
+            tiles.Controls.Add(flipBox);
             presetBox.Items.Add("Or pick a common shortcut...");
             foreach (string[] p in TileKinds.KeyPresets) presetBox.Items.Add(p[0] + "  (" + p[1] + ")");
             presetBox.SetBounds(x, 225, w, 24);
@@ -1522,7 +1546,7 @@ namespace HoboDeck
             about.LinkClicked += delegate { ShowHelp(Help.For(Current.Kind)); };
             tiles.Controls.Add(about);
             var form = this.Controls;
-            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, pickGame, setUpData, findPlace, fahrenheit, closeBox, editSub, presetBox, stepsBox, record, pickApp, outBox, browse, soundLabel, soundLevel, soundTrim, againBox, testSound, getDriver })
+            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, pickGame, setUpData, findPlace, fahrenheit, closeBox, editSub, autoBox, flipBox, presetBox, stepsBox, record, pickApp, outBox, browse, soundLabel, soundLevel, soundTrim, againBox, testSound, getDriver })
                 settingAt[c] = c.Top;
             foreach (Control c in tiles.Controls) if (c is Label) c.BackColor = Color.Transparent;   // the panes behind are painted
 
@@ -1536,6 +1560,7 @@ namespace HoboDeck
             form.Add(settings);
             form.Add(callPage);
             form.Add(connections);
+            form.Add(alertsPage);
             form.Add(help);
             Theme.Apply(this, "HoboDeck", "Set up your deck's tiles and settings");
             ShowTab(0);
@@ -1793,6 +1818,9 @@ namespace HoboDeck
             List<TileDef> acts = PageFile.ActingTiles(got);
             if (acts.Count > 0 && MessageBox.Show(this, "Tiles in this file open programs, press keys or send web requests when tapped:\n\n" + Listed(acts) + "\n\nOnly add pages from someone you trust. Add them?",
                                                   "HoboDeck", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
+            List<TileDef> alone = PageFile.SelfActing(got);
+            if (alone.Count > 0 && MessageBox.Show(this, "These tiles are set to act by themselves, without a tap:\n\n" + Listed(alone) + "\n\nLet them? Choose No to have them wait for a tap.",
+                                                   "HoboDeck", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) foreach (TileDef t in alone) t.Auto = false;
             DialogResult how = got.Count == 1 ? DialogResult.No : MessageBox.Show(this, "This file has " + got.Count + " pages: " + string.Join(", ", got.ConvertAll(p => p.Name)) +
                                                   ".\n\nPut them in place of the pages this deck has now? Choose No to add them after those.", "HoboDeck", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (how == DialogResult.Cancel) return;
@@ -2027,6 +2055,7 @@ namespace HoboDeck
             if (subOf >= 0) submenuShown(Place, -1);
             deckId = id;
             profile = now;
+            before = null;   // undo is for the deck on show
             pages = config.PagesCopy(profile);
             pageIndex = slot = 0;
             subOf = -1;
@@ -2460,8 +2489,12 @@ namespace HoboDeck
             pickGame.SelectedIndex = Math.Max(0, Array.IndexOf(Lights.Actions, p[1]));
         }
 
-        string[] ListConditions(TileDef t)
+        string[] ListConditions(TileDef t) { return Conditions(t.Arg, app, out choiceArgs); }
+
+        // What can be looked at, for smart tiles and alerts, and the setting for each.
+        internal static string[] Conditions(string arg, AppActions app, out string[] settings)
         {
+            var t = new TileDef { Arg = arg };
             var names = new List<string>(Smart.Names);
             // Going from one that asks for an app to the other keeps the app.
             bool app1 = Smart.What(t.Arg) == "app" || Smart.What(t.Arg) == "front";
@@ -2475,7 +2508,7 @@ namespace HoboDeck
                     args.Add(Smart.What(t.Arg) == "ha" && t.Arg.Split('|')[1] == h.Id ? t.Arg : "ha|" + h.Id + "|" + h.Name);
                 }
             if (!args.Contains(t.Arg)) { names.Add((t.Arg.StartsWith("scene|") ? "OBS is showing: " : "On: ") + t.Arg.Substring(t.Arg.LastIndexOf('|') + 1)); args.Add(t.Arg); }
-            choiceArgs = args.ToArray();
+            settings = args.ToArray();
             return names.ToArray();
         }
 
@@ -2585,6 +2618,7 @@ namespace HoboDeck
             string first = what == "time" ? (Smart.Times(Smart.Detail(t.Arg)) == null ? "Not understood: write two times, such as 18:00-23:00. " : "From the first time up to the second, which can be the next morning. ")
                          : what == "app" || what == "front" ? "The app's program, such as obs64.exe. " : what == "obs" || what == "scene" ? "Connect OBS once with OBS setup on the Connections tab. "
                          : what == "call" || what == "dmic" ? "Needs Discord set up on the Connections tab. " : "";
+            if (t.Auto) return first + "Does Then as soon as this becomes true, and Otherwise when it stops, while the deck is connected. Things with an on and an off are turned on by Then and off by Otherwise. A tap still works. It never goes live or closes a game by itself.";
             return first + "Checked each time you tap. Choose what happens under Then and Otherwise. The tile shows which of them a tap would do now, and is lit while the If is true.";
         }
 
@@ -2680,6 +2714,11 @@ namespace HoboDeck
             Show((t.Kind == "steam" && Steam.OneGame(t.Arg)) || (t.Kind == "epic" && Epic.OneGame(t.Arg)) || (t.Kind == "light" && Lights.LampIn(t.Arg) != ""), pickGame);
             if (weather) fahrenheit.Checked = t.Arg.EndsWith("|f");
             Show(t.Kind == "submenu", closeBox, editSub);
+            Show(t.Kind == "smart" && !holding && part == 0, autoBox);
+            autoBox.Checked = t.Auto;
+            Show(!holding && part > 0 && At(slot).Kind == "smart" && At(slot).Auto && Smart.Switches(t), flipBox);
+            flipBox.Text = "By itself, turn it " + (part == 1 ? "off, not on" : "on, not off");
+            flipBox.Checked = t.Flip;
             if (t.Kind == "submenu") closeBox.Checked = Submenu.Closes(t.Arg);
             bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
             bool sound = t.Kind == "sound";
@@ -2817,9 +2856,14 @@ namespace HoboDeck
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             bool recording = argBox.Focused && argBox.ReadOnly && Current.Kind == "keys";   // F1 may be the shortcut
+            if (tiles.Visible && !recording && (keyData == (Keys.Control | Keys.Z) || keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z)))
+            {
+                if (keyData == (Keys.Control | Keys.Z)) Undo(past, future); else Undo(future, past);
+                return true;
+            }
             if (keyData == Keys.F1 && !recording)
             {
-                if (!help.Visible) ShowHelp(tiles.Visible ? Help.For(Current.Kind) : callPage.Visible ? "call-audio" : settings.Visible ? "the-app-window" : "setting-up");
+                if (!help.Visible) ShowHelp(tiles.Visible ? Help.For(Current.Kind) : callPage.Visible ? "call-audio" : alertsPage.Visible ? "alerts" : settings.Visible ? "the-app-window" : "setting-up");
                 return true;
             }
             if (argBox.Focused && argBox.ReadOnly && Current.Kind == "keys" && (keyData & Keys.KeyCode) != Keys.Tab)
@@ -2830,8 +2874,59 @@ namespace HoboDeck
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
+        // The pages as they were, and where the change was made.
+        class Step { public List<TilePage> Pages; public int Page, Slot; }
+        readonly List<Step> past = new List<Step>(), future = new List<Step>();
+        const int MostSteps = 100;
+        List<TilePage> before;       // as last saved; null for a deck just chosen
+        Control typedIn;
+        DateTime typedAt;
+
+        static string Written(List<TilePage> p) { return new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 64 << 20 }.Serialize(p); }
+
+        // Called with each change. Letters typed one after another are undone together.
+        void Remember()
+        {
+            List<TilePage> now = pages.ConvertAll(p => p.Copy());
+            if (before == null) { past.Clear(); future.Clear(); typedIn = null; }
+            else if (Written(before) != Written(now))
+            {
+                Control c = ActiveControl is TextBox || ActiveControl is TrackBar ? ActiveControl : null;
+                bool more = c != null && c == typedIn && past.Count > 0 && past[past.Count - 1].Page == pageIndex && past[past.Count - 1].Slot == slot && (DateTime.UtcNow - typedAt).TotalSeconds < 1.5;
+                typedIn = c;
+                typedAt = DateTime.UtcNow;
+                if (!more) past.Add(new Step { Pages = before, Page = pageIndex, Slot = slot });
+                if (past.Count > MostSteps) past.RemoveAt(0);
+                future.Clear();
+            }
+            before = now;
+            undo.Enabled = past.Count > 0;
+            redo.Enabled = future.Count > 0;
+        }
+
+        // Takes a step from one list, leaving the way back in the other.
+        void Undo(List<Step> from, List<Step> to)
+        {
+            if (from.Count == 0) return;
+            Step s = from[from.Count - 1];
+            from.RemoveAt(from.Count - 1);
+            to.Add(new Step { Pages = pages.ConvertAll(p => p.Copy()), Page = s.Page, Slot = s.Slot });
+            if (subOf >= 0) submenuShown(Place, -1);
+            subOf = -1;
+            holding = false;
+            part = 0;
+            pages = s.Pages.ConvertAll(p => p.Copy());
+            pageIndex = Math.Min(s.Page, pages.Count - 1);
+            slot = s.Slot;
+            before = pages.ConvertAll(p => p.Copy());
+            typedIn = null;
+            Commit();
+            ShowPages(pageIndex);
+        }
+
         void Commit()
         {
+            Remember();
             config.SetPages(profile, pages);
             DrawSquares();
             changed(Place);

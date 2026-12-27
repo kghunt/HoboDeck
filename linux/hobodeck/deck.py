@@ -1,4 +1,5 @@
-"""Finds HoboDecks on the USB ports and keeps each one linked, and updates the firmware of a linked one."""
+"""Finds HoboDecks on the USB ports and on Wi-Fi, keeps each one linked, and updates the firmware of a linked one."""
+import base64
 import hashlib
 import os
 import select
@@ -11,7 +12,7 @@ from collections import deque
 import serial
 import serial.tools.list_ports
 
-from . import icons, pictures
+from . import icons, pictures, wifi
 from .util import log, spawn
 
 
@@ -33,13 +34,23 @@ class Deck:
     """The link to one deck, from its first hello until it is unplugged."""
 
     def __init__(self, owner, port):
-        self.owner, self.port = owner, port
+        self.owner, self.port = owner, port      # the port may be wifi: and the deck's id
+        self.wifi_state = None      # what the deck last said of its Wi-Fi: off, joining, on, missing, password, failed
+        self.networks, self.seeing = None, []       # the ones it can see, strongest first, once it has looked
         self.linked = self.stop = False
         self.version = 0
         self.view = None
         self.dirty = True
         self.wake = os.eventfd(0, os.EFD_NONBLOCK | os.EFD_CLOEXEC)   # so the link can sleep until there is something to do
         self.outbox = deque()
+
+    @property
+    def on_wifi(self):
+        return self.port.startswith(wifi.PREFIX)
+
+    @property
+    def where(self):
+        return "Wi-Fi" if self.on_wifi else self.port.replace("/dev/", "")
 
     def refresh(self):
         self.dirty = True
@@ -57,7 +68,7 @@ class Deck:
         self.rouse()
 
     def link(self):
-        with open_port(self.port) as port:
+        with self.owner.open(self.port) as port:
             pending = b""
             last_seen, last_ping = time.monotonic(), 0
             # Only listen until it introduces itself, so other serial boards are never written to.
@@ -69,10 +80,12 @@ class Deck:
                     if f[0] == "CYDDECK":
                         self.version = int(f[1]) if len(f) > 1 and f[1].isdigit() else 0
                         if not self.linked:
-                            log("deck found on %s, firmware %d" % (self.port, self.version))
+                            log("deck found on %s, firmware %d" % (self.where, self.version))
                             self.view = self.owner.hello(f)
                             self.view.firmware = self.version
                             self.linked = True
+                            if not self.on_wifi:
+                                self.owner.plugged_in(self)
                             self.owner.connected(self)
                         self.dirty = True
                     if not self.linked:
@@ -88,6 +101,19 @@ class Deck:
                         piece = pictures.answer(f)
                         if piece:
                             self._write(port, piece)
+                    elif f[0] == "WIFI" and len(f) >= 3:
+                        self.wifi_state = f[1]
+                        if f[1] == "on" and self.view.id:
+                            self.owner.moved(self.view.id, f[2])
+                    elif f[0] == "NET" and len(f) >= 2:
+                        try:
+                            name = base64.b64decode(f[1]).decode()
+                            if name not in self.seeing:
+                                self.seeing.append(name)
+                        except ValueError:
+                            pass
+                    elif f[0] == "NETS":
+                        self.networks, self.seeing = self.seeing, []
                     elif f[0] == "PIC":
                         self.dirty = True   # it was busy saving a picture, and may have missed something
                     elif f[0] == "ICON" and len(f) == 2:
@@ -97,9 +123,9 @@ class Deck:
                 if len(pending) > 4096:
                     pending = b""
                 now = time.monotonic()
-                if now - last_seen > 5:
+                if now - last_seen > (8 if self.on_wifi else 5):
                     if self.linked:
-                        log("deck on %s stopped answering" % self.port)
+                        log("deck on %s stopped answering" % self.where)
                     return
                 if self.linked:
                     if self.dirty:
@@ -138,12 +164,13 @@ def candidates():
 
 
 class Decks:
-    """hello, connected, touched and render are set by the engine."""
+    """hello, connected, touched, render, paired and moved are set by the engine."""
 
     def __init__(self):
         self.gate = threading.Lock()
         self.links = {}          # by port, deck or not
         self.paused = set()
+        self.not_before = {}     # when to try a deck on Wi-Fi again
         self.done = threading.Event()
         self.problem = None      # why a port that may be a deck could not be opened
 
@@ -180,8 +207,9 @@ class Decks:
     def with_port(self, port, action):
         """Runs something that needs a serial port to itself, such as installing firmware. Other decks carry on."""
         with self.gate:
-            self.paused.add(port)
             d = self.links.get(port)
+            held = {port} | ({wifi.PREFIX + d.view.id} if d and d.view and d.view.id else set())     # it must not come back over Wi-Fi meanwhile
+            self.paused |= held
         try:
             if d:
                 d.stop = True
@@ -190,7 +218,31 @@ class Decks:
             return action()
         finally:
             with self.gate:
-                self.paused.discard(port)
+                self.paused -= held
+
+    def open(self, port):
+        if not port.startswith(wifi.PREFIX):
+            return open_port(port)
+        for deck, address, key in self.paired():
+            if wifi.PREFIX + deck == port:
+                return wifi.connect(deck, address, key, lambda now: self.moved(deck, now))
+        raise OSError("this deck is not set up for Wi-Fi")
+
+    def plugged_in(self, deck):
+        """The cable comes first: the deck itself has just dropped its link over Wi-Fi."""
+        with self.gate:
+            d = self.links.get(wifi.PREFIX + (deck.view.id or ""))
+        if d:
+            d.stop = True
+            d.rouse()
+
+    def _begin_wifi(self):
+        """Looks for the decks on Wi-Fi that are not here already."""
+        for deck, _, _ in self.paired():
+            port, now = wifi.PREFIX + deck, time.monotonic()
+            if not self.by_id(deck) and now >= self.not_before.get(port, 0):
+                self.not_before[port] = now + 4
+                self._begin(port)
 
     def _run(self):
         while not self.done.is_set():
@@ -200,6 +252,7 @@ class Decks:
                     self.problem = None
                 for port in found:
                     self._begin(port)
+                self._begin_wifi()
             except Exception as e:
                 log("decks: %s" % e)
             self.done.wait(2)
@@ -216,10 +269,17 @@ class Decks:
         try:
             d.link()
             self.problem = None
+        except wifi.WrongKey as e:
+            # It was set up with another PC since, or has been reset. Setting it up again here is the cure.
+            log("deck on Wi-Fi: %s" % e)
+            self.not_before[d.port] = time.monotonic() + 120
         except Exception as e:
             text = str(e)
             if d.linked:
-                log("deck %s: %s" % (d.port, text))
+                if not d.stop:
+                    log("deck on %s: %s" % (d.where, text))
+            elif d.on_wifi:
+                pass       # it is off, or not at home
             elif "Permission denied" in text:
                 self._tell("No permission to use %s. Unplug the deck and plug it back in. If that does not help, install HoboDeck again." % d.port)
             elif "exclusively lock" in text or "busy" in text:
@@ -244,10 +304,10 @@ UPDATE_SINCE = 13          # the first firmware that can do this
 BLOCK, UPDATE_BAUD, APP_START = 2048, 460800, 0x10000
 
 
-def update_over_usb(path, image, progress):
+def update(link, image, progress):
     """Sends new firmware to a running deck, which checks it and restarts into it. False if it did not take up the offer."""
     app = image[APP_START:]
-    with open_port(path) as port:
+    with link as port:
         port.timeout = 0.1
         port.write(b"\nUPDATE\t%d\t%s\n" % (len(app), hashlib.md5(app).hexdigest().encode()))
         got, end, ready = b"", time.monotonic() + 3, False
@@ -257,7 +317,7 @@ def update_over_usb(path, image, progress):
                 break
             ready = b"UPDATE\tREADY" in got
         if not ready:
-            log("flash: no update over USB")
+            log("flash: the deck did not take the update")
             return False
         time.sleep(0.05)
         port.baudrate = UPDATE_BAUD
@@ -277,7 +337,7 @@ def update_over_usb(path, image, progress):
             else:
                 raise OSError("The update did not finish, so the deck still has its old firmware.")
             progress(100 * (i + 1) // blocks)
-    log("flash over USB verified, %d bytes" % len(app))
+    log("flash verified, %d bytes" % len(app))
     return True
 
 

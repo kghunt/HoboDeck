@@ -1,23 +1,27 @@
 """Settings, in ~/.config/hobodeck/hobodeck.json, with the same names as the Windows app's. Passwords and tokens go
 in the desktop's keyring; where there is none, in a file only this user can read."""
+import base64
+import binascii
 import copy
 import json
 import os
 import threading
 
-from . import tiles
+from . import alerts, lights, tiles
 from .util import CONFIG_DIR, log
 
-SCREEN = {"Rotation": 1, "Brightness": 100, "Gamma": 0, "Invert": True, "Name": "", "Start": "", "FollowApps": True, "Profile": ""}
+SCREEN = {"Rotation": 1, "Brightness": 100, "Gamma": 0, "Invert": True, "Name": "", "Start": "", "FollowApps": True, "Profile": "", "WifiAddress": ""}
 DEFAULTS = {
     "ClientId": "", "Volumes": {}, "Games": [], "NotGames": [], "Screens": {}, "SoundOutput": "", "SoundAlso": "",
     "CallOn": False, "CallMic": "", "CallMicLevel": 100, "CallSoundLevel": 100, "CallMicMuted": False, "CallSoundsMuted": False,
-    "WhisperVolume": 10, "ObsHost": "127.0.0.1:4455", "HaHost": "", "TwitchId": "", "Profiles": [], "Pages": [], "Secrets": [], "UpdateTold": "",
+    "WhisperVolume": 10, "ObsHost": "127.0.0.1:4455", "HaHost": "", "TwitchId": "", "Profiles": [], "Pages": [], "Alerts": [], "Secrets": [], "UpdateTold": "",
+    "LightBoxes": [], "Packs": [], "EpicPlayed": [],
 }
 
 
 class Secrets:
-    """discord, discord-access, discord-refresh, obs, ha, twitch-access, twitch-refresh and calendar."""
+    """discord, discord-access, discord-refresh, obs, ha, twitch-access, twitch-refresh and calendar; and light-, pack- and wifi- with the id
+    of what they are for."""
 
     def __init__(self, folder):
         self.path = os.path.join(folder, "secrets.json")
@@ -104,6 +108,10 @@ class Config:
                 os.replace(self.path, self.path + ".unreadable")
         d = self.d
         d["Pages"] = [tiles.normalise_page(p) for p in d["Pages"]]
+        d["LightBoxes"] = [b for b in map(lights.normalise, d["LightBoxes"]) if b]
+        d["Packs"] = [p for p in d["Packs"] if isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("Id", "Source", "Json"))]
+        d["EpicPlayed"] = [i for i in d["EpicPlayed"] if isinstance(i, str)]
+        d["Alerts"] = [r for r in map(alerts.normalise, d["Alerts"]) if r]
         d["Profiles"] = [{"Name": p["Name"], "Discord": p.get("Discord", True) is True} for p in d["Profiles"] if isinstance(p, dict) and p.get("Name")]
         d["Screens"] = {k: {**SCREEN, **{n: v for n, v in s.items() if type(v) is type(SCREEN.get(n))}} for k, s in d["Screens"].items() if isinstance(s, dict)}
         if not d["Profiles"]:
@@ -179,6 +187,10 @@ class Config:
                     out.append(fresh.pop(0))
             self.set(Pages=out + fresh)
 
+    def set_alerts(self, rules):
+        """Like the pages, the list is replaced and never changed in place."""
+        self.set(Alerts=[r for r in map(alerts.normalise, copy.deepcopy(rules)) if r])
+
     def send_page(self, page, deck):
         """Puts a copy of a page after another deck's own. Returns the name it has there."""
         with self.gate:
@@ -249,6 +261,29 @@ class Config:
                     self.set_pages(deck, self.pages_copy(first["Name"]))
                 self.save()
             return deck
+
+    # ---- Wi-Fi. The key is shared with the deck when it is set up; the network's password is never kept. ----
+
+    def paired(self):
+        """The decks set up for Wi-Fi with this PC: (id, where it was last, key)."""
+        with self.gate:
+            all_ = [(i, s.get("WifiAddress", "")) for i, s in self.d["Screens"].items() if self.has("wifi-" + i)]
+        for i, address in all_:
+            try:
+                key = base64.b64decode(self.secret("wifi-" + i))
+            except binascii.Error:
+                continue
+            if len(key) == 32:
+                yield i, address, key
+
+    def set_wifi(self, deck, key):
+        """key: None when it is turned off."""
+        self.set_secret("wifi-" + deck, base64.b64encode(key).decode() if key else "")
+        self.change_screen(deck, WifiAddress="")
+
+    def moved(self, deck, address):
+        if self.has("wifi-" + deck) and self.screen(deck)["WifiAddress"] != address:
+            self.change_screen(deck, WifiAddress=address)
 
     def save_volume(self, person, volume, only_if_saved=False):
         with self.gate:

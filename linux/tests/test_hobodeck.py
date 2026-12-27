@@ -125,7 +125,8 @@ class Linking(WithDeck):
         self.assertTrue(self.tile()["hold"])
         self.deck.touch("p0s0", "h")
         until(lambda: self.engine.audio.muted(True))
-        self.assertEqual(self.tile()["detail"], "Tap to start")
+        until(lambda: self.tile()["detail"] == "Muted" and self.tile()["lit"] and self.tile()["label"] == "Mic")    # what holding it did, for a moment
+        until(lambda: self.tile()["detail"] == "Tap to start")
         self.deck.touch("p0s0")
         until(lambda: self.tile()["detail"] == "Tap to pause" and self.tile()["lit"])
 
@@ -136,7 +137,8 @@ class Linking(WithDeck):
         self.assertEqual((self.tile()["hold"], self.tile()["twice"]), (False, True))
         self.deck.touch("p0s0", "d")
         until(lambda: self.engine.audio.muted(True))
-        self.assertEqual(self.tile()["detail"], "Tap to start")
+        until(lambda: self.tile()["detail"] == "Muted")
+        until(lambda: self.tile()["detail"] == "Tap to start")
         self.assertIsNone(tiles.normalise_tile({**t, "Double": T("cpu")})["Double"])
 
     def test_mute_icons_follow_what_they_mute(self):
@@ -219,7 +221,7 @@ class Linking(WithDeck):
         self.deck.damage = 2
         shown = []
         port = self.deck.port
-        self.assertTrue(self.engine.decks.with_port(port, lambda: deck.update_over_usb(port, image, shown.append)))
+        self.assertTrue(self.engine.decks.with_port(port, lambda: deck.update(deck.open_port(port), image, shown.append)))
         self.assertEqual(self.deck.updated, image[0x10000:])
         self.assertEqual(shown[-1], 100)
         until(lambda: self.deck.linked)

@@ -28,7 +28,7 @@ namespace HoboDeck
         public static readonly string[] Kinds = { "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop" };
 
         // Stopwatches, countdowns and toggles, by tile id. They start afresh when HoboDeck restarts.
-        class Timing { public DateTime Started; public TimeSpan Before; public bool Running, Done, Beeped; }
+        class Timing { public DateTime Started; public TimeSpan Before, Length; public string Label; public bool Running, Done, Beeped; }
         readonly Dictionary<string, Timing> timing = new Dictionary<string, Timing>();
         readonly Dictionary<string, bool> toggles = new Dictionary<string, bool>();
         public readonly NetSpeed Net = new NetSpeed();
@@ -54,6 +54,24 @@ namespace HoboDeck
             d.Remove(b);
             if (hadA) d[b] = x;
             if (hadB) d[a] = y;
+        }
+
+        // With an alert for countdowns, that makes the sound instead, whether or not the tile is on show.
+        public volatile bool Announced;
+
+        // The names of the countdowns that have finished since the last look.
+        public List<string> JustDone()
+        {
+            var done = new List<string>();
+            lock (timing)
+                foreach (Timing t in timing.Values)
+                {
+                    if (t.Length <= TimeSpan.Zero || t.Beeped || !(t.Done || (t.Running && Elapsed(t) >= t.Length))) continue;
+                    t.Running = false;
+                    t.Done = t.Beeped = true;
+                    done.Add(t.Label);
+                }
+            return done;
         }
 
         Timing Get(string id)
@@ -86,7 +104,7 @@ namespace HoboDeck
                         // Tap to start, tap to cancel; once done, tap to reset.
                         Timing t = Get(id);
                         if (t.Running || t.Done) { t.Running = t.Done = false; t.Before = TimeSpan.Zero; }
-                        else { t.Started = DateTime.UtcNow; t.Running = true; t.Beeped = false; }
+                        else { t.Started = DateTime.UtcNow; t.Running = true; t.Beeped = false; t.Length = Duration(d.Arg); t.Label = TileKinds.Label(d); }
                     }
                     return null;
                 case "audioout": return AudioOutputs.Next(d.Arg);
@@ -140,7 +158,7 @@ namespace HoboDeck
                             v.Detail = "Done! Tap to reset";
                             v.Bar = 0;
                             v.Lit = true;
-                            if (!t.Beeped) { t.Beeped = true; ThreadPool.QueueUserWorkItem(delegate { Beep(); }); }
+                            if (!t.Beeped && !Announced) { t.Beeped = true; ThreadPool.QueueUserWorkItem(delegate { Beep(); }); }
                         }
                         else
                         {

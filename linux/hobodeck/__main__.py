@@ -4,6 +4,9 @@ import threading
 
 
 def main():
+    if "--alert" in sys.argv:      # another program has something to say
+        from .push import run
+        return run(sys.argv)
     from .config import Config
     from .engine import Engine
     if "--headless" in sys.argv:

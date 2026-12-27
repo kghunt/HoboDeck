@@ -117,6 +117,22 @@ def parse(text):
     return keys
 
 
+_NICE = {28: "Enter", 1: "Escape", 15: "Tab", 57: "Space", 14: "Back", 111: "Delete", 110: "Insert", 102: "Home", 107: "End", 104: "PageUp", 109: "PageDown",
+         103: "Up", 108: "Down", 105: "Left", 106: "Right", 99: "PrintScreen", 119: "Pause", 70: "ScrollLock", 58: "CapsLock", 69: "NumLock", 127: "Menu", 55: "Multiply",
+         78: "Add", 74: "Subtract", 98: "Divide", 83: "Decimal", 96: "Enter"}
+
+
+def name_of(key):
+    """What a key is called in a shortcut, or None for one that has no name."""
+    if key in _NICE:
+        return _NICE[key]
+    named = next((n for n, k in NAMED.items() if k == key and re.fullmatch(r"numpad\d|f\d+|volume\w+|media\w+", n)), None)
+    if named:
+        return named.capitalize()
+    c = next((c for c, (k, held) in _characters().items() if k == key and not held), None)
+    return "Plus" if c == "+" else c.upper() if c and len(c.upper()) == 1 else c
+
+
 class Device:
     def __init__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)

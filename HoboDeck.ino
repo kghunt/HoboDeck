@@ -17,12 +17,16 @@
 //                or the detail if there is none. The deck keeps those in flash, and asks for them a piece at a time:
 //                PIC <key> <width> <height> <CRC-32 of it all, hex>, then the piece as P <key> <offset> <base64> lines.
 //                It is 256 colours, RGB565 low byte first, then a byte for each pixel.
+//                ALERT <key> <colour 0-5, and s for one that does not flash> <title> <text> [<button>...]   (before END: fills the screen until a page comes
+//                without it; up to three buttons)
 //                END | SPK <id> <0/1> | PING | SHOT
 //                CFG <rotation 0-3> <invert 0/1> <brightness %> <gamma 0-4>   (remembered by the deck)
 //                UPDATE <size> <md5>   (new firmware follows; see receiveUpdate)
 //                WIFI | WIFI SCAN | WIFI SET <network> <password> <key> | WIFI OFF   (over USB only; the three are base64)
 //   deck -> PC   CYDDECK <firmware version> (until a PC answers) | PONG | T <id> <+/-/m>
 //                W (the Whisper button was tapped: turn everyone down, or back up) | TAB (show the next page) | BACK (the one before)
+//                (a swipe along the screen sends TAB or BACK too)
+//                T alert:<key> p (the alert was tapped, to dismiss it) or 1 to 3 (one of its buttons was)
 //                T <id> p (a custom tile was tapped) | T <id> h (one was held) | T <id> d (one was tapped twice) | ICON <key> (send this one)
 //                PIC <key> <width> <height> <offset> (send up to PIC_PIECE bytes of this picture) | PIC kept (one was saved;
 //                draw the page again, as the serial link can miss something while the flash is busy)
@@ -41,7 +45,7 @@
 #include "WifiLink.h"
 
 // Raise together with Firmware.Version in companion/Flasher.cs.
-static const int FIRMWARE_VERSION = 21;
+static const int FIRMWARE_VERSION = 23;
 
 static const int T_IRQ = 36, T_MOSI = 32, T_MISO = 39, T_CLK = 25, T_CS = 33;
 // Raw touch readings at the screen edges (rotation 1).
@@ -117,7 +121,17 @@ struct LineIn {
 
 bool pressed = false, holdFired = false;
 int pressSlot = -1, pressX = 0, pressY = 0;
+int dragX[3], dragY[3], dragFromX = 0, dragFromY = 0;   // the last three places touched, newest first, and the first steady one
+uint32_t dragCount = 0;
+bool dragging = false;     // the finger has moved too far for this to be a tap or a hold
 uint32_t pressAt = 0, lastTouch = 0;
+// Something that needs seeing now, over whatever page is on show.
+struct Alert { char key[12]; char title[64]; char text[96]; char buttons[3][20]; uint8_t colour; bool steady; };
+Alert alert = {}, incomingAlert = {};
+uint32_t alertAt = 0;
+bool alertLit = false;
+static const uint32_t ALERT_FLASH_MS = 8000, ALERT_BLINK_MS = 450, ALERT_GRACE_MS = 700;
+static const int ALERT_BUTTON_H = 60;
 char tapped[24] = "";      // a tile that was tapped once, and may be about to be tapped again
 uint32_t tappedAt = 0;
 
@@ -156,6 +170,10 @@ Icon *newIcon(const char *key) {
   best->used = millis();
   return best;
 }
+
+// Below the first function that uses Icon, as Arduino puts its list of functions above the first one it finds.
+bool alerting() { return linked && alert.title[0]; }
+int alertButtons() { int n = 0; while (n < 3 && alert.buttons[n][0]) n++; return n; }
 
 // Pictures that fill a tile are too big to keep in memory, so they live in the part of the flash that Arduino sets aside for
 // files, which nothing else uses. It is divided into equal places, each a header and a picture. The header is written last,
@@ -375,6 +393,7 @@ uint16_t headerButton(int slot, int x, int w, bool lit) {
 
 // The usual fan, with as many of its arcs lit as the signal is strong. Orange means it is only just holding on.
 void drawSignal() {
+  if (alerting()) return;
   int x = nameX() - signalW() + 13, y = HEADER_H / 2 + 7;
   tft.fillRect(x - 12, 2, 24, HEADER_H - 4, C_BG);
   uint16_t on = wifiArcs ? TFT_WHITE : C_GAME;
@@ -400,6 +419,7 @@ void checkSignal() {
 }
 
 void drawHeader() {
+  if (alerting()) return;
   tft.fillRect(0, 0, screenW, HEADER_H, C_BG);
   tft.setTextDatum(MC_DATUM);
   int side = sideW(), mid = HEADER_H / 2;
@@ -540,6 +560,7 @@ void drawCustom(int slot, Tile *t) {
 }
 
 void drawTile(int slot) {
+  if (alerting()) return;
   int x = tileX(slot), y = tileY(slot);
   Tile *t = tileAt(slot);
   if (!t) {
@@ -693,9 +714,58 @@ void idleSplash(uint32_t now) {
   tft.drawString(fit(tft, says, screenW - 8, 2), screenW / 2, splashTop() + 214, 2);
 }
 
+// Words over up to so many lines, centred on cy.
+void drawWrapped(const char *text, int cy, int width, int font, int most, uint16_t bg) {
+  String lines[4], left = text;
+  int n = 0;
+  while (left.length() && n < most) {
+    int end = left.length();
+    if (n < most - 1)
+      while (end > 0 && tft.textWidth(left.substring(0, end), font) > width) {
+        int gap = left.lastIndexOf(' ', end - 1);
+        end = gap > 0 ? gap : end - 1;   // one long word is cut
+      }
+    if (end < 1) end = 1;
+    lines[n++] = n == most ? fit(tft, left.c_str(), width, font) : left.substring(0, end);
+    left = left.substring(end);
+    left.trim();
+  }
+  int high = tft.fontHeight(font) + 4;
+  tft.setTextColor(TFT_WHITE, bg);
+  for (int i = 0; i < n; i++) tft.drawString(lines[i], screenW / 2, cy + (2 * i - n + 1) * high / 2, font);
+}
+
+void drawAlert() {
+  uint16_t colour = PALETTE[alert.colour], bg = alertLit ? colour : C_BG;
+  tft.fillScreen(bg);
+  if (!alertLit) for (int i = 0; i < 8; i++) tft.drawRect(i, i, screenW - 2 * i, screenH - 2 * i, colour);
+  tft.setTextDatum(MC_DATUM);
+  int n = alertButtons(), room = screenH - (n ? ALERT_BUTTON_H + 8 : 0);
+  drawWrapped(alert.title, room / 2 - 40, screenW - 36, 4, 2, bg);
+  drawWrapped(alert.text, room / 2 + 20, screenW - 36, 2, 3, bg);
+  tft.setTextColor(alertLit ? TFT_WHITE : C_DIM, bg);
+  tft.drawString(n ? "Tap up here to dismiss" : "Tap to dismiss", screenW / 2, room - 20, 2);
+  for (int i = 0; i < n; i++) {
+    int w = (screenW - 16) / n, x = 8 + i * w, y = screenH - ALERT_BUTTON_H - 8;
+    tft.fillRoundRect(x + 3, y, w - 6, ALERT_BUTTON_H - 4, 6, TFT_WHITE);
+    tft.setTextColor(TFT_BLACK, TFT_WHITE);
+    // Two words that do not fit side by side go one above the other.
+    String label = alert.buttons[i], rest = "";
+    int gap = label.lastIndexOf(' ');
+    if (tft.textWidth(label, 2) > w - 14 && gap > 0) rest = label.substring(gap + 1), label = label.substring(0, gap);
+    int mid = y + ALERT_BUTTON_H / 2 - 2;
+    tft.drawString(fit(tft, label.c_str(), w - 14, 2), x + w / 2, rest.length() ? mid - 9 : mid, 2);
+    if (rest.length()) tft.drawString(fit(tft, rest.c_str(), w - 14, 2), x + w / 2, mid + 9, 2);
+  }
+}
+
 void drawAll() {
   if (!linked) {
     drawSplash();
+    return;
+  }
+  if (alerting()) {
+    drawAlert();
     return;
   }
   drawHeader();
@@ -892,6 +962,14 @@ void handleLine(char *s) {
     copyText(incomingBack, sizeof incomingBack, n >= 7 ? f[6] : "");
     copyText(incomingNext, sizeof incomingNext, n >= 8 ? f[7] : "Next");
     for (int i = 0; i < 6; i++) incomingCustom[i] = Tile();
+    incomingAlert = Alert();
+  } else if (!strcmp(cmd, "ALERT") && n >= 5) {
+    copyText(incomingAlert.key, sizeof incomingAlert.key, f[1]);
+    incomingAlert.colour = atoi(f[2]) % 6;
+    incomingAlert.steady = strchr(f[2], 's');
+    copyText(incomingAlert.title, sizeof incomingAlert.title, f[3]);
+    copyText(incomingAlert.text, sizeof incomingAlert.text, f[4]);
+    for (int i = 0; i < 3 && 5 + i < n; i++) copyText(incomingAlert.buttons[i], sizeof incomingAlert.buttons[i], f[5 + i]);
   } else if (!strcmp(cmd, "U") && n >= 6 && incomingCount < MAX_USERS) {
     Tile &t = incoming[incomingCount++];
     copyText(t.id, sizeof t.id, f[1]);
@@ -959,7 +1037,10 @@ void handleLine(char *s) {
     else if (picGot >= picEnd) askPicture(picKey);
   } else if (!strcmp(cmd, "END")) {
     // A custom page that only changed its readings redraws just the tiles that changed.
-    bool sameView = linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab) &&
+    bool sameAlert = !strcmp(alert.key, incomingAlert.key) && !strcmp(alert.title, incomingAlert.title) && !strcmp(alert.text, incomingAlert.text) && !memcmp(alert.buttons, incomingAlert.buttons, sizeof alert.buttons);
+    bool newAlert = strcmp(alert.key, incomingAlert.key) && incomingAlert.title[0];
+    bool covered = linked && awake && sameAlert && alert.title[0];   // the page under an alert can change unseen
+    bool sameView = sameAlert && linked && awake && mode == 'C' && incomingMode == 'C' && !strcmp(tabName, incomingTab) &&
                     !strcmp(title, incomingTitle) && !strcmp(backName, incomingBack) && !strcmp(nextName, incomingNext);
     if (sameView) {
       for (int i = 0; i < 6; i++) {
@@ -980,7 +1061,14 @@ void handleLine(char *s) {
     strcpy(message, incomingMessage);
     whisper = incomingWhisper;
     page = min(page, pageCount() - 1);
-    if (!sameView) {
+    alert = incomingAlert;
+    if (newAlert) {
+      alertAt = millis();
+      alertLit = !alert.steady;
+      tapped[0] = 0;
+      if (pressed) holdFired = true;   // a touch meant for what was there before
+    }
+    if (!sameView && !covered) {
       linked = true;
       if (!awake) setAwake(true);
       drawAll();
@@ -1072,6 +1160,39 @@ void sendTapped() {
   tapped[0] = 0;
 }
 
+// Where on the screen a reading is. Touch is always read as rotation 1, then turned to match.
+void touchAt(const TS_Point &p, int &x, int &y) {
+  int lx = constrain(map(p.x, TX_MIN, TX_MAX, 0, 320), 0, 319);
+  int ly = constrain(map(p.y, TY_MIN, TY_MAX, 0, 240), 0, 239);
+  switch (rotation) {
+    case 0: x = 239 - ly; y = lx; break;
+    case 1: x = lx; y = ly; break;
+    case 2: x = ly; y = 319 - lx; break;
+    default: x = 319 - lx; y = 239 - ly; break;
+  }
+}
+
+// Follows the finger. The first and last readings of a touch can be far out, so neither is trusted:
+// it starts from the third, and ends at the one two before the last.
+void drag(int x, int y) {
+  for (int i = 2; i > 0; i--) dragX[i] = dragX[i - 1], dragY[i] = dragY[i - 1];
+  dragX[0] = x;
+  dragY[0] = y;
+  dragCount++;
+  if (dragCount == 3) dragFromX = x, dragFromY = y;
+  if (dragCount < 6 || dragging) return;
+  dragging = true;
+  for (int i = 0; i < 3; i++) if (abs(dragX[i] - dragFromX) < 40) dragging = false;
+}
+
+// 1 for a swipe to the next page, -1 for the one before, 0 for anything else.
+int swiped() {
+  if (!dragging || !sideW() || lastTouch - pressAt > 1200) return 0;
+  int dx = dragX[2] - dragFromX, dy = dragY[2] - dragFromY;
+  if (abs(dx) < screenW * 3 / 10 || abs(dx) < 2 * abs(dy)) return 0;
+  return dx < 0 ? 1 : -1;
+}
+
 void readTouch() {
   uint32_t now = millis();
   if (tapped[0] && !pressed && now - tappedAt > DOUBLE_MS) sendTapped();
@@ -1081,18 +1202,21 @@ void readTouch() {
     if (!pressed) {
       pressed = true;
       pressAt = now;
-      // Touch is always read as rotation 1, then turned to match the screen.
-      int lx = constrain(map(p.x, TX_MIN, TX_MAX, 0, 320), 0, 319);
-      int ly = constrain(map(p.y, TY_MIN, TY_MAX, 0, 240), 0, 239);
-      switch (rotation) {
-        case 0: pressX = 239 - ly; pressY = lx; break;
-        case 1: pressX = lx; pressY = ly; break;
-        case 2: pressX = ly; pressY = 319 - lx; break;
-        default: pressX = 319 - lx; pressY = 239 - ly; break;
-      }
+      touchAt(p, pressX, pressY);
+      dragCount = 0;
+      dragging = false;
+      drag(pressX, pressY);
       holdFired = !awake;  // the touch that wakes the screen does nothing else
       lastActive = now;
       if (!awake) setAwake(true);
+      if (alerting()) {
+        pressSlot = NO_SLOT;
+        tapped[0] = 0;
+        int n = alertButtons();
+        char did = n && pressY >= screenH - ALERT_BUTTON_H - 12 ? '1' + constrain((pressX - 8) * n / (screenW - 16), 0, n - 1) : 'p';
+        if (!holdFired && now - alertAt > ALERT_GRACE_MS) pc->printf("T\talert:%s\t%c\n", alert.key, did);
+        return;
+      }
       pressSlot = slotAt(pressX, pressY);
       if (tapped[0]) {
         Tile *t = linked && pressSlot >= 0 && isButton(tileAt(pressSlot)) ? tileAt(pressSlot) : nullptr;
@@ -1104,7 +1228,13 @@ void readTouch() {
       }
       if (linked && pressSlot >= 0 && tileAt(pressSlot)) drawTile(pressSlot);
       if (linked && pressSlot < 0 && pressSlot != NO_SLOT) drawHeader();
-    } else if (linked && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
+      return;
+    }
+    int x, y;
+    touchAt(p, x, y);
+    drag(x, y);
+    if (dragging || alerting()) return;
+    if (linked && !holdFired && pressSlot >= 0 && !isButton(tileAt(pressSlot)) && now - pressAt > HOLD_MS) {
       holdFired = true;
       sendTouch(pressSlot, 'm');
     } else if (linked && !holdFired && pressSlot >= 0 && isButton(tileAt(pressSlot)) && tileAt(pressSlot)->hold && now - pressAt > HOLD_MS) {
@@ -1122,6 +1252,11 @@ void readTouch() {
   pressed = false;
   if (!linked) return;
   if (pressSlot == NO_SLOT) return;
+  int way = holdFired ? 0 : swiped();
+  if (way) {
+    pc->println(way > 0 ? "TAB" : "BACK");
+    holdFired = true;   // so whatever it started on only draws itself again
+  }
   if (pressSlot == NEXT_SLOT || pressSlot == BACK_SLOT) {
     if (!holdFired) pc->println(pressSlot == NEXT_SLOT ? "TAB" : "BACK");
     drawHeader();
@@ -1209,6 +1344,13 @@ void loop() {
   }
   readTouch();
   now = millis();
+  if (alerting() && awake && !alert.steady && now - alertAt < ALERT_FLASH_MS + ALERT_BLINK_MS) {
+    bool lit = now - alertAt < ALERT_FLASH_MS && (now - alertAt) / ALERT_BLINK_MS % 2 == 0;
+    if (lit != alertLit) {
+      alertLit = lit;
+      drawAlert();
+    }
+  }
   if (iconAsked[0] && now - iconAskedAt > 1500) askIcon();
   if (picKey[0] && now - picAskedAt > 1500) {
     picAskedAt = now;

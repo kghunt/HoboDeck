@@ -3,16 +3,21 @@ import re
 import threading
 import time
 
+from . import alerts as al
 from . import extras as ex
-from . import firmware, icons, keys, pictures, services, steam, system, tiles
+from . import epic, firmware, icons, keys, packs, pictures, push, servers, services, steam, system, tiles
 from .audio import Audio, CallAudio, step
 from .deck import Decks, View
 from .discord import Discord
+from .fps import Fps
+from .gamedata import GameData
+from .lights import Lights
 from .obs import Obs
-from .sounds import SoundBoard
+from .sounds import SoundBoard, beep
 from .util import field, log, spawn, why
 
-SERVICES = ("playing", "weather", "calendar", "ha", "twitch", "steam")
+SERVICES = ("playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "server", "fps", "gamedata", "light", "pack")
+FLASH = 1.5      # seconds that a tile shows what holding it or a double tap has just done
 
 
 def call_buttons(people, game, mic, whisper, app):
@@ -62,24 +67,38 @@ class Engine:
         self.obs = Obs(config)
         self.games = system.Games(config, self.audio, lambda game: self.steam.name(game))
         self.steam = steam.Steam(lambda: self.games.steam)
+        self.epic, self.servers = epic.Epic(config), servers.Servers(lambda: self.games.current)
+        self.fps, self.data = Fps(), GameData(lambda: self.games.current)
+        self.lights, self.packs = Lights(config), packs.Packs(config)
         self.playing, self.weather = services.NowPlaying(), services.Weather()
         self.calendar, self.home, self.twitch = services.Calendar(config), services.HomeAssistant(config), services.Twitch(config)
         self.board = SoundBoard(config, self.call, self.decks.refresh)
         self.stats, self.pinger = system.Stats(), system.Pinger()
         self.extras = ex.Extras(self.audio, self.board, self.act)
+        self.alerts, self.self_acting = al.Alerts(self.decks.refresh, lambda: spawn(beep)), al.SelfActing()
+        self.pushed = None                       # hears alerts from other programs
+        self.alerts.cpu, self.alerts.gpu = lambda: self.stats.cpu_temp, lambda: self.stats.gpu_temp
+        self.alerts.holds, self.alerts.events, self.alerts.stream = self.holds, self.calendar.coming, self.obs.live
+        self.discord.wants_notes = lambda: any(r["On"] and r["Kind"] == "dm" for r in config["Alerts"])
+        self.discord.notified = lambda channel, title, body: self.alerts.message(config["Alerts"], channel, title, body)
+        self.waiting = []               # what smart tiles acting by themselves could not do yet; only used by _act_alone
         self.views = {}                 # by deck id
         self.notes = {}                 # by tile id: what to show for a moment, and until when
+        self.flashes = {}               # by tile id: (the tile it stands in for, that one's id, until when)
         self.gate = threading.RLock()
         self.old_firmware = lambda deck: None   # the window sets this, to offer an update
         self.decks.hello, self.decks.connected = self._hello, self._connected
         self.decks.touched, self.decks.render = self._touched, self.render
+        self.decks.paired, self.decks.moved = config.paired, config.moved
         self.discord.changed, self.discord.speaking_changed = self.decks.refresh, self.decks.speaking
 
     def start(self):
-        for work in (self._poll_sound, self._poll_tiles, self._poll_apps):
+        self.pushed = push.Listener(self._pushed)
+        for work in (self._poll_sound, self._poll_tiles, self._poll_apps, self._poll_alerts):
             spawn(work, name=work.__name__)
         self.decks.start()
         if not self.demo:
+            self.pushed.start()
             self.obs.start()
             if self.discord_needed():
                 self.discord.start()
@@ -89,6 +108,8 @@ class Engine:
             spawn(keys.prepare)
 
     def stop(self):
+        if self.pushed:
+            self.pushed.stop()
         self.decks.stop()
         self.board.stop_all()
         self.call.stop()
@@ -102,7 +123,7 @@ class Engine:
 
     def discord_needed(self):
         c = self.config
-        return c.discord_ready and (any(p["Discord"] for p in c["Profiles"]) or any(t["Kind"] in ("whisper", "dmic", "callmenu") or tiles.looks_at(t) in ("call", "dmic") for t in tiles.every_tile(c["Pages"])))
+        return c.discord_ready and (any(r["On"] and r["Kind"] == "dm" or al.looks_at(r) in ("call", "dmic") for r in c["Alerts"]) or any(p["Discord"] for p in c["Profiles"]) or any(t["Kind"] in ("whisper", "dmic", "callmenu") or tiles.looks_at(t) in ("call", "dmic") for t in tiles.every_tile(c["Pages"])))
 
     # ---- Decks ----
 
@@ -150,6 +171,7 @@ class Engine:
             self.extras.swap(a + more, b + more)
             with self.gate:
                 ex.swap(self.notes, a + more, b + more)
+                ex.swap(self.flashes, a + more, b + more)
         with self.gate:
             for v in self.views.values():
                 if v.sub in (a, b):
@@ -220,6 +242,12 @@ class Engine:
         return k_line(slot, kind, tiles.default_label(tiles.new_tile(kind)), detail=detail, colour=tiles.COLOUR[kind], lit=lit)
 
     def render(self, deck):
+        """The page, with any alert over it."""
+        lines = self._render_page(deck)
+        a = self.alerts.now() if deck.view.firmware >= al.SINCE else None
+        return lines[:-1] + [al.line(a), lines[-1]] if a else lines
+
+    def _render_page(self, deck):
         view = deck.view
         screen = self.config.screen_line(view.id)
         offset, pages = self.pages_of(view)
@@ -253,6 +281,17 @@ class Engine:
         return out + ["END"]
 
     def _tile_line(self, view, tile, slot, t):
+        """A square's tile, or for a moment the one that its hold or double tap stands for, so nobody has to remember which that was."""
+        with self.gate:
+            f = self.flashes.get(tile)
+            if f and time.monotonic() >= f[2]:
+                f = self.flashes.pop(tile) and None
+        marks = [int(bool(t[k]) and tiles.can_hold(t["Kind"])) for k in ("Hold", "Double")]
+        if f:
+            return self._line(view, tile, slot, {**f[0], "Colour": t["Colour"], "Icon": f[0]["Icon"] or "auto"}, marks, f[1], True)
+        return self._line(view, tile, slot, t, marks, tile, False)
+
+    def _line(self, view, tile, slot, t, marks, acts, flash):
         kind, arg, own = t["Kind"], t["Arg"], not t["Label"].strip()   # own: it has no label of the user's
         label, colour = tiles.label(t), t["Colour"]
         if kind == "appvol":
@@ -270,10 +309,14 @@ class Engine:
             # The volume number: 1, and 2 while muted, 4 when it goes up to 200%.
             return k_line(slot, tile, label, "MUTE" if muted else "%d%%" % level, bar=level, colour=colour, volume=1 + 2 * muted + 4 * mic)
         try:
-            v = self._describe(view, tile, t, own)
+            v = self._describe(view, acts, t, own)
         except Exception as e:
             log("tile %s: %s: %s" % (kind, type(e).__name__, e))
             v = ex.TileView(detail="Failed")
+        if flash:
+            v.value = "" if v.value == "--" else v.value
+            v.detail = "" if v.detail == "Loading" else v.detail
+            v.lit = v.lit or not v.detail       # with no on or off to tell, just stand out
         icon = icons.resolve(t)
         full = pictures.key(icon) if pictures.full(icon) and view.firmware >= pictures.SINCE else ""
         if full:
@@ -287,8 +330,7 @@ class Engine:
             elif note:
                 del self.notes[tile]
         picture = None if full else v.icon if v.icon and t["Icon"] == "auto" else icons.get(icon)
-        return k_line(slot, tile, v.label or label, v.value, v.detail, v.bar, colour, v.lit, 0, full or (picture.key if picture else ""), bool(t["Hold"]) and tiles.can_hold(kind),
-                      bool(t["Double"]) and tiles.can_hold(kind))
+        return k_line(slot, tile, v.label or label, v.value, v.detail, v.bar, colour, v.lit, 0, full or (picture.key if picture else ""), *marks)
 
     def _describe(self, view, tile, t, own):
         kind, arg, s, V = t["Kind"], t["Arg"], self.stats, ex.TileView
@@ -300,8 +342,12 @@ class Engine:
             return V("%d%s" % (round(n), " C" if kind in ("gtemp", "ctemp") else "%"), "%s / %d GB" % (gb(used[0]), round(used[1])) if used else "", min(100, round(n)))
         if kind in ex.KINDS:
             return self.extras.describe(tile, t)
-        if kind == "steam":
-            return self.steam.describe(arg, own)
+        if kind in ("steam", "epic", "server", "pack"):
+            return {"steam": self.steam, "epic": self.epic, "server": self.servers, "pack": self.packs}[kind].describe(arg, own)
+        if kind == "fps":
+            return self.fps.describe(arg, self.games.current is not None)
+        if kind in ("gamedata", "light"):
+            return (self.data if kind == "gamedata" else self.lights).describe(arg)
         if kind == "calendar":
             return self.calendar.describe(arg, own)
         if kind == "playing":
@@ -317,6 +363,8 @@ class Engine:
             if kind == "callmenu" and self._channel() is None:
                 return V(detail="Not in a call", lit=lit)
             return V(detail="Tap to close" if lit else "%d in call" % len(self._people()) if kind == "callmenu" else "", lit=lit)
+        if kind == "obshealth":
+            return self.obs.health(arg)
         if kind == "obs":
             detail, lit = self.obs.describe(arg)
             return V(detail=detail, lit=lit, icon=icons.muted(kind, lit and arg.startswith("mute|")))
@@ -353,6 +401,8 @@ class Engine:
         try:
             if tile == "tab":
                 self._go(view, "prev" if action == "b" else "")
+            elif tile.startswith("alert:"):
+                self._tap_alert(view, tile[6:], action)
             elif re.fullmatch(r"p\d+s\d(k\d)?", tile):
                 self._run_tile(view, tile, action)
             elif tile == "app":
@@ -408,7 +458,8 @@ class Engine:
             if not t["Hold"]:
                 return
             t, tile = t["Hold"], tile + "h"
-        elif action == "d":
+        twice = action == "d"
+        if twice:
             if not t["Double"]:
                 return
             t, tile = t["Double"], tile + "d"
@@ -428,11 +479,25 @@ class Engine:
         elif kind in ("callmic", "callsnd"):
             spawn(self._then_refresh, self.call.tap, kind == "callmic", action)
         elif self._tappable(t):
-            if (kind == "obs" and self.obs.asks(tile, arg)) or (kind == "steam" and self.steam.asks(tile, arg, held)):
+            if self._asks(t, tile, held):
                 menu = None   # stay open for the second tap
+            if held or twice:
+                self._show_done(menu or shown, tile, t)
             if menu and view.sub == menu:
                 view.sub = None
-            spawn(self._tap, t, tile, menu or shown, held, name="tile")
+            spawn(self._tap, t, tile, menu or shown, held, twice, name="tile")
+
+    def _show_done(self, shown, tile, does):
+        with self.gate:
+            self.flashes[shown] = (does, tile, time.monotonic() + FLASH)
+        back = threading.Timer(FLASH + 0.03, self.decks.refresh)
+        back.daemon = True
+        back.start()
+
+    def _asks(self, t, tile, held=False):
+        """Would this only ask for a second tap?"""
+        return (t["Kind"] == "obs" and self.obs.asks(tile, t["Arg"])) or (t["Kind"] == "steam" and self.steam.asks(tile, t["Arg"], held)) \
+            or (t["Kind"] == "epic" and self.epic.asks(tile, t["Arg"], held)) or (t["Kind"] == "server" and self.servers.asks(tile))
 
     def holds(self, arg):
         """Is a smart tile's If true now?"""
@@ -462,11 +527,11 @@ class Engine:
         kind, arg = t["Kind"], t["Arg"]
         if kind in ex.KINDS:
             return kind in ex.TAPPABLE
-        return {"ha": services.HomeAssistant.tappable, "twitch": services.Twitch.tappable, "steam": steam.tappable}.get(
-            kind, lambda a: kind not in ("", "ping", "fan", "weather", "calendar") + tiles.STATS)(arg)
+        return {"ha": services.HomeAssistant.tappable, "twitch": services.Twitch.tappable, "steam": steam.tappable, "epic": steam.tappable, "pack": packs.tappable}.get(
+            kind, lambda a: kind not in ("", "ping", "fan", "weather", "calendar", "obshealth", "fps", "gamedata") + tiles.STATS)(arg)
 
-    def _tap(self, t, tile, shown, held):
-        kind = t["Kind"]
+    def _tap(self, t, tile, shown, held, twice=False):
+        kind, game = t["Kind"], self.epic if t["Kind"] == "epic" else self.steam if t["Kind"] == "steam" else None
         log("tile " + kind)
         try:
             note = self._do(t, tile, held)
@@ -475,22 +540,25 @@ class Engine:
             log("tile %s failed: %s: %s" % (kind, type(e).__name__, e))
         if note and held:
             note = note.replace("Tap again", "Hold again")
+        if note and twice:
+            note = note.replace("Tap again to", "Double-tap to")
         with self.gate:
             self.notes.pop(shown, None)   # such as "Tap again", now that it has been
             if note:
-                self.notes[shown] = (note, time.monotonic() + (steam.ASK_FOR if kind == "steam" and " again to " in note else 3 if " again to " in note else 2))
+                asks = re.search(" again to |Double-tap to ", note)
+                self.notes[shown] = (note, time.monotonic() + (2 if not asks else steam.ASK_FOR if game else servers.ASK_FOR if kind == "server" else 3))
         self.decks.refresh()
-        if kind == "steam" and note == "Closing":
-            self._see_it_close(shown, held)
+        if game and note == "Closing":
+            self._see_it_close(game, shown, held, twice)
 
-    def _see_it_close(self, shown, held, seconds=8):
+    def _see_it_close(self, game, shown, held, twice=False, seconds=8):
         """Some games take their time, and some ignore being asked: say so, as the next try forces them."""
         end = time.monotonic() + seconds
-        while self.steam.still_open() and time.monotonic() < end:
+        while game.still_open() and time.monotonic() < end:
             time.sleep(0.5)
-        left = self.steam.still_open()
-        log("steam: the game " + ("is still open" if left else "has closed"))
-        note, lasts = ("Hold to force it" if held else "Tap to force it", steam.FORCE_FOR - 10) if left else ("Closed", 2)
+        left = game.still_open()
+        log("the game " + ("is still open" if left else "has closed"))
+        note, lasts = ("Hold to force it" if held else "Double-tap to force" if twice else "Tap to force it", steam.FORCE_FOR - 10) if left else ("Closed", 2)
         with self.gate:
             self.notes[shown] = (note, time.monotonic() + lasts)
         self.decks.refresh()
@@ -502,8 +570,12 @@ class Engine:
             return self._tap_discord(kind)
         if kind in ex.KINDS:
             return self.extras.tap(tile, t)
-        if kind == "steam":
-            return self.steam.tap(tile, arg, held)
+        if kind in ("steam", "epic"):
+            return (self.steam if kind == "steam" else self.epic).tap(tile, arg, held)
+        if kind == "server":
+            return self.servers.tap(tile, arg)
+        if kind in ("light", "pack"):
+            return (self.lights if kind == "light" else self.packs).tap(arg)
         if kind == "obs":
             return self.obs.tap(tile, arg)
         if kind == "ha":
@@ -549,6 +621,147 @@ class Engine:
             self.discord.toggle_whisper()
         return None
 
+    # ---- Alerts ----
+
+    def _pushed(self, p, seconds):
+        """An alert another program sent."""
+        now = self.decks.now()
+        if not now:
+            raise ValueError("No deck is connected")
+        if not any(d.version >= al.SINCE for d in now):
+            raise ValueError("The deck needs newer firmware")
+        return self.alerts.raise_(push.rule(p), p["Title"], p["Text"], None, seconds)
+
+    def _tap_alert(self, view, key, action):
+        i = int(action) - 1 if action.isdigit() else -1
+        a = self.alerts.dismiss(key, i)
+        if not a or not 0 <= i < len(a["rule"]["Buttons"]):
+            return
+        b = a["rule"]["Buttons"][i]
+        log("alert button " + b["Kind"])
+        if b["Kind"] == "page":
+            self._go(view, b["Arg"])
+        elif b["Kind"] != "answer":     # that one is for the program that sent it
+            spawn(self._do_alert, b, a, "alert%s%d" % (a["rule"]["Id"], i))
+
+    def _do_alert(self, b, a, tile):
+        problem = None
+        try:
+            if b["Kind"] == "reply":
+                problem = al.reply(self.discord, system, keys, a["channel"], b["Arg"])
+            else:
+                if b["Kind"] == "smart":
+                    b = b["Sub"][0 if self.holds(b["Arg"]) else 1]
+                if self._asks(b, tile):     # going live and closing a game still ask, and there is nothing left here to ask on
+                    problem = "That needs its own tile, as it asks first"
+                elif b["Kind"]:
+                    note = self._do(b, tile)
+                    problem = note if note == "Failed" else None
+        except Exception as e:
+            log("alert button failed: %s: %s" % (type(e).__name__, e))
+            problem = why(e)
+        if problem:
+            log("alert button: " + problem)
+            self.alerts.note("That did not work", problem, 8)
+        self.decks.refresh()
+
+    def _poll_alerts(self):
+        """Looks for things to tell of, and does what smart tiles set to act by themselves should."""
+        shown = None
+        while True:
+            time.sleep(1)
+            try:
+                rules = self.config["Alerts"]
+                self.alerts.check(rules)
+                self.extras.announced = any(r["On"] and r["Kind"] == "countdown" for r in rules)
+                if self.extras.announced:
+                    for name in self.extras.just_done():
+                        self.alerts.countdown_done(rules, name)
+                a = self.alerts.now()       # one that has run out leaves the screen
+                if shown != (a and a["key"]):
+                    shown = a and a["key"]
+                    self.decks.refresh()
+                self._act_alone(time.monotonic())
+            except Exception as e:
+                log("alerts: %s: %s" % (type(e).__name__, e))
+
+    # ---- Smart tiles set to act by themselves, on the pages of the decks connected now ----
+
+    def _act_alone(self, now):
+        pages = {i: p for d in self.decks.now() for i, p in self.pages_of(d.view)[1]}
+        seen = set()
+        for i, p in pages.items():
+            for s, t in enumerate(p["Tiles"]):
+                self._look_at("p%ds%d" % (i, s), t, seen, now)
+                for k, inner in enumerate(t["Sub"] or [] if t["Kind"] == "submenu" else []):
+                    self._look_at("p%ds%dk%d" % (i, s, k), inner, seen, now)
+        self.self_acting.keep(seen)
+        self.waiting = [w for w in self.waiting if now < w["until"] and not self._try_alone(w)]
+
+    def _look_at(self, tile, t, seen, now):
+        if t["Kind"] != "smart" or not t["Auto"]:
+            return
+        key = repr((tile, t["Arg"], [(x["Kind"], x["Arg"], x["Flip"]) for x in t["Sub"]]))
+        seen.add(key)
+        yes, stopped = self.self_acting.look(key, bool(self.holds(t["Arg"])), now)
+        if stopped:
+            log("a smart tile kept changing, so it has stopped acting by itself")
+            self.alerts.note(tiles.label(t), "It kept setting itself off, so it no longer acts by itself. Change it, or restart HoboDeck.", 300)
+        if yes is None:
+            return
+        self.waiting = [w for w in self.waiting if w["of"] != tile]     # the other part no longer matters
+        does = t["Sub"][0 if yes else 1]
+        if not does["Kind"]:
+            return
+        log("smart tile by itself: %s %s, %s" % (tiles.looks_at(t), "yes" if yes else "no", does["Kind"]))
+        w = {"of": tile, "tile": tile + ("at" if yes else "ae"), "does": does, "on": yes != does["Flip"], "until": now + 30}
+        if not self._try_alone(w):
+            self.waiting.append(w)      # such as OBS, still starting
+
+    def _try_alone(self, w):
+        """False if it should be tried again shortly."""
+        t = w["does"]
+        if not al.alone(t):
+            return True
+        if t["Kind"] == "page":
+            page = int(re.match(r"p(\d+)", w["of"]).group(1))
+            for d in self.decks.now():
+                if page in [i for i, _ in self.pages_of(d.view)[1]]:
+                    self._go(d.view, t["Arg"])
+                    d.refresh()
+            return True
+        if al.switches(t):
+            on = self._is_on(t)
+            if on is None:
+                return False
+            if on == w["on"]:
+                return True     # it is that way already
+        if not self._asks(t, w["tile"]):    # nobody is there to answer
+            spawn(self._do_alone, t, w["tile"])
+        return True
+
+    def _do_alone(self, t, tile):
+        try:
+            self._do(t, tile)
+        except Exception as e:
+            log("smart tile by itself failed: %s: %s" % (type(e).__name__, e))
+        self.decks.refresh()
+
+    def _is_on(self, t):
+        """Whether something with an on and an off is on now, or None while that is not known."""
+        kind, arg = t["Kind"], t["Arg"]
+        if kind in ("mute", "mic"):
+            return self.audio.muted(kind == "mic")
+        if kind == "dmic":
+            return self.demo_muted if self.demo else self.discord.self_muted
+        if kind == "whisper":
+            return self._whispering()
+        if kind == "calllive":
+            return self.call.on
+        if kind == "obs":
+            return bool(self.obs.describe(arg)[1]) if self.obs.state is not None else None
+        return self.home.on(arg) if kind == "ha" else self.lights.on(arg) if kind == "light" else None
+
     # ---- Keeping up to date ----
 
     def _poll_sound(self):
@@ -561,9 +774,10 @@ class Engine:
             time.sleep(1.5)
 
     def _poll_tiles(self):
-        """Keeps custom pages current: readings every second, and lit buttons such as the mic."""
+        """Keeps custom pages current: readings every second, lit buttons such as the mic, and a game's own figures as they come."""
+        quick, sampled = False, -1000
         while True:
-            time.sleep(1)
+            time.sleep(0.25 if quick else 1)
             try:
                 kinds, on = set(), []
                 for d in self.decks.now():
@@ -571,6 +785,15 @@ class Engine:
                     if active:
                         on.append(d)
                         kinds |= {t["Kind"] for _, t in self._squares(d.view, *active)}
+                kinds |= {r["Kind"] for r in self.config["Alerts"] if r["On"] and r["Kind"] in ("ctemp", "gtemp")}
+                quick = "gamedata" in kinds and self.data.now() is not None
+                if "fps" in kinds:
+                    self.fps.sample()
+                if time.monotonic() - sampled < 0.95:
+                    for d in on:
+                        d.refresh()
+                    continue
+                sampled = time.monotonic()
                 if kinds & set(tiles.STATS):
                     self.stats.sample(kinds)
                 if "net" in kinds:
@@ -589,7 +812,8 @@ class Engine:
                 if not decks or not any(p["Games"].strip() for p in self.config["Pages"]):
                     continue
                 g = self.games.current
-                names = [system.front_app(), g["exe"] if g else None, g["name"] if g else None, self.steam.now_playing()]
+                names = [system.front_app(), g["exe"] if g else None, g["name"] if g else None, self.steam.now_playing(),
+                         self.epic.now_playing() if any(epic.MARK in p["Games"] for p in self.config["Pages"]) else None]
                 if (names[0] or "").startswith("hobodeck"):
                     continue   # setting HoboDeck up should not change the page being set up
                 for d in decks:

@@ -323,9 +323,9 @@ namespace HoboDeck
         static int Score(HelpTopic t, string[] words)
         {
             string title = t.Title.ToLowerInvariant(), body = t.Body.ToLowerInvariant(), phrase = string.Join(" ", words);
-            // A row of a table named after it explains it.
-            bool row = Regex.IsMatch(body, @"^\| \*\*[^|]*(?<!\w)" + Regex.Escape(phrase), RegexOptions.Multiline);
-            return (row ? 15 : 0) + words.Count(title.Contains) * 20 + (title == phrase ? 100 : 0) + Regex.Matches(body, @"(?<!\w)" + Regex.Escape(phrase)).Count * 3;
+            // A row of a table named after it explains it, best of all one whose name begins with it.
+            bool row = Regex.IsMatch(body, @"^\| \*\*[^|]*(?<!\w)" + Regex.Escape(phrase), RegexOptions.Multiline), first = Regex.IsMatch(body, @"^\| \*\*" + Regex.Escape(phrase), RegexOptions.Multiline);
+            return (row ? 15 : 0) + (first ? 10 : 0) + words.Count(title.Contains) * 20 + (title == phrase ? 100 : 0) + Regex.Matches(body, @"(?<!\w)" + Regex.Escape(phrase)).Count * 3;
         }
 
         void ShowPage()

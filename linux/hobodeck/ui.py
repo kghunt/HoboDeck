@@ -1,4 +1,5 @@
-"""The window: Tiles, Settings and Connections. Closing it leaves the deck running."""
+"""The window: Tiles, Alerts, Settings and Connections. Closing it leaves the deck running."""
+import copy
 import json
 import os
 import sys
@@ -10,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
-from . import audio, deck, extras, firmware, icons, keys, pictures, services, sounds, steam, system, tiles, tray, update
+from . import alerts, audio, deck, extras, firmware, icons, keys, pictures, services, sounds, steam, system, tiles, tray, update
 from .util import Trouble, log, spawn, why
 
 APP_ID = "io.github.kghunt.HoboDeck"
@@ -191,6 +192,12 @@ def file_filter(name, *patterns):
     return f
 
 
+def conditions(engine):
+    """What smart tiles and alerts can look at, as (setting, words)."""
+    return tiles.IFS + [("scene|" + s, "OBS is showing: " + s) for s in engine.obs.scenes] \
+        + [("ha|" + a, "On: " + n) for a, n in engine.home.entities() if a.split(".")[0] not in ("sensor", "climate", "scene", "button", "input_button")]
+
+
 def launcher():
     if os.path.abspath(__file__).startswith("/usr/"):
         return "hobodeck"
@@ -215,6 +222,9 @@ def set_autostart(on):
 
 # ---- The window ----
 
+from . import setups
+from .alerts_page import AlertsPage     # which uses the pieces above
+
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, engine):
         super().__init__(application=app, title="HoboDeck", default_width=1120, default_height=720)
@@ -222,6 +232,7 @@ class Window(Adw.ApplicationWindow):
         self.deck, self.page, self.slot, self.inner = None, 0, 0, None   # inner: the button being edited inside a submenu
         self.inside = False                                             # the squares show a submenu's buttons
         self.pages, self.waiting, self.live, self.lists = [], 0, [], None
+        self.past, self.future, self.before, self.typed_at = [], [], None, (None, 0)   # for undo
 
         self.stack = Adw.ViewStack()
         header = Adw.HeaderBar(title_widget=Adw.ViewSwitcherTitle(stack=self.stack, title="HoboDeck"))
@@ -243,6 +254,8 @@ class Window(Adw.ApplicationWindow):
         self.tiles_page = Gtk.Box()
         self.settings_page = Adw.Bin()
         self.stack.add_titled_with_icon(self.tiles_page, "tiles", "Tiles", "view-grid-symbolic")
+        self.alerts_page = AlertsPage(self)
+        self.stack.add_titled_with_icon(self.alerts_page, "alerts", "Alerts", "preferences-system-notifications-symbolic")
         self.stack.add_titled_with_icon(self.settings_page, "settings", "Settings", "emblem-system-symbolic")
         self.stack.add_titled_with_icon(self._connections(), "connections", "Connections", "network-wired-symbolic")
         self._lay_out_tiles()
@@ -250,10 +263,15 @@ class Window(Adw.ApplicationWindow):
         self.timer = GLib.timeout_add(1000, self._tick)
         self.connect("close-request", self._closing)
         self.stack.connect("notify::visible-child-name", lambda *a: self._tick())
+        press = Gtk.ShortcutController(propagation_phase=Gtk.PropagationPhase.CAPTURE)    # before a box being typed in takes them for itself
+        for shortcut, work in (("<Ctrl>z", self.undo), ("<Ctrl>y", self.redo), ("<Ctrl><Shift>z", self.redo)):
+            press.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(shortcut), Gtk.CallbackAction.new(lambda *a, w=work: self._on_tiles() and (w() or True))))
+        self.add_controller(press)
         self._tick()
 
     def _closing(self, *a):
         self.commit()
+        self.alerts_page.commit()
         GLib.source_remove(self.timer)
         self.engine.obs.wanted = False
         self.config.flush()
@@ -262,7 +280,7 @@ class Window(Adw.ApplicationWindow):
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))
 
-    def ask(self, title, text, yes, then, danger=False, extra=None):
+    def ask(self, title, text, yes, then, danger=False, extra=None, show=True):
         d = Adw.MessageDialog(transient_for=self, heading=title, body=text, extra_child=extra)
         d.add_response("no", "Cancel")
         d.add_response("yes", yes)
@@ -270,7 +288,9 @@ class Window(Adw.ApplicationWindow):
         d.set_default_response("yes")
         d.set_close_response("no")
         d.connect("response", lambda _, r: then() if r == "yes" else None)
-        d.present()
+        if show:
+            d.present()
+        return d
 
     def ask_name(self, title, text, yes, then):
         e = Gtk.Entry(text=text, activates_default=True, max_length=22)
@@ -304,6 +324,7 @@ class Window(Adw.ApplicationWindow):
             self._decks_changed()
         for update in self.live:
             update()
+        self.alerts_page.tick()
         e.obs.wanted = self.stack.get_visible_child_name() == "connections" or (self.chosen() or {}).get("Kind") == "obs"
         # Lists that come from elsewhere, such as OBS scenes, may arrive after the editor was drawn.
         if self.lists and self.stack.get_visible_child_name() == "tiles":
@@ -337,6 +358,8 @@ class Window(Adw.ApplicationWindow):
         self.profile = self.config.profile_of(i)
         self.pages = self.config.pages_copy(self.profile)
         if not same:
+            self.past, self.future, self.before = [], [], copy.deepcopy(self.pages)     # undo is for the deck on show
+            self._show_undo()
             self.page = self.slot = 0
             self.inner, self.inside = None, False
         self._draw_pages()
@@ -358,6 +381,11 @@ class Window(Adw.ApplicationWindow):
         files.append(button("Save...", self._save_pages, "flat", tooltip_text="Save pages to a .hobodeck file"))
         self.send_button = button("send-to-symbolic", self._send_page, "flat", tip="Copy or move this page to another deck")
         tools.append(self.send_button)
+        self.undo_button = button("edit-undo-symbolic", self.undo, "flat", tip="Undo (Ctrl+Z)")
+        self.redo_button = button("edit-redo-symbolic", self.redo, "flat", tip="Redo (Ctrl+Y)")
+        back = Gtk.Box(spacing=2, halign=Gtk.Align.END)
+        back.append(self.undo_button)
+        back.append(self.redo_button)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         side.set_size_request(190, -1)
         for w in (Gtk.ScrolledWindow(child=self.page_list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER), tools, files):
@@ -367,6 +395,7 @@ class Window(Adw.ApplicationWindow):
         self._make_squares()
         self.under = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         middle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=20, margin_bottom=20, margin_start=20, margin_end=20, hexpand=True)
+        middle.append(back)
         middle.append(self.no_pages)
         middle.append(self.grid)
         middle.append(self.under)
@@ -384,8 +413,52 @@ class Window(Adw.ApplicationWindow):
             self._save()
 
     def _save(self):
+        self._remember()
         self.config.set_pages(self.profile, self.pages)
         self.engine.pages_changed()
+
+    # ---- Undo ----
+
+    MOST_STEPS = 100
+
+    def _on_tiles(self):
+        return self.stack.get_visible_child_name() == "tiles"
+
+    def _remember(self):
+        """Called with each change. Letters typed one after another in one place are undone together."""
+        if self.pages != self.before:
+            place, now = (self.page, self.slot, self.inner), time.monotonic()
+            typing = isinstance(self.get_focus(), (Gtk.Text, Gtk.TextView))
+            if not (typing and self.past and self.typed_at[0] == place and now - self.typed_at[1] < 1.5):
+                self.past = (self.past + [(self.before, self.page, self.slot)])[-self.MOST_STEPS:]
+            self.typed_at = (place if typing else None, now)
+            self.future = []
+            self.before = copy.deepcopy(self.pages)
+        self._show_undo()
+
+    def _show_undo(self):
+        self.undo_button.set_sensitive(bool(self.past))
+        self.redo_button.set_sensitive(bool(self.future))
+
+    def undo(self):
+        self.commit()
+        self._step(self.past, self.future)
+
+    def redo(self):
+        self.commit()
+        self._step(self.future, self.past)
+
+    def _step(self, from_, to):
+        """Takes a step from one list, leaving the way back in the other."""
+        if not from_:
+            return
+        pages, self.page, self.slot = from_.pop()
+        to.append((self.pages, self.page, self.slot))
+        self.pages, self.before = pages, copy.deepcopy(pages)
+        self.inner, self.inside, self.typed_at = None, False, (None, 0)
+        self._save()
+        self._draw_pages()
+        self._on_deck()
 
     def changed(self, typing=False, squares=True):
         """A tile was changed. While typing the deck waits for a pause, so that half an address is never fetched."""
@@ -572,9 +645,12 @@ class Window(Adw.ApplicationWindow):
             shown = entry("Show with these apps (commas between)", p["Games"], games)
 
             def add_current():
-                g = self.engine.games.current
-                if not g:
+                g, name = self.engine.games.current, self.engine.epic.now_playing()
+                if not g and not name:
                     self.toast("No game is running")
+                elif not g:
+                    if not tiles.plays(p, name):
+                        shown.set_text(", ".join(x for x in (shown.get_text().strip(" ,"), name) if x))
                 elif not tiles.plays(p, g["name"]) and not tiles.plays(p, g["exe"]):
                     shown.set_text(", ".join(x for x in (shown.get_text().strip(" ,"), g["name"].replace(",", "")) if x))
             shown.add_suffix(button("list-add-symbolic", add_current, "flat", tip="Add the game running now"))
@@ -708,6 +784,9 @@ class Window(Adw.ApplicationWindow):
                 self.commit()
                 self.page = len(self.pages)
                 self.slot, self.inner, self.inside = 0, None, False
+                if quiet and quiet.get_active():
+                    for t in alone:
+                        t["Auto"] = False
                 self.pages = tiles.add_pages(self.pages, pages)
                 self.changed(squares=False)
                 self._draw_pages()
@@ -717,7 +796,9 @@ class Window(Adw.ApplicationWindow):
             if acts:
                 shown = "\n".join("\u2022 %s: %s" % (tiles.NAMES[t["Kind"]].split(" (")[0], t["Arg"].strip().replace("\n", "; ")[:90]) for t in acts[:12])
                 text += "\n\nThese tiles run or send things when tapped. Only add them if you trust where the file came from.\n\n" + shown + ("\n...and %d more" % (len(acts) - 12) if len(acts) > 12 else "")
-            self.ask("Add %d page%s?" % (len(pages), "" if len(pages) == 1 else "s"), text, "Add", add)
+            alone = tiles.self_acting(pages)
+            quiet = Gtk.CheckButton(label="Have the %d that act by themselves wait for a tap" % len(alone), active=True) if alone else None
+            self.ask("Add %d page%s?" % (len(pages), "" if len(pages) == 1 else "s"), text, "Add", add, extra=quiet)
         self.choose_file("Open pages", read, file_filter("HoboDeck pages", "*.hobodeck"))
 
     # ---- One tile ----
@@ -858,7 +939,9 @@ class Window(Adw.ApplicationWindow):
         def note(text):
             more.append(label(text, "dim-label", "caption"))
         typed = lambda text: arg(text, True)
-        if kind == "fan":
+        if setups.setting(self, t, g, arg, again, typed, note):
+            pass
+        elif kind == "fan":
             found = system.fans()
             g.add(choice("Fan", found, t["Arg"], arg))
             if not found:
@@ -916,7 +999,10 @@ class Window(Adw.ApplicationWindow):
                 typed(text)
                 check()
             check()
-            more.append(writing(t["Arg"], wrote, 80 if kind == "web" else 120))
+            steps = writing(t["Arg"], wrote, 80 if kind == "web" else 120)
+            more.append(steps)
+            if kind in ("macro", "toggle"):
+                more.append(button("Record keys...", lambda: setups.record(self, t, steps), halign=Gtk.Align.START))
             more.append(wrong)
         elif kind == "sound":
             f = tiles.lines(t["Arg"])[0]
@@ -971,13 +1057,20 @@ class Window(Adw.ApplicationWindow):
                 note("Set up Discord on the Connections page first.")
         elif kind == "smart":
             what, _, detail = t["Arg"].partition("|")
-            now = tiles.IFS + [("scene|" + s, "OBS is showing: " + s) for s in e.obs.scenes] \
-                + [("ha|" + a, "On: " + n) for a, n in e.home.entities() if a.split(".")[0] not in ("sensor", "climate", "scene", "button", "input_button")]
             typed_in = what in ("app", "front", "time")
-            g.add(choice("If", [(t["Arg"] if typed_in and a.split("|")[0] == what else a, n) for a, n in now], t["Arg"], again))
+            g.add(choice("If", [(t["Arg"] if typed_in and a.split("|")[0] == what else a, n) for a, n in conditions(e)], t["Arg"], again))
             if typed_in:
                 g.add(entry("Between, such as 18:00-23:00" if what == "time" else "Its program, such as obs", detail, lambda text: typed(what + "|" + text.strip())))
-            note("Checked each time you tap. The tile shows what a tap would do now, and is lit while the If is true.")
+            alone = t is self.chosen()      # one that is held or tapped twice for waits to be asked
+
+            def act(on):
+                t["Auto"] = on
+                again(t["Arg"])
+            if alone:
+                g.add(switch("Also act by itself", t["Auto"], act))
+            note("Does Then as soon as this becomes true, and Otherwise when it stops, while the deck is connected. Things with an on and an off are turned on by Then and off by "
+                 "Otherwise. A tap still works. Going live and closing games always need a tap." if t["Auto"] and alone else
+                 "Checked each time you tap. The tile shows what a tap would do now, and is lit while the If is true.")
             for i, title in enumerate(("Then", "Otherwise")):
                 def does(k, i=i):
                     t["Sub"][i] = tiles.new_tile(k)
@@ -987,6 +1080,11 @@ class Window(Adw.ApplicationWindow):
                 more.append(part)
                 if t["Sub"][i]["Kind"]:
                     more += self._setting(t["Sub"][i], part)
+                if t["Auto"] and alone and alerts.switches(t["Sub"][i]):
+                    def flip(on, i=i):
+                        t["Sub"][i]["Flip"] = on
+                        self.changed()
+                    part.add(switch("By itself, turn it " + ("off, not on" if i == 0 else "on, not off"), t["Sub"][i]["Flip"], flip))
         elif kind == "obs":
             get = lambda: (list(e.obs.scenes), list(e.obs.inputs))
             scenes, inputs = get()
@@ -994,6 +1092,9 @@ class Window(Adw.ApplicationWindow):
             if not scenes:
                 note("Your scenes and audio sources are listed while OBS is connected. See Connections.")
             self.lists = (get, (scenes, inputs))
+        elif kind == "obshealth":
+            g.add(choice("Show", [(k, n) for k, n, _ in tiles.OBS_HEALTH], t["Arg"], arg))
+            note("Lights up when something is wrong, and says whether it is your internet, the encoder or the graphics card. Works while recording too.")
         elif kind in ("calllive", "callmic", "callsnd"):
             note("Sends your microphone and sound tiles into a call together. In the call app, choose \u201cHoboDeck-microphone\u201d as the microphone.")
         elif kind == "weather":
@@ -1047,8 +1148,9 @@ class Window(Adw.ApplicationWindow):
             if what in ("game", "close", "players"):
                 games = ["%s|%s" % (x["id"], x["name"].replace("|", " ")) for x in e.steam.list() or []]
                 now = t["Arg"].partition("|")[2]
+                pick = setups._pick_game(self, t, arg, again)
                 g.add(choice("Game", ([("", "The one being played")] if what != "game" else []) + [(x, x.split("|", 1)[1]) for x in games], now,
-                             lambda x: arg(what + ("|" + x if x else ""))))
+                             lambda x: pick(what + ("|" + x if x else ""))))
                 self.lists = (lambda: len(e.steam.list() or []), len(games))
                 if not steam.root():
                     note("Steam was not found on this PC.")
@@ -1075,7 +1177,7 @@ class Window(Adw.ApplicationWindow):
                 c.change_screen(i, Name=text.strip())
             names = [("", "The one marked on the Tiles page")] + ([("discord", "Discord")] if c.discord_ready else []) + [("go|" + p["Name"], p["Name"]) for p in self.pages]
             page.add(group("Deck", entry("Name", s["Name"], called), choice("Page to start on", names, s["Start"], lambda v: c.change_screen(i, Start=v)),
-                           switch("Follow my apps and games", s["FollowApps"], lambda on: c.change_screen(i, FollowApps=on), "Pages set to show with an app do so by themselves.")))
+                           switch("Follow my apps and games", s["FollowApps"], lambda on: c.change_screen(i, FollowApps=on), "Pages set to show with an app do so by themselves."), setups.wifi_row(self, i)))
             page.add(group("Screen",
                            choice("Way up", [(1, "Landscape"), (3, "Landscape, other way up"), (0, "Portrait"), (2, "Portrait, other way up")], s["Rotation"], lambda v: screen(Rotation=v)),
                            slider("Brightness", s["Brightness"], 5, 100, lambda v: screen(Brightness=v)),
@@ -1134,12 +1236,12 @@ class Window(Adw.ApplicationWindow):
     def _install(self):
         """New firmware, over USB for a deck and through the bootloader for a new board."""
         _, image = firmware.load()
-        ports = deck.candidates()
+        decks = {d.port: d for d in self.engine.decks.now()}
+        ports = deck.candidates() + [p for p, d in decks.items() if d.on_wifi]
         if not ports:
             self.toast("No board is plugged in")
             return
-        decks = {d.port: d for d in self.engine.decks.now()}
-        names = [(p, (self.deck_name(decks[p].view.id) if p in decks else "New board") + " on " + p) for p in ports]
+        names = [(p, (self.deck_name(decks[p].view.id) if p in decks else "New board") + " on " + (decks[p].where if p in decks else p)) for p in ports]
         mine = self.engine.decks.by_id(self.deck) if self.deck else None
         chosen = {"port": mine.port if mine else ports[0]}
         w = Adw.Window(transient_for=self, modal=True, title="Install firmware", default_width=460)
@@ -1169,8 +1271,10 @@ class Window(Adw.ApplicationWindow):
                 GLib.idle_add(lambda: bar.set_fraction(n / 100) and False)
 
             def work():
-                if d and d.version >= deck.UPDATE_SINCE and deck.update_over_usb(port, image, progress):
+                if d and d.version >= deck.UPDATE_SINCE and deck.update(self.engine.decks.open(port), image, progress):
                     return True
+                if d and d.on_wifi:
+                    raise Trouble("The deck did not take the update. Plug it into this PC and try again.")
                 GLib.idle_add(lambda: self._pulse(bar) and False)
                 firmware.install_first(port, image, say)
                 return True
@@ -1265,6 +1369,8 @@ class Window(Adw.ApplicationWindow):
         page.add(group("OBS", self._status(lambda: e.obs.status), host, password, row("Connect", button("Connect", obs)),
                        subtitle="In OBS, open Tools > WebSocket Server Settings, turn the server on and copy its password."))
 
+        page.add(setups.lights_groups(self))
+
         # Home Assistant
         address = entry("Address, such as homeassistant.local", c["HaHost"], lambda x: None)
         token = secret_row("Long-lived access token", "ha")
@@ -1341,6 +1447,9 @@ class Window(Adw.ApplicationWindow):
             e.calendar.latest.forget()
         page.add(group("Calendar", self._status(e.calendar.status), where, row("Save", button("Save", calendar), subtitle="Saving it empty removes the calendars."),
                        subtitle="Use the private iCal address: in Google Calendar, a calendar's Settings > Secret address in iCal format."))
+        page.add(setups.packs_group(self))
+        for g in setups.games_groups(self):
+            page.add(g)
         return page
 
 
@@ -1421,7 +1530,7 @@ class App(Adw.Application):
         if e.games.current:
             yield "Playing " + e.games.current["name"], None
         yield None
-        for name in ("Tiles", "Settings", "Connections"):
+        for name in ("Tiles", "Alerts", "Settings", "Connections"):
             yield name + "...", lambda n=name.lower(): self._show(n)
         if any(d.version < firmware.load()[0] for d in decks):
             yield "Update the deck's firmware...", self._update
