@@ -587,7 +587,7 @@ tiles suits them all. These games offer the figures to other programs themselves
 | Game | Shows | Setting up |
 | --- | --- | --- |
 | **Counter-Strike 2** | Health, armour, ammo, money, kills and deaths, and the score, lit once the bomb is planted | Click **Set up games...**, then **Add to CS2**, and restart the game |
-| **Euro Truck Simulator 2**, **American Truck Simulator** | Speed, gear, revs, fuel, speed limit, distance left and time until rest | Needs the free [scs-sdk-plugin](https://github.com/RenCloud/scs-sdk-plugin/releases), made by others: put its 64-bit `scs-telemetry.dll` in the game's `bin\win_x64\plugins` folder |
+| **Euro Truck Simulator 2**, **American Truck Simulator** | Speed, gear, revs, fuel, speed limit, distance left and time until rest | Needs the free [scs-sdk-plugin](https://github.com/RenCloud/scs-sdk-plugin/releases), made by others: put its 64-bit `scs-telemetry.dll` in the game's `bin\win_x64\plugins` folder. To find it in Steam, right-click the game and choose **Manage > Browse local files**. Make the `plugins` folder if it is not there |
 | **Forza Horizon**, **Forza Motorsport** | Speed, gear, revs, fuel and position | In the game's settings, turn on **Data Out** to `127.0.0.1`, port `47801`. In Motorsport, choose the **Dash** format |
 | **BeamNG.drive**, **Live for Speed** | Speed, gear, revs and fuel | Turn on **OutGauge** to `127.0.0.1`, port `47801` |
 | **Assetto Corsa**, **Assetto Corsa Competizione** | Speed, gear, revs and fuel | Nothing |
@@ -655,7 +655,7 @@ game is being played, then goes back to the page you were on (unless you changed
 
 ### Ready-made pages
 
-HoboDeck has pages ready to add for Autodesk Fusion (on Windows), Google Chrome, OBS Studio, SolidCraft and Visual Studio Code, and one for [Prusa printers](#prusa-printers). Each comes up by itself while its app is in front.
+HoboDeck has pages ready to add for Autodesk Fusion (on Windows), Euro Truck Simulator 2, Google Chrome, OBS Studio, SolidCraft and Visual Studio Code, and one for [Prusa printers](#prusa-printers). Each comes up by itself while its app is in front.
 
 1. On the **Tiles** tab, click **Open... > Ready-made pages...** under the list of pages. On Linux the button is **Ready-made pages...**
 2. Choose the app. You see what every tile does, such as *Extrude: E*.

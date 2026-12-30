@@ -8,6 +8,7 @@ tile does before you add it. After that it is your own page: change what you lik
 | Page | For | What is on it |
 |---|---|---|
 | **Autodesk Fusion** | Windows | Extrude, Press Pull, Fillet, Hole, the sketch tools, Joint, Move, Measure |
+| **Euro Truck Simulator 2** | Windows, Linux | Speed and limit, distance left, time until rest, fuel, gear, and the lights, wipers, beacon and cruise control. Needs a [free plugin](https://github.com/kghunt/HoboDeck/blob/main/README.md#game-data) |
 | **Google Chrome** | Windows, Linux | Back, forward, tabs, reload, find, downloads and Chrome's volume |
 | **OBS Studio** | Windows, Linux | Stream, record, pause, replay buffer, save replay and stream health |
 | **Prusa printer** | Windows, Linux | Progress, end time, time so far, temperatures and the print's name. Needs HoboDeck 1.38 or later |

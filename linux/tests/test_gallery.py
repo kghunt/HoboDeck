@@ -42,7 +42,7 @@ class Gallery(unittest.TestCase):
                     if t["Kind"] == "pack":
                         self.assertIn(packs.tile_in(t["Arg"]), known)
                         continue
-                    self.assertIn(t["Kind"], ("keys", "submenu", "obs", "obshealth", "appvol", "gamevol", "media", "page"), entry["File"])
+                    self.assertIn(t["Kind"], ("keys", "submenu", "obs", "obshealth", "appvol", "gamevol", "media", "page", "gamedata"), entry["File"])
                     self.assertLessEqual(len(t["Label"]), 22)
                     if t["Kind"] == "keys":
                         self.assertTrue(keys.parse(t["Arg"]), t["Arg"])
@@ -50,7 +50,7 @@ class Gallery(unittest.TestCase):
                         self.assertIn(t["Icon"][2:], KNOWN)
 
     def test_the_list(self):
-        self.assertEqual([p["Name"] for p in gallery.listed()], ["Google Chrome", "OBS Studio", "Prusa printer", "SolidCraft", "Visual Studio Code"])      # Fusion is only for Windows
+        self.assertEqual([p["Name"] for p in gallery.listed()], ["Euro Truck Simulator 2", "Google Chrome", "OBS Studio", "Prusa printer", "SolidCraft", "Visual Studio Code"])      # Fusion is only for Windows
         bad = [None, 5, {"Name": "x"}, {"Name": "x", "File": "../x.hobodeck"}, {"Name": "x", "File": "x.json"}, {"Name": " ", "File": "x.hobodeck"}, {"Name": "ok", "File": "ok.hobodeck"}]
         self.assertEqual(gallery.read(json.dumps({"Pages": bad})), [{"Name": "ok", "File": "ok.hobodeck", "About": "", "Pack": None}])
         for text in ("[]", "{}", "nonsense"):

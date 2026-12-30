@@ -9,6 +9,11 @@
    "About": "Modelling tools, with the sketch tools under Sketch. Hold Line for Construction, Dimension for Project, Trim for Offset and Undo for Redo. For Fusion's usual shortcuts. They do nothing while you are typing in one of its boxes."
   },
   {
+   "Name": "Euro Truck Simulator 2",
+   "File": "ets2.hobodeck",
+   "About": "Speed and limit, distance left, rest, fuel and gear, with lights and wipers under Controls. Hold Lights for High beam. Needs the free scs-sdk-plugin: see Game data in Help. For the game's usual keys."
+  },
+  {
    "Name": "Google Chrome",
    "File": "chrome.hobodeck",
    "About": "Tabs, reload and Chrome's own volume. Hold New tab to reopen the last one you closed, and Reload to fetch everything again."

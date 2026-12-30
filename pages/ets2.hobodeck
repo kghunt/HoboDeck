@@ -1,0 +1,97 @@
+{
+ "HoboDeck": "1.36",
+ "Pages": [
+  {
+   "Name": "Truck",
+   "Games": "eurotrucks2.exe",
+   "Tiles": [
+    {
+     "Kind": "gamedata",
+     "Label": "Speed",
+     "Arg": "speed",
+     "Colour": 1,
+     "Icon": ""
+    },
+    {
+     "Kind": "gamedata",
+     "Label": "To go",
+     "Arg": "left",
+     "Colour": 0,
+     "Icon": ""
+    },
+    {
+     "Kind": "gamedata",
+     "Label": "Rest in",
+     "Arg": "rest",
+     "Colour": 4,
+     "Icon": ""
+    },
+    {
+     "Kind": "gamedata",
+     "Label": "Fuel",
+     "Arg": "fuel",
+     "Colour": 3,
+     "Icon": ""
+    },
+    {
+     "Kind": "gamedata",
+     "Label": "Gear",
+     "Arg": "gear",
+     "Colour": 1,
+     "Icon": ""
+    },
+    {
+     "Kind": "submenu",
+     "Label": "Controls",
+     "Arg": "page",
+     "Colour": 2,
+     "Icon": "g:E804",
+     "Sub": [
+      {
+       "Kind": "keys",
+       "Label": "Lights",
+       "Arg": "L",
+       "Colour": 2,
+       "Icon": "g:EA80",
+       "Hold": {
+        "Kind": "keys",
+        "Label": "High beam",
+        "Arg": "K",
+        "Colour": 2,
+        "Icon": "g:E706"
+       }
+      },
+      {
+       "Kind": "keys",
+       "Label": "Hazards",
+       "Arg": "F",
+       "Colour": 2,
+       "Icon": "g:EA8F"
+      },
+      {
+       "Kind": "keys",
+       "Label": "Wipers",
+       "Arg": "P",
+       "Colour": 2,
+       "Icon": "g:E753"
+      },
+      {
+       "Kind": "keys",
+       "Label": "Beacon",
+       "Arg": "O",
+       "Colour": 2,
+       "Icon": "g:E945"
+      },
+      {
+       "Kind": "keys",
+       "Label": "Cruise control",
+       "Arg": "C",
+       "Colour": 2,
+       "Icon": "g:E916"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
