@@ -137,7 +137,8 @@ def normalise_page(p):
     text = lambda k: p.get(k) if isinstance(p.get(k), str) else ""
     n = {"Name": text("Name").strip() or "Tiles", "Tiles": [normalise_tile(t) for t in (tiles + [None] * 6)[:6]],
          "First": p.get("First") is True, "Profile": text("Profile"), "Games": text("Games"), "OnlyOpen": p.get("OnlyOpen") is True,
-         "Discord": p.get("Discord") is True, "Hidden": False, "Without": ""}
+         "Discord": p.get("Discord") is True, "Hidden": False, "Without": "",
+         "Live": "" if p.get("Discord") is True else text("Live")}      # what fills its empty squares, or nothing: see live.py
     if n["Discord"]:    # the call fills it, but for its last square, which can be any tile
         n.update(Name="Discord", OnlyOpen=False, Hidden=p.get("Hidden") is True, Without=",".join(e for e in EXTRAS if e in text("Without").split(",")),
                  Tiles=[new_tile()] * OWN + n["Tiles"][OWN:])

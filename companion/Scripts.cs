@@ -24,6 +24,7 @@ namespace HoboDeck
     class ScriptTile
     {
         public string Tile = "", Value = "", Detail = "";
+        public string Page = "";            // the live page it is for, or nothing for a tile the user has put somewhere
         public int Bar = -1, Colour = -1;   // -1 for none, and for the tile's own
         public bool Lit, Clear;
         public int Seconds;                 // how long it is good for, or 0 for ever
@@ -32,7 +33,7 @@ namespace HoboDeck
 
     class Scripts
     {
-        public const string Usage = "HoboDeck --tile \"Name\" [\"Value\"] [\"Detail\"] [--bar 0-100] [--colour blue|orange|green|red|purple|teal] [--lit] [--seconds 3600] [--clear]";
+        public const string Usage = "HoboDeck --tile \"Name\" [\"Value\"] [\"Detail\"] [--bar 0-100] [--colour blue|orange|green|red|purple|teal] [--lit] [--seconds 3600] [--page \"Page\"] [--clear]";
         public const int Port = 47802, Most = 100;
         const int Longest = 16384, Busiest = 16;
 
@@ -60,7 +61,7 @@ namespace HoboDeck
             try
             {
                 if (File.Exists(file)) foreach (ScriptTile t in new JavaScriptSerializer().Deserialize<List<ScriptTile>>(File.ReadAllText(file)) ?? new List<ScriptTile>())
-                    if (t != null && Tidy(t) == null) tiles[t.Tile] = t;
+                    if (t != null && Tidy(t) == null) tiles[KeyOf(t)] = t;
             }
             catch (Exception e) { Log.Write("script tiles: " + e.Message); }
         }
@@ -73,8 +74,9 @@ namespace HoboDeck
         static string Tidy(ScriptTile t)
         {
             t.Tile = (t.Tile ?? "").Trim();
-            if (t.Tile == "") return "It needs the tile's name";
-            if (t.Tile.Length > 60) return "That name is too long";
+            t.Page = (t.Page ?? "").Trim();
+            if (t.Tile == "" && !(t.Clear && t.Page != "")) return "It needs the tile's name";
+            if (t.Tile.Length > 60 || t.Page.Length > 60) return "That name is too long";
             t.Value = Cut(t.Value);
             t.Detail = Cut(t.Detail);
             t.Bar = t.Bar < 0 ? -1 : Math.Min(100, t.Bar);
@@ -85,6 +87,9 @@ namespace HoboDeck
 
         static string Cut(string s) { s = s ?? ""; return s.Length > 100 ? s.Substring(0, 100) : s; }
 
+        // The same name can be on different pages.
+        static string KeyOf(ScriptTile t) { return t.Page == "" ? t.Tile : t.Page + "\n" + t.Tile; }
+
         // Takes the place of what that tile said before. Returns what is wrong with it, or null.
         public string Set(ScriptTile t)
         {
@@ -92,12 +97,13 @@ namespace HoboDeck
             if (problem != null) return problem;
             lock (gate)
             {
-                if (t.Clear) tiles.Remove(t.Tile);
+                if (t.Clear && t.Tile == "") foreach (ScriptTile x in tiles.Values.Where(x => x.Page.Equals(t.Page, StringComparison.OrdinalIgnoreCase)).ToList()) tiles.Remove(KeyOf(x));
+                else if (t.Clear) tiles.Remove(KeyOf(t));
                 else
                 {
-                    if (!tiles.ContainsKey(t.Tile) && tiles.Count >= Most) tiles.Remove(tiles.Values.OrderBy(x => x.At).First().Tile);
+                    if (!tiles.ContainsKey(KeyOf(t)) && tiles.Count >= Most) tiles.Remove(KeyOf(tiles.Values.OrderBy(x => x.At).First()));
                     t.At = Seconds;
-                    tiles[t.Tile] = t;
+                    tiles[KeyOf(t)] = t;
                 }
                 if (save == null) save = new System.Threading.Timer(delegate { Save(); }, null, 5000, Timeout.Infinite);   // some are sent every second
             }
@@ -135,8 +141,17 @@ namespace HoboDeck
             }
         }
 
+        // Those sent for a live page, by name. One that has had no news for as long as it said leaves.
+        public List<LiveItem> Items(string page, out string why)
+        {
+            why = "Nothing sent yet";
+            lock (gate)
+                return tiles.Values.Where(t => t.Page != "" && t.Page.Equals(page.Trim(), StringComparison.OrdinalIgnoreCase) && !(t.Seconds > 0 && Seconds - t.At > t.Seconds)).OrderBy(t => t.Tile, StringComparer.OrdinalIgnoreCase)
+                    .Select(t => new LiveItem { Key = t.Tile.ToLowerInvariant(), Label = t.Tile, Value = t.Value, Detail = t.Detail, Bar = t.Bar, Lit = t.Lit, Colour = t.Colour }).ToList();
+        }
+
         // The names scripts have used, the latest first.
-        public List<string> Heard() { lock (gate) return tiles.Values.OrderByDescending(t => t.At).Select(t => t.Tile).ToList(); }
+        public List<string> Heard() { lock (gate) return tiles.Values.Where(t => t.Page == "").OrderByDescending(t => t.At).Select(t => t.Tile).ToList(); }
 
         // ---- From this PC ----
 
@@ -152,17 +167,18 @@ namespace HoboDeck
                 if (!a.StartsWith("--") || a == "--") { words.Add(a); continue; }
                 if (a == "--lit") { t.Lit = true; continue; }
                 if (a == "--clear") { t.Clear = true; continue; }
-                if (a != "--colour" && a != "--color" && a != "--bar" && a != "--seconds") { problem = "There is no option " + a; return null; }
+                if (a != "--colour" && a != "--color" && a != "--bar" && a != "--seconds" && a != "--page") { problem = "There is no option " + a; return null; }
                 if (value == null) { problem = a + " needs a value after it"; return null; }
                 i++;
                 if (a == "--bar") { if (!Percent(value, out t.Bar)) { problem = "--bar needs a number from 0 to 100"; return null; } }
+                else if (a == "--page") t.Page = value;
                 else if (a == "--seconds") { if (!int.TryParse(value, out t.Seconds) || t.Seconds < 0) { problem = "--seconds needs a whole number"; return null; } }
                 else if ((t.Colour = ColourOf(value)) < 0) { problem = Colours; return null; }
             }
             if (words.Count > 3) problem = "Put quotes round the name, the value and the detail";
-            else if (words.Count == 0 || words[0].Trim() == "") problem = "It needs the tile's name";
+            else if ((words.Count == 0 || words[0].Trim() == "") && !(t.Clear && t.Page.Trim() != "")) problem = "It needs the tile's name";
             if (problem != null) return null;
-            t.Tile = words[0];
+            if (words.Count > 0) t.Tile = words[0];
             if (words.Count > 1) t.Value = words[1];
             if (words.Count > 2) t.Detail = words[2];
             return t;
@@ -322,7 +338,7 @@ namespace HoboDeck
             if (much != "" && (!double.TryParse(much, NumberStyles.Float, CultureInfo.InvariantCulture, out d) || !(d >= 0 && d < int.MaxValue))) return "seconds needs a whole number";
             if (path == "/tile")
             {
-                var t = new ScriptTile { Tile = Word(o, "name"), Value = Word(o, "value"), Detail = Word(o, "detail"), Colour = ColourOf(colour), Lit = Yes(o, "lit", false), Clear = Yes(o, "clear", false), Seconds = (int)d };
+                var t = new ScriptTile { Tile = Word(o, "name"), Page = Word(o, "page"), Value = Word(o, "value"), Detail = Word(o, "detail"), Colour = ColourOf(colour), Lit = Yes(o, "lit", false), Clear = Yes(o, "clear", false), Seconds = (int)d };
                 string bar = Word(o, "bar");
                 if (bar != "" && !Percent(bar, out t.Bar)) return "bar needs a number from 0 to 100";
                 if (bar.StartsWith("-")) t.Bar = -1;   // for none

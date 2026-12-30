@@ -121,6 +121,7 @@ namespace HoboDeck
         public bool Discord;        // the deck's Discord page: the call fills it, but for the last square, which can be any tile
         public bool Hidden;         // only for that one, as it cannot be deleted
         public string Without = ""; // what that one leaves out, of Extras, commas between
+        public string Live = "";    // what fills this page's empty squares, or nothing: see Live.cs
 
         public const int Own = 5;   // the square of the Discord page that is the user's
         public static readonly string[] Extras = { "mic", "whisper", "game", "music" };
@@ -144,7 +145,7 @@ namespace HoboDeck
 
         public TilePage Copy()
         {
-            var p = new TilePage { Name = Name, Games = Games ?? "", OnlyOpen = OnlyOpen, First = First, Profile = Profile, Discord = Discord, Hidden = Hidden, Without = Without ?? "" };
+            var p = new TilePage { Name = Name, Games = Games ?? "", OnlyOpen = OnlyOpen, First = First, Profile = Profile, Discord = Discord, Hidden = Hidden, Without = Without ?? "", Live = Live ?? "" };
             foreach (TileDef t in Tiles) p.Tiles.Add(t == null ? new TileDef() : t.Copy());
             return p;
         }
@@ -162,10 +163,11 @@ namespace HoboDeck
             {
                 Name = "Discord";
                 OnlyOpen = false;
+                Live = "";
                 for (int i = 0; i < 6; i++) if (i != Own) Tiles[i] = new TileDef();
                 Show("", true);   // leaves only words it knows
             }
-            else { Hidden = false; Without = ""; }
+            else { Hidden = false; Without = ""; Live = Live ?? ""; }
             foreach (TileDef t in Tiles) t.Normalise();
             if (string.IsNullOrWhiteSpace(Name)) Name = "Tiles";
         }
@@ -1302,6 +1304,18 @@ namespace HoboDeck
                 if (MessageBox.Show(this, "Delete the page \"" + pages[pageIndex].Name + "\" and its tiles?" + (DeckChoices().Count > 1 ? "\n\nOther decks keep theirs." : ""), "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                 RemovePage();
             };
+            tiles.Controls.Add(liveLabel);
+            liveBox.SetBounds(Mid + 144, CardTop + 3 * RowHigh + 9, 276, 24);
+            tip.SetToolTip(liveBox, "The page fills itself from a list as it changes. Tiles you put on the page keep their squares, and the rest are for the list");
+            liveBox.DropDown += delegate { ListLive(); };   // a pack may have been added
+            liveBox.SelectedIndexChanged += delegate {
+                if (loading || OnDiscord) return;
+                pages[pageIndex].Live = liveIds[liveBox.SelectedIndex];
+                Commit();
+                ShowUse();
+                DrawSquares();
+            };
+            tiles.Controls.Add(liveBox);
             tiles.Controls.Add(gamesLabel);
             gamesBox.SetBounds(Mid + 144, CardTop + RowHigh + 10, 210, 24);
             gamesBox.TextChanged += delegate {
@@ -1758,7 +1772,7 @@ namespace HoboDeck
             }
         }
 
-        int CardRows { get { return OnDiscord ? 4 : 3; } }
+        const int CardRows = 4;
 
         // The deck starts on the page marked for it, else on the first it shows.
         bool IsStart(int i)
@@ -1781,6 +1795,25 @@ namespace HoboDeck
             if (keyData == Keys.Escape) { Close(); return true; }
             return base.ProcessDialogKey(keyData);
         }
+
+        readonly Label liveLabel = new Label { Text = "Fill empty squares", AutoSize = true };
+        readonly ComboBox liveBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Fill empty squares with" };
+        readonly List<string> liveIds = new List<string>();
+
+        void ListLive()
+        {
+            bool was = loading;
+            loading = true;
+            string now = pages[pageIndex].Live;
+            liveBox.Items.Clear();
+            liveIds.Clear();
+            if (app.Services != null) foreach (KeyValuePair<string, string> s in app.Services.Live.Sources()) { liveIds.Add(s.Key); liveBox.Items.Add(s.Value); }
+            if (!liveIds.Contains(now)) { liveIds.Add(now); liveBox.Items.Add(LiveName(now)); }
+            liveBox.SelectedIndex = liveIds.IndexOf(now);
+            loading = was;
+        }
+
+        string LiveName(string source) { return source == "" ? "Nothing" : app.Services == null ? source : app.Services.Live.NameOf(source); }
 
         readonly TextBox gamesBox = new TextBox();
         readonly CheckBox onlyOpen = new Switch { Text = "Skip this page unless one of them is open" };
@@ -2070,7 +2103,9 @@ namespace HoboDeck
             discordBox.Visible = on;
             discordBox.Checked = !p.Hidden;
             for (int i = 0; i < extraBoxes.Length; i++) { extraBoxes[i].Visible = on; extraBoxes[i].Checked = p.Shows(TilePage.Extras[i]); }
-            onlyOpen.Visible = !on;
+            onlyOpen.Visible = liveBox.Visible = liveLabel.Visible = !on;
+            liveLabel.Location = new Point(Mid + 11, CardTop + 3 * RowHigh + 14);
+            if (!on) ListLive();
             startBox.Width = on ? 196 : 404;
             startBox.Enabled = !p.Hidden;
             int y = CardTop + (on ? 3 : 1) * RowHigh;
@@ -2215,7 +2250,8 @@ namespace HoboDeck
         void ShowUse()
         {
             bool here = app.Decks().Exists(d => d.Id == deckId);
-            usedBy.Text = here || deckId == null ? OnDiscord ? "Your call fills this page by itself, people first. The last square is yours: give it any tile, or a submenu full of them." : "Drag a square onto another to swap them, or onto a page's name to move it there. In portrait they run two to a row."
+            usedBy.Text = here || deckId == null ? OnDiscord ? "Your call fills this page by itself, people first. The last square is yours: give it any tile, or a submenu full of them." : pages[pageIndex].Live == Live.Script ? "Your scripts fill the empty squares: HoboDeck --tile \"Name\" \"Value\" --page \"" + pages[pageIndex].Name + "\". Tiles you add keep theirs."
+                                                 : pages[pageIndex].Live != "" ? "The empty squares fill themselves. Tiles you add keep their squares, and the list has the rest." : "Drag a square onto another to swap them, or onto a page's name to move it there. In portrait they run two to a row."
                                                  : "This deck is not plugged in, so it will show your changes when it next is.";
         }
 
@@ -2396,7 +2432,8 @@ namespace HoboDeck
                 }
                 string kind = TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)].Split('(')[0].Trim();
                 b.Image = empty ? plus : i == subOf || !TileKinds.CanHold(t) ? null : Icons.Small(Icons.Resolve(t), Inside(i));
-                b.Text = empty ? "" : TileKinds.Label(t) + (t.Hold != null && t.Hold.Kind != "" ? "\nHold: " + TileKinds.Label(t.Hold) : t.Double != null && t.Double.Kind != "" ? "\nTwice: " + TileKinds.Label(t.Double) : b.Image == null && kind != TileKinds.Label(t) ? "\n" + kind : "");
+                if (empty && subOf < 0 && pages[pageIndex].Live != "") b.Image = null;
+                b.Text = empty ? subOf < 0 && pages[pageIndex].Live != "" ? "Filled by\n" + LiveName(pages[pageIndex].Live) : "" : TileKinds.Label(t) + (t.Hold != null && t.Hold.Kind != "" ? "\nHold: " + TileKinds.Label(t.Hold) : t.Double != null && t.Double.Kind != "" ? "\nTwice: " + TileKinds.Label(t.Double) : b.Image == null && kind != TileKinds.Label(t) ? "\n" + kind : "");
                 b.AccessibleName = "Square " + (i + 1) + ": " + (empty ? "empty" : TileKinds.Label(t) + ", " + kind);
                 b.TextImageRelation = TextImageRelation.ImageAboveText;
                 Bitmap full = b.Image != null && Inside(i) && Pictures.Is(t.Icon) ? Icons.Full(t.Icon, b.Width, b.Height) : null;

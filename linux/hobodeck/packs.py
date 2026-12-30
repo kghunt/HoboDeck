@@ -5,6 +5,7 @@ import http.client
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
@@ -15,7 +16,9 @@ from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.error import HTTPError
 
+from . import tiles
 from .extras import TileView, find, shown
+from .live import Item
 from .util import Latest, Trouble, ascii_text, field, log, number
 
 FILE_NAME = "hobodeck-pack.json"
@@ -88,7 +91,8 @@ class Pack:
         if not isinstance(o, dict):
             raise Bad("it is not valid JSON")
         self.name, self.about = _plain(o, "name", 40, True, "the pack"), _plain(o, "about", 200, False, "the pack")
-        self.sites, self.settings, self.tiles = [], [], []
+        self.sites, self.settings, self.tiles, self.lists = [], [], [], []
+        self.login = None       # made when something is refused, for the cookie it gives
         for s in _many(o, "sites", 10):
             site = s.lower() if isinstance(s, str) else ""
             if not is_public(site):
@@ -105,34 +109,42 @@ class Pack:
             one["name"], kind = _plain(s, "name", 24, True, where), _str(s, "kind", 10, False, where)
             if kind not in ("", "secret", "address"):
                 raise Bad('a setting\'s "kind" is "secret", "address" or left out')
-            one.update(secret=kind == "secret", address=kind == "address")
+            one.update(secret=kind == "secret", address=kind == "address", optional=s.get("optional") is True)
             self.settings.append(one)
         for t in _many(o, "tiles", 40):
             self.tiles.append(self._tile(t))
-        if not self.tiles:
+        for t in _many(o, "lists", 10):
+            self.lists.append(self._tile(t, True))
+        if not self.tiles and not self.lists:
             raise Bad("it has no tiles")
+        if o.get("login") is not None:
+            self.login = self._request(o["login"], False, '"login"', {"asks": ""})
         # Everything listed is shown to the user, so it has to be true.
         for site in self.sites:
-            if not any(r and r["site"] == site for t in self.tiles for r in (t["show"], t["tap"])):
+            if not any(r["site"] == site for t in self.tiles + self.lists for r in requests(t)):
                 raise Bad("no tile uses the site " + site)
 
     def _setting(self, name):
         return next((s for s in self.settings if s["id"] == name), None)
 
-    def _tile(self, o):
-        t = {"id": _str(o, "id", 30, True, "a tile"), "show": None, "tap": None, "title": "", "value": "", "detail": "", "none": "", "bar": "", "lit": "", "is": None,
-             "above": None, "below": None, "every": 60, "done": ""}
-        where = 'tile "%s"' % field(t["id"], 30)
+    def _tile(self, o, listed=False):
+        """listed: it is a list, which fills a page. items is where they are, key what tells one from another, and empty what to say when there are none."""
+        what = "list" if listed else "tile"
+        t = {"id": _str(o, "id", 30, True, "a " + what), "show": None, "tap": None, "title": "", "value": "", "detail": "", "none": "", "bar": "", "full": 100, "lit": None,
+             "every": 60, "done": "", "items": "", "key": "", "empty": "", "colour": -1, "cases": []}
+        where = '%s "%s"' % (what, field(t["id"], 30))
         if not re.fullmatch("[a-z0-9_-]+", t["id"]):
-            raise Bad('a tile\'s "id" should be small letters and numbers')
-        if any(x["id"] == t["id"] for x in self.tiles):
-            raise Bad('two tiles are called "%s"' % t["id"])
+            raise Bad('a %s\'s "id" should be small letters and numbers' % what)
+        if any(x["id"] == t["id"] for x in (self.lists if listed else self.tiles)):
+            raise Bad('two %ss are called "%s"' % (what, t["id"]))
         t["name"] = _plain(o, "name", 40, True, where)
         t["label"] = _plain(o, "label", 30, False, where) or field(t["name"], 30)
-        t["asks"], t["icon"] = _plain(o, "asks", 80, False, where), _str(o, "icon", 6, False, where)
+        t["asks"], t["icon"] = "" if listed else _plain(o, "asks", 80, False, where), _str(o, "icon", 6, False, where)
         if t["icon"] and not re.fullmatch("[gs]:[0-9A-Fa-f]{4}", t["icon"]):
             raise Bad('the "icon" in %s should be like g:E734' % where)
         show, tap = o.get("show"), o.get("tap")
+        if listed and show is None:
+            raise Bad('%s has no "show"' % where)
         if show is None and tap is None:
             raise Bad('%s has neither "show" nor "tap"' % where)
         if show is not None:
@@ -143,17 +155,54 @@ class Pack:
             t["none"] = _str(show, "none", 200, False, where)
             for k in ("title", "value", "detail", "none"):
                 self._marks(t[k], t, where, False)
-            every, lit = show.get("every"), show.get("lit")
-            if type(every) is int:
-                t["every"] = max(10, min(86400, every))
+            every, lit, full = show.get("every"), show.get("lit"), _number(show, "full", where)
+            # Something of the user's own can be asked more often than a website.
+            t["every"] = max(5 if listed and t["show"]["site"] is None else 10, min(86400, every)) if type(every) is int else 10 if listed else 60
             if lit is not None:
-                t["lit"] = lit if isinstance(lit, str) else _str(lit, "value", 200, True, '"lit" in ' + where)
-                if isinstance(lit, dict):
-                    t["is"] = None if lit.get("is") is None else as_text(lit["is"])
-                    t["above"], t["below"] = _number(lit, "above", where), _number(lit, "below", where)
+                t["lit"] = self._test(lit, '"lit" in ' + where)
+            t["full"] = 100 if full is None else full       # the number that is a whole bar
+            if not t["full"] > 0:
+                raise Bad('"full" in %s should be more than 0' % where)
+            if listed:
+                if not t["title"]:
+                    raise Bad('"show" in %s has no "label"' % where)
+                t["items"], t["key"] = _str(show, "items", 200, False, where), _str(show, "key", 200, True, '"show" in ' + where)
+                t["empty"], t["colour"] = _plain(show, "empty", 22, False, where), self._colour(show, where)
+                t["cases"] = [self._case(c, '"when" in ' + where, t) for c in _many(show, "when", 20)]
         if tap is not None:
             t["tap"], t["done"] = self._request(tap, False, '"tap" in ' + where, t), _plain(tap, "done", 22, False, where)
         return t
+
+    @staticmethod
+    def _test(o, where):
+        """Something in an answer to go by: that it is there, is one of these, or is over or under a number."""
+        wanted = o.get("is") if isinstance(o, dict) else None
+        return {"path": o if isinstance(o, str) else _str(o, "value", 200, True, where),
+                "is": None if wanted is None else [as_text(w).lower() for w in (wanted if isinstance(wanted, list) else [wanted])],
+                "above": _number(o, "above", where), "below": _number(o, "below", where)}
+
+    @staticmethod
+    def _colour(o, where):
+        s, names = _str(o, "colour", 10, False, where).lower(), [c.lower() for c in tiles.COLOURS]
+        if s and s not in names:
+            raise Bad('the "colour" in %s should be one of %s' % (where, ", ".join(names)))
+        return names.index(s) if s else -1
+
+    def _case(self, o, where, t):
+        """What an item of a list shows and does instead, when its test is met. None is to leave as it was."""
+        test = self._test(o, where)
+        shows, tap = (o.get("show"), o.get("tap")) if isinstance(o, dict) else (None, None)
+        lit = shows.get("lit") if isinstance(shows, dict) else None
+        if lit is not None and not isinstance(lit, bool):
+            raise Bad('"lit" in %s should be true or false' % where)
+        c = {"test": test, "lit": lit, "colour": self._colour(shows, where), "value": None, "detail": None, "tap": None, "done": ""}
+        for k in ("value", "detail"):
+            if isinstance(shows, dict) and shows.get(k) is not None:
+                c[k] = _str(shows, k, 200, False, where)
+                self._marks(c[k], t, where, False)
+        if tap is not None:
+            c["tap"], c["done"] = self._request(tap, False, '"tap" in ' + where, t), _plain(tap, "done", 22, False, where)
+        return c
 
     def _request(self, o, show, where, t):
         r = {"url": _str(o, "url", 1000, True, where), "method": _str(o, "method", 6, False, where) or ("GET" if show else "POST"), "site": None, "body": None, "json": False, "headers": {}}
@@ -199,7 +248,10 @@ class Pack:
         """What the user is told before they add it."""
         short = lambda names: ", ".join(names) if len(names) <= 8 else ", ".join(names[:7]) + " and %d more" % (len(names) - 7)
         parts = [self.about] if self.about else []
-        parts.append("Tiles: " + short([t["name"] for t in self.tiles]))
+        if self.tiles:
+            parts.append("Tiles: " + short([t["name"] for t in self.tiles]))
+        if self.lists:
+            parts.append("Live pages: " + short([t["name"] for t in self.lists]))
         if self.sites:
             parts.append("It connects to:\n" + "\n".join("  " + s + ("   (NEW)" if before and s not in before.sites else "") for s in self.sites))
         own, asks = [s["name"] for s in self.settings if s["address"]], [s for s in self.settings if not s["address"]]
@@ -207,14 +259,21 @@ class Pack:
             parts.append("It connects to an address you type: " + ", ".join(own))
         if asks:
             parts.append("It asks you for: " + ", ".join(s["name"] + (" (NEW)" if before and not before._setting(s["id"]) else "") for s in asks) + ". These are sent to the places above.")
-        acts = [t["name"] for t in self.tiles if t["tap"]]
+        acts = [t["name"] for t in self.tiles + self.lists if any(r is not t["show"] for r in requests(t))]
         if acts:
             parts.append("These send something when you tap them: " + short(acts))
         return "\n\n".join(parts) + "\n\n"
 
     def missing(self, values):
         """The first setting that has not been filled in, or None."""
-        return next((s["name"] for s in self.settings if not values.get(s["id"])), None)
+        return next((s["name"] for s in self.settings if not s["optional"] and not values.get(s["id"])), None)
+
+
+def requests(t):
+    return [r for r in [t["show"], t["tap"]] + [c["tap"] for c in t["cases"]] if r]
+
+
+LIST_MARK = "*"     # after the name of a list, as a tile may be called the same
 
 
 # ---- A tile's setting: <pack>#<tile>|<label>|<text> ----
@@ -299,9 +358,15 @@ def fetch(where):
 
 # ---- Asking ----
 
-def fill(s, values, how):
-    """Puts the settings into a request. how makes each safe for where it goes."""
-    return re.sub(r"\{\{(.*?)\}\}", lambda m: how(values[m.group(1)]) if m.group(1) in values else "", s)
+def fill(s, values, how, item=None):
+    """Puts the settings into a request, and for one about an item of a list what that has. how makes each safe for where it goes.
+    Both at once, so that nothing in an answer can ask for a setting."""
+    def one(m):
+        if m.group(1) is None:
+            v = item.at(m.group(2).strip())
+            return "" if v is None else how(as_text(v))
+        return how(values[m.group(1)]) if m.group(1) in values else ""
+    return re.sub(r"\{\{(.*?)\}\}|\[\[(.+?)\]\](?!\])" if item else r"\{\{(.*?)\}\}", one, s)
 
 
 def in_url(v):
@@ -315,7 +380,28 @@ def in_house(ip):
     return not a.is_global or a.is_multicast
 
 
-def send(r, url, body, headers):
+def refused(e):
+    return isinstance(e, HTTPError) and e.code in (401, 403)
+
+
+def is_form(r):
+    return any(k.lower() == "content-type" and v.lower().startswith("application/x-www-form-urlencoded") for k, v in r["headers"].items())
+
+
+def bytes_as(n):
+    """A number of bytes as 640 KB or 1.2 GB."""
+    units = ["B", "KB", "MB", "GB", "TB"]
+    while n >= 999.5 and len(units) > 1:
+        n, units = n / 1024, units[1:]
+    return number_as(n, "0.0" if units[0] != "B" and n < 9.95 else "0") + " " + units[0]
+
+
+def number_as(n, how):
+    return str(Decimal(repr(float(n))).quantize(Decimal(how), ROUND_HALF_UP))      # as Windows rounds
+
+
+def send(r, url, body, headers, cookie=None, cookies=None):
+    """cookies, if given, collects those that come back; cookie is what to send of them."""
     u = urllib.parse.urlsplit(url)
     if u.scheme not in ("http", "https") or not u.hostname:
         raise Trouble("Bad address")
@@ -338,6 +424,8 @@ def send(r, url, body, headers):
         for k, v in headers.items():
             h = {x: y for x, y in h.items() if x.lower() != k.lower()}
             h[k] = v
+        if cookie:
+            h["Cookie"] = cookie
         path = (u.path or "/") + ("?" + u.query if u.query else "")
         c.request(r["method"], path, b"" if body is None and r["method"] != "GET" else None if body is None else body.encode("utf-8", "replace"), h)
         a = c.getresponse()
@@ -345,6 +433,8 @@ def send(r, url, body, headers):
             raise HTTPError(u.hostname, a.status, a.reason, None, None)
         if a.status >= 300:
             raise Trouble("Sent elsewhere")      # it could lead anywhere
+        if cookies is not None:
+            cookies += [c for c in (v.split(";")[0].strip() for v in a.headers.get_all("Set-Cookie") or []) if re.fullmatch("[!-~ ]+=[!-~ ]+", c)]
         got, end = b"", time.monotonic() + 20
         while len(got) < 1 << 20 and (more := a.read1(65536)):
             got += more
@@ -372,6 +462,14 @@ def ends(seconds, start):
     return ("Mon Tue Wed Thu Fri Sat Sun".split()[t.weekday()] + " " if days else "") + t.strftime("%H:%M")
 
 
+class Session:
+    """Where a pack has logged in."""
+    cookie, not_before = None, 0
+
+    def __init__(self):
+        self.gate = threading.Lock()
+
+
 class Shared:
     text = failed = None
     at = -99.0
@@ -381,8 +479,11 @@ class Shared:
 
 
 class Answer:
-    def __init__(self, text):
-        self.text, self.at_ = text, datetime.now()
+    def __init__(self, text, item=None, at=None):
+        """item: one thing from a list, instead of a whole answer."""
+        self.text, self.at_, self.json = text, at or datetime.now(), item
+        if at:
+            return
         try:
             self.json = json.loads(text)
         except (ValueError, RecursionError):
@@ -396,7 +497,8 @@ class Answer:
         return any(self.at(m.partition("|")[0].strip()) is None for m in re.findall(r"\[\[(.+?)\]\](?!\])", s))
 
     def write(self, s, values):
-        """[[path]] in a piece of text is what the answer has there, and [[path|0.0]] says how to write a number."""
+        """[[path]] in a piece of text is what the answer has there, and [[path|0.0]] says how to write a number.
+        The settings go in first, so that nothing in an answer can ask for one."""
         def one(m):
             path, _, how = m.group(1).partition("|")
             v = self.at(path.strip())
@@ -416,17 +518,27 @@ class Answer:
                         return number(n / {"b": 1e9, "m": 1e6, "k": 1e3}[letter], 1) + letter
                 return "%d" % round(n)
             if n is not None and re.fullmatch(r"0(\.0{1,4})?", how) and abs(n) < 1e15:
-                return str(Decimal(repr(n)).quantize(Decimal(how), ROUND_HALF_UP))      # as Windows rounds
+                return number_as(n, how)
+            if n is not None and how == "percent" and abs(n) < 1e6:
+                return "%d%%" % math.floor(n * 100 + 1e-6)       # 99.9% is not done yet
+            if n is not None and how == "bytes" and 0 <= n < 1e18:
+                return bytes_as(n)
             return shown(v)
-        return fill(re.sub(r"\[\[(.+?)\]\](?!\])", one, s), values, lambda v: v)
+        return re.sub(r"\[\[(.+?)\]\](?!\])", one, fill(s, values, lambda v: v))
 
-    def lights(self, t):
-        v = self.at(t["lit"]) if t["lit"] else None
+    def bar(self, t):
+        try:
+            return int(max(0, min(100, float(self.at(t["bar"])) * 100 / t["full"]))) if t["bar"] else -1
+        except (TypeError, ValueError):
+            return -1
+
+    def meets(self, t):
+        v = self.at(t["path"]) if t and t["path"] else None
         if v is None:
             return False
         s = as_text(v)
         if t["is"] is not None:
-            return s.lower() == t["is"].lower()
+            return s.lower() in t["is"]
         try:
             n = None if isinstance(v, bool) else float(s)
         except ValueError:
@@ -441,6 +553,7 @@ class Packs:
         self.config, self.gate = config, threading.RLock()
         self.read_from, self.read, self.latest = None, {}, {}
         self.shared = {}        # tiles that ask the same thing do it once between them
+        self.sessions = {}      # where a pack has logged in, by what it sent to do so
         self.all()
 
     def all(self):
@@ -454,9 +567,11 @@ class Packs:
                     try:
                         p = fresh[s["Id"]] = Pack(s["Json"])
                         known.update({s["Id"] + "#" + t["id"]: t for t in p.tiles})
+                        known.update({s["Id"] + "#" + t["id"] + LIST_MARK: t for t in p.lists})
                     except Bad as e:
                         log("tile pack %s: %s" % (s["Id"], e))
                 self.latest, self.read_from, self.read, _known = {}, now, fresh, known
+                self.shared = {}
             return self.read
 
     def status(self):
@@ -467,6 +582,8 @@ class Packs:
         """(pack's id, pack, tile), the last two None when they are not there."""
         pack, hash_, tile = tile_in(arg).partition("#")
         p = self.all().get(pack) if hash_ else None
+        if p and tile.endswith(LIST_MARK):
+            return pack, p, next((t for t in p.lists if t["id"] + LIST_MARK == tile), None)
         return pack, p, next((t for t in p.tiles if t["id"] == tile), None) if p else None
 
     def list(self):
@@ -485,7 +602,7 @@ class Packs:
     def save_settings(self, pack, values):
         self.config.set_secret("pack-" + pack, json.dumps(values))
         with self.gate:
-            self.latest = {}
+            self.latest, self.shared = {}, {}      # it may have failed for want of a setting that is there now
 
     def add(self, pack, source, text):
         Pack(text)
@@ -500,15 +617,9 @@ class Packs:
 
     # ---- Tiles ----
 
-    def _ask(self, arg, tap):
-        pack, p, t = self.find(arg)
-        r = t and t["tap" if tap else "show"]
-        if not r:
-            raise Trouble("Not found")
-        values = self.settings_of(pack)
-        if p.missing(values):
-            raise Trouble("Needs its settings")
-        values["text"] = text_in(arg)
+    @staticmethod
+    def _prepare(r, values, item=None):
+        """Fills in a request: (address, body, headers)."""
         url, start = r["url"], ""
         if r["site"] is None:
             # The address of the user's own is the one mark that may bring a host with it, and only at the start.
@@ -517,12 +628,59 @@ class Packs:
             if not start:
                 raise Trouble("Bad address")
         headers = {k: fill(v, values, lambda v: re.sub("[^ -~]", "", v)) for k, v in r["headers"].items()}
-        body = None if r["body"] is None else fill(r["body"], values, (lambda v: json.dumps(v, ensure_ascii=False)[1:-1]) if r["json"] else lambda v: v)
-        url = start + fill(url, values, in_url)
+        safe = (lambda v: json.dumps(v, ensure_ascii=False)[1:-1]) if r["json"] else (lambda v: urllib.parse.quote(v, safe="")) if is_form(r) else lambda v: v
+        body = None if r["body"] is None else fill(r["body"], values, safe, item)
+        return start + fill(url, values, in_url, item), body, headers
+
+    def _send_in(self, pack, p, values, r, url, body, headers):
+        """Sends one, logging in first where the pack says how and it is needed. The cookie only ever goes back to where it came from."""
+        where = lambda u: urllib.parse.urlsplit(u)[:2]
+        at, login_body, login_headers = self._prepare(p.login, values) if p.login else (None, None, None)
+        if not at or where(at) != where(url):
+            return send(r, url, body, headers)
+        with self.gate:
+            s = self.sessions.setdefault((pack, at, login_body, tuple(login_headers.values())), Session())
+        used = s.cookie
+        try:
+            return send(r, url, body, headers, used)
+        except HTTPError as e:
+            if not refused(e):
+                raise
+        with s.gate:
+            if s.cookie == used:        # nobody else has just done it
+                # A wrong password is not tried again and again: qBittorrent, for one, shuts out whoever does that.
+                if time.monotonic() < s.not_before:
+                    raise Trouble("Login refused")
+                if any(not values.get(m) for m in re.findall(r"\{\{(.*?)\}\}", " ".join([p.login["url"], p.login["body"] or "", *p.login["headers"].values()]))):
+                    raise Trouble("Needs a login")
+                got = []
+                try:
+                    send(p.login, at, login_body, login_headers, cookies=got)
+                except HTTPError as e:
+                    if not refused(e):
+                        raise
+                if not got:
+                    s.not_before = time.monotonic() + 15 * 60
+                    raise Trouble("Login refused")
+                s.cookie = "; ".join(got)
+            used = s.cookie
+        return send(r, url, body, headers, used)
+
+    def _ask(self, arg, tap, item=None, r=None):
+        """item and r are for a tap on one of a list's."""
+        pack, p, t = self.find(arg)
+        r = r or (t and t["tap" if tap else "show"])
+        if not r or not p:
+            raise Trouble("Not found")
+        values = self.settings_of(pack)
+        if p.missing(values):
+            raise Trouble("Needs its settings")
+        values["text"] = text_in(arg)
+        url, body, headers = self._prepare(r, values, item)
         if tap:
             with self.gate:
                 self.shared.clear()
-            return Answer(send(r, url, body, headers))
+            return Answer(self._send_in(pack, p, values, r, url, body, headers))
         with self.gate:
             if len(self.shared) > 200:
                 self.shared.clear()
@@ -531,13 +689,74 @@ class Packs:
             if time.monotonic() - s.at > 3:
                 s.failed = None
                 try:
-                    s.text = send(r, url, body, headers)
+                    s.text = self._send_in(pack, p, values, r, url, body, headers)
                 except Exception as e:
                     s.failed = e
                 s.at = time.monotonic()
             if s.failed:
                 raise s.failed
             return Answer(s.text)
+
+    def _newest(self, arg, t):
+        """(the answer to a tile's or a list's request, None), or (None, why). why is None too while it is on its way."""
+        key = tile_in(arg) + "|" + text_in(arg)
+        with self.gate:
+            if len(self.latest) > 200:
+                self.latest.clear()      # a box being typed in makes one for each letter
+            latest = self.latest.setdefault(key, Latest(lambda: self._ask(arg, False), t["every"], max(60, t["every"] * 3), "tile pack"))
+        return latest.get()
+
+    def _ask_again(self, arg):
+        with self.gate:
+            latest = self.latest.get(tile_in(arg) + "|" + text_in(arg))
+        if latest:
+            latest.again()
+
+    # ---- Lists, which fill pages ----
+
+    MOST_ITEMS = 200
+
+    def all_lists(self):
+        """Every list there is: [(how a page names it, what to call it)...]."""
+        return [("%s#%s%s" % (i, t["id"], LIST_MARK), p.name + ": " + t["name"]) for i, p in self.all().items() for t in p.lists]
+
+    def items(self, arg):
+        """(what is in a list now, why there is nothing)"""
+        pack, p, t = self.find(arg)
+        if not t:
+            return [], "Not in the pack" if p else "Pack not added"
+        values = self.settings_of(pack)
+        if p.missing(values):
+            return [], "Needs its settings"
+        a, why = self._newest(arg, t)
+        if a is None:
+            return [], why or "Loading"
+        found = a.at(t["items"]) if t["items"] else a.json
+        if isinstance(found, dict):     # some answers have their items by name instead of in a row
+            found = list(found.values())
+        if not isinstance(found, list):
+            return [], "No list there"
+        out, keys = [], set()
+        for o in found:
+            one = Answer(shown(o) or "", o, a.at_)
+            key = one.at(t["key"])
+            key = "" if key is None else as_text(key)
+            if not key or key in keys:
+                continue
+            keys.add(key)
+            c = next((c for c in t["cases"] if one.meets(c["test"])), None) or {"value": None, "detail": None, "lit": None, "colour": -1, "tap": None}
+            tap, done = (c["tap"], c["done"]) if c["tap"] else (t["tap"], t["done"])
+            out.append(Item(key, one.write(t["title"], values), one.write(t["value"] if c["value"] is None else c["value"], values),
+                            one.write(t["detail"] if c["detail"] is None else c["detail"], values), one.bar(t), c["colour"] if c["colour"] >= 0 else t["colour"],
+                            one.meets(t["lit"]) if c["lit"] is None else c["lit"], t["icon"], tap and (lambda one=one, tap=tap, done=done: self._tap_item(arg, one, tap, done))))
+            if len(out) == self.MOST_ITEMS:
+                break
+        return out, None if out else t["empty"] or "Nothing here now"
+
+    def _tap_item(self, arg, item, r, done):
+        self._ask(arg, True, item, r)
+        self._ask_again(arg)
+        return done or "Sent"
 
     def describe(self, arg, own_label):
         if not tile_in(arg):
@@ -552,25 +771,16 @@ class Packs:
             return TileView(none, "Fill in its box")
         if not t["show"]:
             return TileView()
-        key = tile_in(arg) + "|" + text_in(arg)
-        with self.gate:
-            if len(self.latest) > 200:
-                self.latest.clear()      # a box being typed in makes one for each letter
-            latest = self.latest.setdefault(key, Latest(lambda: self._ask(arg, False), t["every"], max(60, t["every"] * 3), "tile pack"))
-        a, error = latest.get()
+        a, error = self._newest(arg, t)
         if a is None:
             return TileView(none, error or "Loading")
         values["text"] = text_in(arg)
-        v = TileView(a.write(t["value"], values), a.write(t["detail"], values), lit=a.lights(t))
+        v = TileView(a.write(t["value"], values), a.write(t["detail"], values), a.bar(t), a.meets(t["lit"]))
         if t["none"] and a.lacks(t["value"] or t["detail"]):
             v.value, v.detail = "--" if t["value"] else "", a.write(t["none"], values)
         if own_label and t["title"]:
             title = ascii_text(a.write(t["title"], values))
             v.label = title if title not in ("", "--") else None
-        try:
-            v.bar = int(max(0, min(100, float(a.at(t["bar"]))))) if t["bar"] else -1
-        except (TypeError, ValueError):
-            pass
         return v
 
     def tap(self, arg):
@@ -581,8 +791,5 @@ class Packs:
         if t["asks"] and not text_in(arg):
             return "Fill in its box"
         self._ask(arg, True)
-        with self.gate:
-            latest = self.latest.get(tile_in(arg) + "|" + text_in(arg))
-        if latest:
-            latest.again()
+        self._ask_again(arg)
         return t["done"] or "Sent"

@@ -1031,6 +1031,36 @@ namespace HoboDeck
             return all;
         }
 
+        // What a tap on one of a live page's tiles has just done, or null.
+        string NoteOn(string id)
+        {
+            KeyValuePair<string, DateTime> note;
+            lock (notes)
+            {
+                if (!notes.TryGetValue(id, out note)) return null;
+                if (note.Value > DateTime.UtcNow) return note.Key;
+                notes.Remove(id);
+                return null;
+            }
+        }
+
+        void TapLive(DeckView view, string id)
+        {
+            if (id == Live.More) { view.LiveTurn++; return; }
+            int index;
+            TilePage page = ActivePage(view, out index);
+            LiveItem item = page == null ? null : services.Live.Find(page, id);
+            if (item == null || item.Tap == null) return;
+            Log.Write("live tile " + (page.Live == Live.Claude || page.Live == Live.Script ? page.Live : "pack"));
+            ThreadPool.QueueUserWorkItem(delegate {
+                string note;
+                try { note = item.Tap(); }
+                catch (Exception e) { note = Http.Why(e); Log.Write("live tile: " + note); }
+                if (note != null) lock (notes) notes[id] = new KeyValuePair<string, DateTime>(note, DateTime.UtcNow.AddSeconds(2));
+                decks.Refresh();
+            });
+        }
+
         // The squares of an open call menu: everyone's volume, then the mic and whisper if there is room.
         bool Portrait(DeckView view) { return config.ScreenOf(view.Id).Rotation % 2 == 0; }
 
@@ -1115,6 +1145,7 @@ namespace HoboDeck
             }
             else at = Turn(pages, at % count, to == "prev" ? -1 : 1);
             view.Tab = at % count;
+            view.LiveTurn = 0;
             view.Asked = to.StartsWith("go|") ? view.Tab : -1;
             view.Sub = null;
         }
@@ -1683,6 +1714,7 @@ namespace HoboDeck
                 else if (id.StartsWith("p") && id.Contains("s")) RunTile(view, id, action);
                 else if (id == "app") apps.Apply("", action);
                 else if (id == "callmore") view.CallPage++;
+                else if (Live.Is(id)) { if (action == 'p') TapLive(view, id); }
                 else if (TileKinds.IsDiscord(id)) TapDiscord(id);
                 else if (id == "game") games.Apply(action);
                 else if (demo != null)
@@ -1946,6 +1978,7 @@ namespace HoboDeck
                 for (int s = 0; s < 6; s++)
                     if (shown[s].Value.Kind != "") custom.Add(TileLine(view, shown[s].Key, s, shown[s].Value));
                 custom.AddRange(CallMenu(view, index, page));
+                if (page.Live != "") custom.AddRange(services.Live.Lines(page, view.LiveTurn, Enumerable.Range(0, 6).Where(s => shown[s].Key != "p" + index + "s" + s).ToList(), NoteOn));
                 custom.Add("END");
                 return custom;
             }

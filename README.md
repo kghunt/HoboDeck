@@ -37,6 +37,7 @@ tray app or a [Linux app](linux/README.md), and needs no account or subscription
 - **Pages for apps and games** that show themselves when one is in use, with [ready-made ones](https://github.com/kghunt/HoboDeck/tree/main/pages) to add.
 - **Lights** from Philips Hue, Elgato, WLED and Govee, switched and dimmed from a tile.
 - **Tiles from scripts:** let your own scripts or Home Assistant fill in tiles and show alerts.
+- **Live pages** that fill themselves: your qBittorrent downloads, your Claude Code sessions and how far each has got, or anything a script or tile pack lists.
 - **Tile packs:** add tiles other people have made from a GitHub link, or [make your own](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md).
 - **Page files** to back up your pages, move to another PC or share one with a friend.
 - **Several decks** at once, each with its own pages.
@@ -404,7 +405,10 @@ Leave either out if you do not need it.
 | `--colour red` | `blue`, `orange`, `green`, `red`, `purple` or `teal`. It is the tile's own colour unless you say. |
 | `--lit` | Lights the tile up, to stand out. |
 | `--seconds 3600` | Says *No news lately* if nothing more comes within that time, so you notice a script that has stopped. |
-| `--clear` | Forgets what the tile was showing. |
+| `--page "Backups"` | Puts it on a [live page](#live-pages) with that name instead. |
+| `--clear` | Forgets what the tile was showing. With `--page` and no name, clears that whole page. |
+
+Put `--tile` before the other options.
 
 - Each time replaces everything the tile showed before.
 - What it shows is kept when HoboDeck restarts. You can fill in a tile before you have added it.
@@ -428,7 +432,7 @@ curl http://192.168.1.50:47802/tile -H "Authorization: Bearer YOUR-KEY" -d '{"na
 curl http://192.168.1.50:47802/alert -H "Authorization: Bearer YOUR-KEY" -d '{"title": "Print finished", "colour": "green"}'
 ```
 
-- A tile takes `name`, `value`, `detail`, `bar`, `colour`, `lit`, `seconds` and `clear`. An alert takes `title`, `text`, `colour`, `seconds`, `sound`, `flash` and `buttons`, a list written as for `--button`.
+- A tile takes `name`, `value`, `detail`, `bar`, `colour`, `lit`, `seconds`, `page` and `clear`. An alert takes `title`, `text`, `colour`, `seconds`, `sound`, `flash` and `buttons`, a list written as for `--button`.
 - It answers `{"ok": true}`, or `{"error": "..."}` with the reason.
 
 **Home Assistant.** Click **Copy for Home Assistant**, paste it into its `configuration.yaml` and restart it. If that file already has a `rest_command:` line, add the two commands under that one instead.
@@ -542,16 +546,64 @@ If a light is not found, type its IP address into the same window. The PC and th
 guest network usually keeps them apart. Colours and scenes are not included; [Home Assistant](#home-assistant) can do those,
 and works with many other makes.
 
+### Live pages
+
+A live page fills itself with a list that changes, a tile for each thing in it. Choose a page, and under the squares set **Fill empty squares** to one of:
+
+- **Claude Code sessions:** every session open on this PC. See [Claude Code sessions](#claude-code-sessions).
+- **A tile pack's list,** such as [**qBittorrent: Downloads**](#downloads-from-qbittorrent). It is there once you have added the pack.
+- **Tiles from scripts:** whatever your scripts send to this page. See [Your own list](#your-own-list).
+
+Tiles you add yourself keep their squares, and the list has the rest. When it does not all fit, the last square says **More** and turns to the rest.
+A tap is always for the thing you see, even if the list has just moved.
+
+### Downloads from qBittorrent
+
+For qBittorrent 5. Each download shows how much is done, its speed and the time left. Tap it to stop it, and again to start it.
+
+1. In qBittorrent, open **Tools > Options > Web UI**, turn on **Web User Interface**, and set a username and password. To keep it to this PC, set the IP address to `127.0.0.1`.
+2. In HoboDeck, open **Connections > Tile packs setup...** and add `https://github.com/kghunt/HoboDeck/tree/main/packs/qbittorrent`.
+3. Type in the address, which is `http://localhost:8080` unless you changed the port, and the same username and password.
+4. Choose a page and set **Fill empty squares** to **qBittorrent: Downloads**.
+
+If it says *Login refused*, check the password in the pack's settings. HoboDeck waits before it tries a wrong one again, because qBittorrent shuts out whoever keeps guessing.
+
+### Claude Code sessions
+
+Each session shows its name and what it is doing:
+
+- **Needs you,** lit up, with what it is waiting for. These come first.
+- **2/8** with a bar and the step it is on, when it has a list of steps. Otherwise **Working** and for how long.
+- **Ready** when it has finished.
+
+Tap one to bring the Claude window to the front. There is nothing to set up, and it covers the desktop app's Code tab and the terminal. Sessions in the cloud are not shown.
+HoboDeck reads this from files Claude Code keeps on your PC, which could change in a later version of Claude Code. It changes nothing there and sends nothing anywhere but to the deck.
+
+### Your own list
+
+With a script, name the page after `--page`. This fills a page called *Backups*:
+
+```powershell
+$hobo = "$env:LOCALAPPDATA\Programs\HoboDeck\HoboDeck.exe"
+& $hobo --tile "Photos" "OK" "12 GB copied" --page "Backups" --colour green
+& $hobo --tile "Documents" "64%" "20 min left" --page "Backups" --bar 64 --seconds 600
+& $hobo --tile "Photos" --page "Backups" --clear
+```
+
+They are shown by name. One given `--seconds` leaves the page when nothing more has come for it within that time. The other options are the same as for [tiles from scripts](#tiles-from-scripts).
+
+For something with a web address that answers in JSON, a tile pack can do it without a script, and others can use it too. See [Lists](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md#lists).
+
 ### Tile packs
 
-A tile pack is a set of tiles someone has made for a website or device, shared on GitHub.
+A tile pack is a set of tiles someone has made for a website or device, shared on GitHub. Some also have a list for a [live page](#live-pages).
 
 1. Open **Connections > Tile packs setup...**, paste the pack's link and click **Add...**
 2. Check what it connects to, and choose **Yes** if you are happy with it. Type any settings it asks for.
 3. Set a square to **Tile pack** and choose one of its tiles.
 
 The [list of packs](https://github.com/kghunt/HoboDeck/tree/main/packs) has some to start with, with links to copy: service status, GitHub,
-Minecraft servers, Modrinth, chess ratings, exchange rates, Discord servers and space weather.
+Minecraft servers, Modrinth, chess ratings, exchange rates, Discord servers, qBittorrent and space weather.
 
 A pack has no code in it. It cannot run programs, press keys or read your files, and it can only connect to the places
 you were shown. It never changes by itself: **Check for update** shows you the new one first. Still, whatever you type into a pack's
@@ -896,6 +948,8 @@ goes only to the virtual cable; nothing is recorded. HoboDeck only goes online f
 
 With a Discord message alert, HoboDeck sees the notifications Discord gives you. They are shown on the deck and forgotten, never saved. To say where a message came from, it asks Discord for the names of its
 channel and server. Turn off **Show what the message says** to show only who wrote and where.
+
+With a live page of Claude Code sessions, HoboDeck reads the files Claude Code keeps on your PC about its sessions, and shows their names and steps on the deck. They are not saved or sent anywhere else.
 
 With a game data tile, HoboDeck listens for games on port 47801, from this PC only.
 

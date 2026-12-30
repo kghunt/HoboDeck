@@ -16,10 +16,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import config as settings
 from . import tiles
 from .extras import TileView
+from .live import Item
 from .util import CONFIG_DIR, log, spawn
 
 USAGE = ('hobodeck --tile "Name" ["Value"] ["Detail"] [--bar 0-100] [--colour blue|orange|green|red|purple|teal] '
-         '[--lit] [--seconds 3600] [--clear]')
+         '[--lit] [--seconds 3600] [--page "Page"] [--clear]')
 PORT, MOST, LONGEST, BUSIEST = 47802, 100, 16384, 16
 NEAR = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10")]
 COLOURS = [c.lower() for c in tiles.COLOURS]
@@ -38,14 +39,14 @@ def percent(text):
 
 def parse(args):
     """What the words after --tile ask for. A ValueError says what is wrong with them."""
-    t = {"Tile": "", "Value": "", "Detail": "", "Bar": -1, "Colour": -1, "Lit": False, "Clear": False, "Seconds": 0}
+    t = {"Tile": "", "Page": "", "Value": "", "Detail": "", "Bar": -1, "Colour": -1, "Lit": False, "Clear": False, "Seconds": 0}
     words, rest = [], iter(args[args.index("--tile") + 1:])
     for a in rest:
         if not a.startswith("--") or a == "--":
             words.append(a)
         elif a in ("--lit", "--clear"):
             t[a[2:].title()] = True
-        elif a in ("--colour", "--color", "--bar", "--seconds"):
+        elif a in ("--colour", "--color", "--bar", "--seconds", "--page"):
             value = next(rest, None)
             if value is None:
                 raise ValueError(a + " needs a value after it")
@@ -54,6 +55,8 @@ def parse(args):
                     t["Bar"] = percent(value)
                 except ValueError:
                     raise ValueError("--bar needs a number from 0 to 100") from None
+            elif a == "--page":
+                t["Page"] = value
             elif a == "--seconds":
                 if not value.isdecimal():
                     raise ValueError("--seconds needs a whole number")
@@ -66,7 +69,7 @@ def parse(args):
             raise ValueError("There is no option " + a)
     if len(words) > 3:
         raise ValueError("Put quotes round the name, the value and the detail")
-    if not words or not words[0].strip():
+    if (not words or not words[0].strip()) and not (t["Clear"] and t["Page"].strip()):
         raise ValueError("It needs the tile's name")
     t.update(zip(("Tile", "Value", "Detail"), words))
     return t
@@ -74,16 +77,21 @@ def parse(args):
 
 def tidy(t):
     """Nothing in it is trusted. A ValueError says what is wrong with it."""
-    words = {k: t.get(k) if isinstance(t.get(k), str) else "" for k in ("Tile", "Value", "Detail")}
+    words = {k: t.get(k) if isinstance(t.get(k), str) else "" for k in ("Tile", "Page", "Value", "Detail")}
     whole = {k: t.get(k) if type(t.get(k)) is int else -1 for k in ("Bar", "Colour", "Seconds", "At")}
-    name = words["Tile"].strip()
-    if not name:
+    name, page = words["Tile"].strip(), words["Page"].strip()       # the live page it is for, or nothing for a tile the user has put somewhere
+    if not name and not (page and t.get("Clear") is True):
         raise ValueError("It needs the tile's name")
-    if len(name) > 60:
+    if len(name) > 60 or len(page) > 60:
         raise ValueError("That name is too long")
-    return {"Tile": name, "Value": words["Value"][:100], "Detail": words["Detail"][:100], "Bar": max(-1, min(100, whole["Bar"])),
+    return {"Tile": name, "Page": page, "Value": words["Value"][:100], "Detail": words["Detail"][:100], "Bar": max(-1, min(100, whole["Bar"])),
             "Colour": whole["Colour"] if 0 <= whole["Colour"] < 6 else -1, "Lit": t.get("Lit") is True, "Clear": t.get("Clear") is True,
             "Seconds": max(0, whole["Seconds"]), "At": max(0, whole["At"])}
+
+
+def key_of(t):
+    """The same name can be on different pages."""
+    return (t["Page"] + "\n" + t["Tile"] if t["Page"] else t["Tile"]).lower()
 
 
 def word(o, name):
@@ -134,7 +142,7 @@ class Scripts:
         try:
             with open(self.file, encoding="utf-8") as f:
                 for t in map(tidy, json.load(f)):
-                    self.tiles[t["Tile"].lower()] = t
+                    self.tiles[key_of(t)] = t
         except FileNotFoundError:
             pass
         except (OSError, ValueError, AttributeError, TypeError) as e:
@@ -146,13 +154,15 @@ class Scripts:
         """Takes the place of what that tile said before. A ValueError says what is wrong with it."""
         t = tidy(t)
         with self.gate:
-            if t["Clear"]:
-                self.tiles.pop(t["Tile"].lower(), None)
+            if t["Clear"] and not t["Tile"]:
+                self.tiles = {k: x for k, x in self.tiles.items() if x["Page"].lower() != t["Page"].lower()}
+            elif t["Clear"]:
+                self.tiles.pop(key_of(t), None)
             else:
-                if t["Tile"].lower() not in self.tiles and len(self.tiles) >= MOST:
+                if key_of(t) not in self.tiles and len(self.tiles) >= MOST:
                     del self.tiles[min(self.tiles, key=lambda k: self.tiles[k]["At"])]
                 t["At"] = int(time.time())
-                self.tiles[t["Tile"].lower()] = t
+                self.tiles[key_of(t)] = t
             if not self.saving:
                 self.saving = threading.Timer(5, self.save)      # some are sent every second
                 self.saving.daemon = True
@@ -185,10 +195,17 @@ class Scripts:
         v.colour = t["Colour"]
         return v
 
+    def items(self, page):
+        """(those sent for a live page, by name, and why there are none). One that has had no news for as long as it said leaves."""
+        page, now = page.strip().lower(), time.time()
+        with self.gate:
+            its = [t for t in self.tiles.values() if t["Page"] and t["Page"].lower() == page and not (t["Seconds"] and now - t["At"] > t["Seconds"])]
+        return [Item(t["Tile"].lower(), t["Tile"], t["Value"], t["Detail"], t["Bar"], t["Colour"], t["Lit"]) for t in sorted(its, key=lambda t: t["Tile"].lower())], "Nothing sent yet"
+
     def heard(self):
         """The names scripts have used, the latest first."""
         with self.gate:
-            return [t["Tile"] for t in sorted(self.tiles.values(), key=lambda t: -t["At"])]
+            return [t["Tile"] for t in sorted(self.tiles.values(), key=lambda t: -t["At"]) if not t["Page"]]
 
     # ---- From other devices ----
 
@@ -243,7 +260,7 @@ class Scripts:
                 bar = -1 if not bar or bar.startswith("-") and percent(bar) == 0 else percent(bar)
             except ValueError:
                 raise ValueError("bar needs a number from 0 to 100") from None
-            self.set({"Tile": word(o, "name"), "Value": word(o, "value"), "Detail": word(o, "detail"), "Bar": bar, "Colour": colour,
+            self.set({"Tile": word(o, "name"), "Page": word(o, "page"), "Value": word(o, "value"), "Detail": word(o, "detail"), "Bar": bar, "Colour": colour,
                       "Lit": yes(o, "lit"), "Clear": yes(o, "clear"), "Seconds": seconds})
             return
         p = {"Title": word(o, "title"), "Text": word(o, "text"), "Colour": 3 if colour < 0 else colour, "Sound": yes(o, "sound"),

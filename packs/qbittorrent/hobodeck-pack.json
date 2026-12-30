@@ -1,0 +1,110 @@
+{
+  "name": "qBittorrent",
+  "about": "Your downloads as a page that fills itself, each with its progress. Tap one to stop or start it. For qBittorrent 5, with its Web UI turned on under Tools, Options, Web UI.",
+  "settings": [
+    {
+      "id": "address",
+      "name": "Web UI's address",
+      "kind": "address",
+      "hint": "On this PC it is http://localhost:8080, unless you changed the port."
+    },
+    {
+      "id": "user",
+      "name": "Username",
+      "optional": true,
+      "hint": "From the same Web UI page. Leave both blank if it lets this PC in without."
+    },
+    {
+      "id": "password",
+      "name": "Password",
+      "kind": "secret",
+      "optional": true
+    }
+  ],
+  "login": {
+    "url": "{{address}}/api/v2/auth/login",
+    "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+    "body": "username={{user}}&password={{password}}"
+  },
+  "lists": [
+    {
+      "id": "downloads",
+      "name": "Downloads",
+      "show": {
+        "url": "{{address}}/api/v2/torrents/info?filter=downloading&sort=added_on",
+        "every": 5,
+        "key": "hash",
+        "label": "[[name]]",
+        "value": "[[progress|percent]]",
+        "detail": "[[dlspeed|bytes]]/s, [[eta|duration]]",
+        "bar": "progress",
+        "full": 1,
+        "empty": "Nothing downloading",
+        "when": [
+          {
+            "value": "state",
+            "is": ["stoppedDL", "pausedDL"],
+            "show": { "detail": "Stopped", "colour": "purple" },
+            "tap": {
+              "url": "{{address}}/api/v2/torrents/start",
+              "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+              "body": "hashes=[[hash]]",
+              "done": "Starting"
+            }
+          },
+          { "value": "state", "is": ["error", "missingFiles"], "show": { "detail": "Error", "colour": "red", "lit": true } },
+          { "value": "state", "is": "stalledDL", "show": { "detail": "Waiting for others", "colour": "orange" } },
+          { "value": "state", "is": "queuedDL", "show": { "detail": "In the queue", "colour": "orange" } },
+          { "value": "state", "is": ["metaDL", "forcedMetaDL"], "show": { "detail": "Getting its details" } },
+          { "value": "state", "is": ["checkingDL", "checkingResumeData"], "show": { "detail": "Checking" } }
+        ]
+      },
+      "tap": {
+        "url": "{{address}}/api/v2/torrents/stop",
+        "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+        "body": "hashes=[[hash]]",
+        "done": "Stopping"
+      }
+    },
+    {
+      "id": "seeding",
+      "name": "Seeding",
+      "show": {
+        "url": "{{address}}/api/v2/torrents/info?filter=seeding&sort=added_on",
+        "every": 10,
+        "key": "hash",
+        "colour": "green",
+        "label": "[[name]]",
+        "value": "[[ratio|0.00]]",
+        "detail": "[[upspeed|bytes]]/s up",
+        "empty": "Nothing seeding"
+      }
+    }
+  ],
+  "tiles": [
+    {
+      "id": "down",
+      "name": "Download speed",
+      "label": "Downloading",
+      "icon": "g:E896",
+      "show": {
+        "url": "{{address}}/api/v2/transfer/info",
+        "every": 10,
+        "value": "[[dl_info_speed|bytes]]",
+        "detail": "a second"
+      }
+    },
+    {
+      "id": "up",
+      "name": "Upload speed",
+      "label": "Uploading",
+      "icon": "g:E898",
+      "show": {
+        "url": "{{address}}/api/v2/transfer/info",
+        "every": 10,
+        "value": "[[up_info_speed|bytes]]",
+        "detail": "a second"
+      }
+    }
+  ]
+}

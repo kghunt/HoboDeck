@@ -5,7 +5,7 @@ import time
 
 from . import alerts as al
 from . import extras as ex
-from . import epic, firmware, icons, keys, offline, packs, pictures, push, scripts, servers, services, steam, system, tiles
+from . import epic, firmware, icons, keys, live, offline, packs, pictures, push, scripts, servers, services, steam, system, tiles
 from .audio import Audio, CallAudio, is_level, step
 from .deck import Decks, View
 from .discord import Discord, extra
@@ -87,6 +87,7 @@ class Engine:
         self.extras = ex.Extras(self.audio, self.board, self.act)
         self.alerts, self.self_acting = al.Alerts(self.decks.refresh, lambda: spawn(beep)), al.SelfActing()
         self.scripts = scripts.Scripts(config, self.decks.refresh, self._pushed)
+        self.live = live.Live(self.packs, self.scripts)
         self.pushed = None                       # hears alerts from other programs
         self.alerts.cpu, self.alerts.gpu = lambda: self.stats.cpu_temp, lambda: self.stats.gpu_temp
         self.alerts.holds, self.alerts.events, self.alerts.stream = self.holds, self.calendar.coming, self.obs.live
@@ -320,7 +321,7 @@ class Engine:
                 under = [person_line(s, p) for s, p in enumerate(people[:5]) if s not in covered] + [x for s, x in self._call_extras(page, len(people)) if s not in covered]
             return [screen, "BEGIN\t%s\t\t0\t%s\tC%s" % ("" if tab else name(here), tab, around)] \
                 + [self._tile_line(view, tile, s, t) for s, (tile, t) in enumerate(self._squares(view, index, page)) if t["Kind"]] \
-                + under + self._call_menu(view, index, page) + ["END"]
+                + under + self._call_menu(view, index, page) + self._live_lines(view, index, page) + ["END"]
         message = "Nobody else is here yet" if channel is not None else self.discord.status
         out = [screen, "BEGIN\t%s\t%s\t%d\t%s\tD%s" % (field(channel or "Discord", 46), field(message, 44), whisper, tab, around)]
         out += ["U\t%s\t%s\t%d\t%d\t%d" % (p["id"], field(p["name"], 30), p["volume"], bool(p["muted"]), bool(p["speaking"])) for p in people]
@@ -331,6 +332,21 @@ class Engine:
         if mine["Kind"]:
             out.append(self._tile_line(view, own, tiles.OWN, mine))
         return out + ["END"]
+
+    def _live_lines(self, view, index, page):
+        if not page["Live"]:
+            return []
+        covered = [s for s, (tile, _) in enumerate(self._squares(view, index, page)) if tile != "p%ds%d" % (index, s)]
+        return self.live.lines(page, view.live_turn, covered, self._note_on)
+
+    def _note_on(self, tile):
+        """What a tap on one of a live page's tiles has just done, or None."""
+        with self.gate:
+            note = self.notes.get(tile)
+            if note and note[1] > time.monotonic():
+                return note[0]
+            self.notes.pop(tile, None)
+        return None
 
     def _call_extras(self, page, people):
         """The mic, whisper, music and moved game tiles of the Discord page: [(square, line)...]."""
@@ -496,6 +512,9 @@ class Engine:
                 self._in_turn(tile, self.games.apply, action)
             elif tile == "callmore":
                 view.call_page += 1
+            elif live.is_live(tile):
+                if action == "p":
+                    self._tap_live(view, tile)
             elif tile in ("whisper", "dmic"):
                 self._tap_discord(tile)
             elif self.demo:
@@ -520,8 +539,30 @@ class Engine:
             at = next((i for i, (_, p) in enumerate(pages) if p["Name"] == to[3:] and not p["Discord"]), at)
         else:
             at = self.turn(pages, at % count, -1 if to == "prev" else 1)
-        view.tab, view.sub = at % count, None
+        view.tab, view.sub, view.live_turn = at % count, None, 0
         view.asked = view.tab if to.startswith("go|") else -1
+
+    def _tap_live(self, view, tile):
+        if tile == live.MORE:
+            view.live_turn += 1
+            return
+        active = self._active(view)
+        item = self.live.find(active[1], tile) if active else None
+        if not item or not item.tap:
+            return
+        log("live tile " + (active[1]["Live"] if active[1]["Live"] in (live.CLAUDE, live.SCRIPT) else "pack"))
+
+        def work():
+            try:
+                note = item.tap()
+            except Exception as e:
+                note = why(e)
+                log("live tile: %s" % note)
+            if note:
+                with self.gate:
+                    self.notes[tile] = (note, time.monotonic() + 2)
+            self.decks.refresh()
+        spawn(work, name="tile")
 
     def _run_tile(self, view, tile, action):
         """Ids name the page and square, so a tap meant for a page that has just changed does nothing."""

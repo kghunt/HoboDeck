@@ -1,11 +1,15 @@
-**Cycle your second monitor from the deck.** A new tile for both Windows and Linux.
+**Pages that fill themselves, and a Discord page you can change.** For both Windows and Linux.
 
-- **[Second screen](https://github.com/kghunt/HoboDeck/blob/main/README.md#second-screen)** steps through a list on another monitor, one thing for each tap: apps such as Discord, a picture of your controls, a web page. Your game keeps the focus.
-- **Add an open app...** and **Add a file...** fill in the list for you, and each thing can have a name of its own for the tile to show.
-- It works under **When held** and **Double tap** too, on any tile. A line that says `back` goes the other way.
-- An app that is not open yet is opened first, which can take the focus for a moment before the game gets it back.
+- **[Live pages](https://github.com/kghunt/HoboDeck/blob/main/README.md#live-pages)** show a list that changes, a tile for each thing in it. Under a page's squares, set **Fill empty squares**. Tiles of your own keep their squares, and **More** turns to the rest.
+  - **qBittorrent downloads,** with progress, speed and time left. Tap one to stop or start it. It needs the new [qBittorrent tile pack](https://github.com/kghunt/HoboDeck/tree/main/packs) and qBittorrent 5 with its Web UI turned on.
+  - **Claude Code sessions** on your PC: which need you, which are ready, and how far the others have got.
+  - **Your own:** scripts can fill a page with `--page`, and [tile packs](https://github.com/kghunt/HoboDeck/blob/main/docs/tile-packs.md#lists) can now have lists and log in to things.
+- **[The Discord page](https://github.com/kghunt/HoboDeck/blob/main/README.md#the-discord-page)** is now in the list with your other pages. Move it, hide it, and choose whether it has the mic, whisper, game and music tiles. The last square is yours, for any tile or a submenu.
+- **New Discord tiles:** stream, camera, deafen and leave call. **Stream** shares the game you are playing, or opens Discord's chooser if there is none.
 
-**On Linux,** pictures are for every desktop. Apps and web pages need X11, Hyprland or Sway, as GNOME and KDE on Wayland do not let one program move another's windows. This part has only been tested against simulated desktops, so please [say how it goes](https://github.com/kghunt/HoboDeck/issues).
+**New, and not fully tested:** the stream and camera tiles use parts of Discord that it does not document. Sharing a game straight away and the camera tile have not been tried in a real call yet. The Linux window's new settings have only been tested against a simulated one. Please [say how it goes](https://github.com/kghunt/HoboDeck/issues).
+
+**If you already use Discord with HoboDeck,** open **Connections > Discord setup...** and click **Connect** once more, so that Discord allows the new tiles.
 
 **No new firmware** if your deck has firmware 25, which came with v1.39. HoboDeck offers it to older decks.
 

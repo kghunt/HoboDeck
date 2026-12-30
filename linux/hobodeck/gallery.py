@@ -53,6 +53,8 @@ def describe(pages):
             lines.append(p["Name"].upper())
         for t in p["Tiles"]:
             tell(t, "")
+        if p.get("Live"):
+            lines.append("Empty squares: filled by " + ("your Claude Code sessions" if p["Live"] == "claude" else "your scripts" if p["Live"] == "script" else "the tile pack's list"))
     return "\n".join(lines)
 
 

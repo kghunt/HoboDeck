@@ -594,6 +594,7 @@ class Window(Adw.ApplicationWindow):
                 b.set_tooltip_text("Filled by your call")
                 continue
             t = p["Tiles"][s] if inner is None else self.opener()["Sub"][inner]
+            filled = inner is None and p["Live"] and not t["Kind"]
             css = ["tile", "c%d" % t["Colour"] if t["Kind"] else "empty"]
             dim = self.inside and inner is None and s != self.slot
             if dim:
@@ -604,6 +605,11 @@ class Window(Adw.ApplicationWindow):
             b.set_sensitive(not dim)
             self._show_face(b, t)
             b.set_tooltip_text("Back to the page" if self.inside and s == self.slot else tiles.NAMES[t["Kind"]])
+            if filled:
+                b.image.set_visible(False)
+                b.name.set_label(self.engine.live.name_of(p["Live"]))
+                b.name.set_visible(True)
+                b.set_tooltip_text("Filled by %s, unless you give it a tile" % self.engine.live.name_of(p["Live"]))
 
     @staticmethod
     def _show_face(b, t):
@@ -695,7 +701,16 @@ class Window(Adw.ApplicationWindow):
                     shown.set_text(", ".join(x for x in (shown.get_text().strip(" ,"), g["name"].replace(",", "")) if x))
             shown.add_suffix(button("list-add-symbolic", add_current, "flat", tip="Add the game running now"))
             start = switch("Start on this page", p["First"], first)
-            rows = [start, shown, only]
+            sources = self.engine.live.sources()
+            if p["Live"] not in dict(sources):
+                sources.append((p["Live"], self.engine.live.name_of(p["Live"])))
+
+            def fill(source):
+                p["Live"] = source
+                self.changed()
+                self._draw_squares()
+                GLib.idle_add(lambda: self._draw_under() and False)
+            rows = [start, shown, only, choice("Fill empty squares", sources, p["Live"], fill)]
         if self.on_discord():
             def on_deck(on):
                 p["Hidden"] = not on
@@ -715,7 +730,9 @@ class Window(Adw.ApplicationWindow):
                     ("game", "Game volume", "The game being played, while there is one."),
                     ("music", "Music or browser volume", "Whichever is playing, while there is a free square."))] + [shown]
         self.under.append(group("Page" if p else "", *rows))
-        self.under.append(label("Your call fills this page by itself, people first. The last square is yours: give it any tile, or a submenu full of them." if self.on_discord() else "Drag a square onto another to swap them, or onto a page's name to move it there.", "dim-label", "caption"))
+        self.under.append(label("Your call fills this page by itself, people first. The last square is yours: give it any tile, or a submenu full of them." if self.on_discord()
+                                else "Your scripts fill the empty squares: hobodeck --tile \"Name\" \"Value\" --page \"%s\". Tiles you add keep theirs." % p["Name"] if p and p["Live"] == "script"
+                                else "The empty squares fill themselves. Tiles you add keep their squares, and the list has the rest." if p and p["Live"] else "Drag a square onto another to swap them, or onto a page's name to move it there.", "dim-label", "caption"))
 
     # ---- Pages ----
 

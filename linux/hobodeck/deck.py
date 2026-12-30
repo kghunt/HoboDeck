@@ -26,6 +26,7 @@ class View:
         self.tab = 0             # 0 is the Discord page when that is shown
         self.sub = None          # the id of the tile whose submenu is open
         self.call_page = 0       # which people an open call menu shows, when they do not all fit
+        self.live_turn = 0       # the same for a live page's list
         self.app_seen = None     # the program last seen, which is acted on once seen twice
         self.app = None          # the program whose page is on show, and the pages to go back to
         self.tab_before = self.app_tab = -1

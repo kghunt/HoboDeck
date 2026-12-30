@@ -277,7 +277,8 @@ def packs_group(window):
             log("tile pack %s: %s" % ("updated" if had else "added", i))
             link.set_text("")
             draw()
-            note.set_subtitle("Done. Choose Tile pack for a square on the Tiles page.")
+            note.set_subtitle(" ".join(["Done."] + ["Choose Tile pack for a square on the Tiles page."] * bool(p.tiles)
+                                       + ["Its live pages are under Fill empty squares on the Tiles page."] * bool(p.lists)))
             if p.missing(all_.settings_of(i)):
                 settings(i)
         about = "From %s\n\n%s%s" % ("github.com/" + i if source.startswith("https://") else source, p.describe(all_.all().get(i) if had else None),

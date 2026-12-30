@@ -23,22 +23,49 @@ namespace HoboDeck
         public string SettingsEnc;     // all of them, as some are keys
     }
 
-    class PackSetting { public string Id, Name, Hint; public bool Secret, Address; }
+    class PackSetting { public string Id, Name, Hint; public bool Secret, Address, Optional; }
 
     class PackRequest
     {
         public string Method, Url, Body, Site;     // Site is the host it goes to, or null for the user's own address
         public bool JsonBody;
         public Dictionary<string, string> Headers = new Dictionary<string, string>();
+        public bool Form { get { return Headers.Any(h => h.Key.ToLowerInvariant() == "content-type" && h.Value.ToLowerInvariant().StartsWith("application/x-www-form-urlencoded")); } }
+    }
+
+    // Something in an answer to go by: that it is there, is one of these, or is over or under a number.
+    class PackTest
+    {
+        public string Path = "";
+        public List<string> Is;
+        public double? Above, Below;
+    }
+
+    // What an item of a list shows and does instead, when its test is met. Null is to leave as it was.
+    class PackCase
+    {
+        public PackTest Test;
+        public string Value, Detail;
+        public bool? Lit;
+        public int Colour = -1;
+        public PackRequest Tap;
+        public string Done = "";
     }
 
     class PackTile
     {
         public string Id, Name, Label, Icon, Asks;
         public PackRequest Show, Tap;
-        public string Title, Value, Detail, None, Bar, Lit, LitIs, Done;
-        public double? Above, Below;
+        public string Title, Value, Detail, None, Bar, Done;
+        public PackTest Lit;
+        public double Full = 100;     // the number that is a whole bar
         public int Every;
+        // Only for a list, which fills a page: where its items are, what tells one from another, what to say when there are none.
+        public string Items, Key, Empty;
+        public int Colour = -1;
+        public List<PackCase> Cases = new List<PackCase>();
+
+        public IEnumerable<PackRequest> Requests { get { return new[] { Show, Tap }.Concat(Cases.Select(c => c.Tap)).Where(r => r != null); } }
     }
 
     class Pack
@@ -47,7 +74,8 @@ namespace HoboDeck
         public string Name, About;
         public List<string> Sites = new List<string>();
         public List<PackSetting> Settings = new List<PackSetting>();
-        public List<PackTile> Tiles = new List<PackTile>();
+        public List<PackTile> Tiles = new List<PackTile>(), Lists = new List<PackTile>();
+        public PackRequest Login;     // made when something is refused, for the cookie it gives
 
         class Bad : Exception { public Bad(string why) : base(why) { } }
 
@@ -117,27 +145,33 @@ namespace HoboDeck
                 if (kind != "" && kind != "secret" && kind != "address") throw new Bad("a setting's \"kind\" is \"secret\", \"address\" or left out");
                 one.Secret = kind == "secret";
                 one.Address = kind == "address";
+                one.Optional = true.Equals(Http.Get(s, "optional"));
                 Settings.Add(one);
             }
             foreach (object t in Many(o, "tiles", 40)) Tiles.Add(Tile(t));
-            if (Tiles.Count == 0) throw new Bad("it has no tiles");
+            foreach (object t in Many(o, "lists", 10)) Lists.Add(Tile(t, true));
+            if (Tiles.Count + Lists.Count == 0) throw new Bad("it has no tiles");
+            object login = Http.Get(o, "login");
+            if (login != null) Login = Request(login, false, "\"login\"", new PackTile { Asks = "" });
             // Everything listed is shown to the user, so it has to be true.
-            foreach (string site in Sites) if (!Tiles.Exists(t => (t.Show != null && t.Show.Site == site) || (t.Tap != null && t.Tap.Site == site))) throw new Bad("no tile uses the site " + site);
+            foreach (string site in Sites) if (!Tiles.Concat(Lists).SelectMany(t => t.Requests).Any(r => r.Site == site)) throw new Bad("no tile uses the site " + site);
         }
 
-        PackTile Tile(object o)
+        PackTile Tile(object o, bool list = false)
         {
-            var t = new PackTile { Id = Str(o, "id", 30, true, "a tile") };
-            string where = "tile \"" + Text.Field(t.Id, 30) + "\"";
-            if (!Regex.IsMatch(t.Id, @"^[a-z0-9_-]+\z")) throw new Bad("a tile's \"id\" should be small letters and numbers");
-            if (Tiles.Exists(x => x.Id == t.Id)) throw new Bad("two tiles are called \"" + t.Id + "\"");
+            string what = list ? "list" : "tile";
+            var t = new PackTile { Id = Str(o, "id", 30, true, "a " + what) };
+            string where = what + " \"" + Text.Field(t.Id, 30) + "\"";
+            if (!Regex.IsMatch(t.Id, @"^[a-z0-9_-]+\z")) throw new Bad("a " + what + "'s \"id\" should be small letters and numbers");
+            if ((list ? Lists : Tiles).Exists(x => x.Id == t.Id)) throw new Bad("two " + what + "s are called \"" + t.Id + "\"");
             t.Name = Plain(o, "name", 40, true, where);
             t.Label = Plain(o, "label", 30, false, where);
             if (t.Label == "") t.Label = Text.Field(t.Name, 30);
-            t.Asks = Plain(o, "asks", 80, false, where);
+            t.Asks = list ? "" : Plain(o, "asks", 80, false, where);
             t.Icon = Str(o, "icon", 6, false, where);
             if (t.Icon != "" && !Regex.IsMatch(t.Icon, @"^[gs]:[0-9A-Fa-f]{4}\z")) throw new Bad("the \"icon\" in " + where + " should be like g:E734");
             object show = Http.Get(o, "show"), tap = Http.Get(o, "tap");
+            if (list && show == null) throw new Bad(where + " has no \"show\"");
             if (show == null && tap == null) throw new Bad(where + " has neither \"show\" nor \"tap\"");
             if (show != null)
             {
@@ -149,18 +183,54 @@ namespace HoboDeck
                 t.Bar = Str(show, "bar", 200, false, where);
                 foreach (string s in new[] { t.Title, t.Value, t.Detail, t.None }) Marks(s, t, where, false);
                 object every = Http.Get(show, "every"), lit = Http.Get(show, "lit");
-                t.Every = every is int ? Math.Max(10, Math.Min(86400, (int)every)) : 60;
-                if (lit != null)
+                // Something of the user's own can be asked more often than a website.
+                t.Every = every is int ? Math.Max(list && t.Show.Site == null ? 5 : 10, Math.Min(86400, (int)every)) : list ? 10 : 60;
+                if (lit != null) t.Lit = Test(lit, "\"lit\" in " + where);
+                t.Full = Number(show, "full", where) ?? 100;
+                if (!(t.Full > 0)) throw new Bad("\"full\" in " + where + " should be more than 0");
+                if (list)
                 {
-                    t.Lit = lit as string ?? Str(lit, "value", 200, true, "\"lit\" in " + where);
-                    object wanted = Http.Get(lit, "is");
-                    t.LitIs = wanted == null ? null : Convert.ToString(wanted, CultureInfo.InvariantCulture);
-                    t.Above = Number(lit, "above", where);
-                    t.Below = Number(lit, "below", where);
+                    if (t.Title == "") throw new Bad("\"show\" in " + where + " has no \"label\"");
+                    t.Items = Str(show, "items", 200, false, where);
+                    t.Key = Str(show, "key", 200, true, "\"show\" in " + where);
+                    t.Empty = Plain(show, "empty", 22, false, where);
+                    t.Colour = Colour(show, where);
+                    foreach (object c in Many(show, "when", 20)) t.Cases.Add(Case(c, "\"when\" in " + where, t));
                 }
             }
             if (tap != null) { t.Tap = Request(tap, false, "\"tap\" in " + where, t); t.Done = Plain(tap, "done", 22, false, where); }
             return t;
+        }
+
+        static PackTest Test(object o, string where)
+        {
+            object wanted = Http.Get(o, "is");
+            var any = wanted as IList;
+            return new PackTest {
+                Path = o as string ?? Str(o, "value", 200, true, where),
+                Is = wanted == null ? null : (any == null ? new[] { wanted } : any.Cast<object>()).Select(x => Convert.ToString(x, CultureInfo.InvariantCulture)).ToList(),
+                Above = Number(o, "above", where), Below = Number(o, "below", where)
+            };
+        }
+
+        static int Colour(object o, string where)
+        {
+            string s = Str(o, "colour", 10, false, where);
+            if (s == "") return -1;
+            int at = Array.FindIndex(TileKinds.ColourNames, n => n.Equals(s, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) throw new Bad("the \"colour\" in " + where + " should be one of " + string.Join(", ", TileKinds.ColourNames).ToLowerInvariant());
+            return at;
+        }
+
+        PackCase Case(object o, string where, PackTile t)
+        {
+            object shows = Http.Get(o, "show"), tap = Http.Get(o, "tap"), lit = Http.Get(shows, "lit");
+            if (lit != null && !(lit is bool)) throw new Bad("\"lit\" in " + where + " should be true or false");
+            var c = new PackCase { Test = Test(o, where), Lit = (bool?)lit, Colour = Colour(shows, where) };
+            if (Http.Get(shows, "value") != null) Marks(c.Value = Str(shows, "value", 200, false, where), t, where, false);
+            if (Http.Get(shows, "detail") != null) Marks(c.Detail = Str(shows, "detail", 200, false, where), t, where, false);
+            if (tap != null) { c.Tap = Request(tap, false, "\"tap\" in " + where, t); c.Done = Plain(tap, "done", 22, false, where); }
+            return c;
         }
 
         static double? Number(object o, string name, string where)
@@ -224,12 +294,13 @@ namespace HoboDeck
         {
             var s = new StringBuilder();
             if (About != "") s.Append(About).Append("\n\n");
-            s.Append("Tiles: ").Append(Short(Tiles.ConvertAll(t => t.Name))).Append("\n\n");
+            if (Tiles.Count > 0) s.Append("Tiles: ").Append(Short(Tiles.ConvertAll(t => t.Name))).Append("\n\n");
+            if (Lists.Count > 0) s.Append("Live pages: ").Append(Short(Lists.ConvertAll(t => t.Name))).Append("\n\n");
             if (Sites.Count > 0) s.Append("It connects to:\n").Append(string.Join("\n", Sites.ConvertAll(x => "  " + x + (before != null && !before.Sites.Contains(x) ? "   (NEW)" : "")))).Append("\n\n");
             if (Settings.Exists(x => x.Address)) s.Append("It connects to an address you type: ").Append(string.Join(", ", Settings.FindAll(x => x.Address).ConvertAll(x => x.Name))).Append("\n\n");
             List<PackSetting> asks = Settings.FindAll(x => !x.Address);
             if (asks.Count > 0) s.Append("It asks you for: ").Append(string.Join(", ", asks.ConvertAll(x => x.Name + (before != null && !before.Settings.Exists(y => y.Id == x.Id) ? " (NEW)" : "")))).Append(". These are sent to the places above.\n\n");
-            List<PackTile> acts = Tiles.FindAll(t => t.Tap != null);
+            List<PackTile> acts = Tiles.Concat(Lists).Where(t => t.Requests.Any(r => r != t.Show)).ToList();
             if (acts.Count > 0) s.Append("These send something when you tap them: ").Append(Short(acts.ConvertAll(t => t.Name))).Append("\n\n");
             return s.ToString();
         }
@@ -241,6 +312,7 @@ namespace HoboDeck
     {
         class TilePack { public object Json; public string Text; public DateTime At = DateTime.Now; }
         class Shared { public string Text; public Exception Failed; public DateTime At; }
+        class Session { public string Cookie; public DateTime NotBefore; }
 
         readonly Config config;
         readonly object gate = new object();
@@ -248,6 +320,7 @@ namespace HoboDeck
         Dictionary<string, Pack> read = new Dictionary<string, Pack>();
         readonly Dictionary<string, Latest<TilePack>> latest = new Dictionary<string, Latest<TilePack>>();
         readonly Dictionary<string, Shared> shared = new Dictionary<string, Shared>();     // tiles that ask the same thing do it once between them
+        readonly Dictionary<string, Session> sessions = new Dictionary<string, Session>(); // where a pack has logged in, by what it sent to do so
         static volatile Dictionary<string, PackTile> known = new Dictionary<string, PackTile>();     // by their full names
 
         public Packs(Config config) { this.config = config; All(); }
@@ -266,9 +339,11 @@ namespace HoboDeck
                     {
                         Pack p = fresh[s.Id] = Pack.Read(s.Json);
                         foreach (PackTile t in p.Tiles) tiles[s.Id + "#" + t.Id] = t;
+                        foreach (PackTile t in p.Lists) tiles[s.Id + "#" + t.Id + ListMark] = t;
                     }
                     catch (FormatException e) { Log.Write("tile pack " + s.Id + ": " + e.Message); }
                 lock (latest) latest.Clear();
+                lock (shared) shared.Clear();     // it may have failed for want of a setting that is there now
                 known = tiles;
                 readFrom = now;
                 return read = fresh;
@@ -280,6 +355,7 @@ namespace HoboDeck
         // ---- A tile's setting: <pack>#<tile>|<label>|<text> ----
 
         static string Part(string arg, int i) { string[] p = (arg ?? "").Split(new[] { '|' }, 3); return i < p.Length ? p[i] : ""; }
+        const string ListMark = "*";     // after the name of a list, as a tile may be called the same
         public static string TileIn(string arg) { return Part(arg, 0); }
         public static string TextIn(string arg) { return Part(arg, 2); }
         public static string Setting(string pack, PackTile t, string text) { return pack + "#" + t.Id + "|" + t.Label + "|" + text; }
@@ -294,7 +370,9 @@ namespace HoboDeck
             int hash = at.IndexOf('#');
             pack = null;
             id = hash < 0 ? "" : at.Substring(0, hash);
-            return hash < 0 || !All().TryGetValue(id, out pack) ? null : pack.Tiles.Find(t => t.Id == at.Substring(hash + 1));
+            if (hash < 0 || !All().TryGetValue(id, out pack)) return null;
+            string name = at.Substring(hash + 1);
+            return name.EndsWith(ListMark) ? pack.Lists.Find(t => t.Id + ListMark == name) : pack.Tiles.Find(t => t.Id == name);
         }
 
         // ---- Settings ----
@@ -373,10 +451,15 @@ namespace HoboDeck
 
         // ---- Asking ----
 
-        // Puts the settings into a request. how makes each safe for where it goes.
-        static string Fill(string s, Dictionary<string, string> values, Func<string, string> how)
+        // Puts the settings into a request, and for one about an item of a list what that has. how makes each safe for where it goes.
+        // Both at once, so that nothing in an answer can ask for a setting.
+        static string Fill(string s, Dictionary<string, string> values, Func<string, string> how, TilePack item = null)
         {
-            return Regex.Replace(s, @"\{\{(.*?)\}\}", m => { string v; return values.TryGetValue(m.Groups[1].Value, out v) ? how(v) : ""; });
+            return Regex.Replace(s, item == null ? @"\{\{(.*?)\}\}" : @"\{\{(.*?)\}\}|\[\[(.+?)\]\](?!\])", m => {
+                if (m.Groups[2].Success) return how(Convert.ToString(At(item, m.Groups[2].Value.Trim()), CultureInfo.InvariantCulture) ?? "");
+                string v;
+                return values.TryGetValue(m.Groups[1].Value, out v) ? how(v) : "";
+            });
         }
 
         // Safe in an address: slashes stay, for things such as owner/name, but nothing can climb out of the path.
@@ -393,7 +476,8 @@ namespace HoboDeck
             return b[0] == 127 || b[0] == 10 || b[0] == 0 || (b[0] == 172 && b[1] >= 16 && b[1] < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] >= 64 && b[1] < 128) || b[0] >= 224;
         }
 
-        static string Send(PackRequest r, string url, string body, Dictionary<string, string> headers)
+        // got, if given, collects the cookies that come back; cookie is what to send of those.
+        static string Send(PackRequest r, string url, string body, Dictionary<string, string> headers, string cookie = null, List<string> got = null)
         {
             Uri u;
             if (!Uri.TryCreate(url, UriKind.Absolute, out u)) throw new Trouble("Bad address");
@@ -421,6 +505,8 @@ namespace HoboDeck
                 else if (name == "user-agent") request.UserAgent = h.Value;
                 else request.Headers[h.Key] = h.Value;
             }
+            if (got != null) request.CookieContainer = new CookieContainer();
+            else if (!string.IsNullOrEmpty(cookie)) request.Headers["Cookie"] = cookie;
             if (body != null)
             {
                 byte[] data = Encoding.UTF8.GetBytes(body);
@@ -433,24 +519,18 @@ namespace HoboDeck
             using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
             {
                 if ((int)response.StatusCode >= 300) throw new Trouble("Sent elsewhere");
+                if (got != null) foreach (Cookie c in response.Cookies) got.Add(c.Name + "=" + c.Value);
                 var buffer = new char[1 << 20];
                 DateTime end = DateTime.UtcNow.AddSeconds(20);
-                int n = 0, got;
-                while (n < buffer.Length && (got = reader.Read(buffer, n, buffer.Length - n)) > 0) { n += got; if (DateTime.UtcNow > end) throw new Trouble("Timeout"); }
+                int n = 0, more;
+                while (n < buffer.Length && (more = reader.Read(buffer, n, buffer.Length - n)) > 0) { n += more; if (DateTime.UtcNow > end) throw new Trouble("Timeout"); }
                 return new string(buffer, 0, n);
             }
         }
 
-        TilePack Ask(string arg, bool tap)
+        // Fills in a request. Returns the address to send it to.
+        static string Prepare(PackRequest r, Dictionary<string, string> values, TilePack item, out string body, out Dictionary<string, string> headers)
         {
-            Pack p;
-            string id;
-            PackTile t = Find(arg, out p, out id);
-            PackRequest r = t == null ? null : tap ? t.Tap : t.Show;
-            if (r == null) throw new Trouble("Not found");
-            Dictionary<string, string> values = SettingsOf(id);
-            if (Missing(p, values) != null) throw new Trouble("Needs its settings");
-            values["text"] = TextIn(arg);
             // The address of the user's own is the one mark that may bring a host with it, and only at the start.
             string url = r.Url, start = "";
             if (r.Site == null)
@@ -460,15 +540,65 @@ namespace HoboDeck
                 if (start == null) throw new Trouble("Bad address");
                 url = url.Substring(end);
             }
-            var headers = new Dictionary<string, string>();
+            headers = new Dictionary<string, string>();
             foreach (KeyValuePair<string, string> h in r.Headers) headers[h.Key] = Fill(h.Value, values, v => Regex.Replace(v, "[^ -~]", ""));
-            string body = r.Body == null ? null : Fill(r.Body, values, v => { if (!r.JsonBody) return v; string q = Http.Json(v); return q.Substring(1, q.Length - 2); });
-            url = start + Fill(url, values, InUrl);
-            string text;
+            bool form = r.Form;
+            body = r.Body == null ? null : Fill(r.Body, values, v => { if (!r.JsonBody) return form ? Uri.EscapeDataString(v) : v; string q = Http.Json(v); return q.Substring(1, q.Length - 2); }, item);
+            return start + Fill(url, values, InUrl, item);
+        }
+
+        static bool Refused(Exception e) { int code = Http.Code(e); return code == 401 || code == 403; }
+
+        // Sends one, logging in first where the pack says how and it is needed. The cookie only ever goes back to where it came from.
+        string SendIn(string id, Pack p, Dictionary<string, string> values, PackRequest r, string url, string body, Dictionary<string, string> headers)
+        {
+            string loginBody, used;
+            Dictionary<string, string> loginHeaders;
+            string at = p.Login == null ? null : Prepare(p.Login, values, null, out loginBody, out loginHeaders);
+            if (at == null || new Uri(at).GetLeftPart(UriPartial.Authority) != new Uri(url).GetLeftPart(UriPartial.Authority)) return Send(r, url, body, headers);
+            Prepare(p.Login, values, null, out loginBody, out loginHeaders);
+            Session s;
+            string key = string.Join("\n", id, at, loginBody, string.Join("\n", loginHeaders.Values));
+            lock (sessions) if (!sessions.TryGetValue(key, out s)) sessions[key] = s = new Session();
+            lock (s) used = s.Cookie;
+            try { return Send(r, url, body, headers, used); }
+            catch (WebException e) { if (!Refused(e)) throw; }
+            lock (s)
+            {
+                if (s.Cookie == used)     // nobody else has just done it
+                {
+                    // A wrong password is not tried again and again: qBittorrent, for one, shuts out whoever does that.
+                    if (DateTime.UtcNow < s.NotBefore) throw new Trouble("Login refused");
+                    if (Regex.Matches(p.Login.Url + p.Login.Body + string.Join("", p.Login.Headers.Values), @"\{\{(.*?)\}\}").Cast<Match>().Any(m => { string v; return !values.TryGetValue(m.Groups[1].Value, out v) || v == ""; })) throw new Trouble("Needs a login");
+                    var got = new List<string>();
+                    try { Send(p.Login, at, loginBody, loginHeaders, null, got); }
+                    catch (WebException e) { if (!Refused(e)) throw; got.Clear(); }
+                    if (got.Count == 0) { s.NotBefore = DateTime.UtcNow.AddMinutes(15); throw new Trouble("Login refused"); }
+                    s.Cookie = string.Join("; ", got);
+                }
+                used = s.Cookie;
+            }
+            return Send(r, url, body, headers, used);
+        }
+
+        // item and r are for a tap on one of a list's.
+        TilePack Ask(string arg, bool tap, TilePack item = null, PackRequest r = null)
+        {
+            Pack p;
+            string id;
+            PackTile t = Find(arg, out p, out id);
+            r = r ?? (t == null ? null : tap ? t.Tap : t.Show);
+            if (r == null || p == null) throw new Trouble("Not found");
+            Dictionary<string, string> values = SettingsOf(id);
+            if (Missing(p, values) != null) throw new Trouble("Needs its settings");
+            values["text"] = TextIn(arg);
+            string body, text;
+            Dictionary<string, string> headers;
+            string url = Prepare(r, values, item, out body, out headers);
             if (tap)
             {
                 lock (shared) shared.Clear();
-                text = Send(r, url, body, headers);
+                text = SendIn(id, p, values, r, url, body, headers);
             }
             else
             {
@@ -484,7 +614,7 @@ namespace HoboDeck
                     if (DateTime.UtcNow - s.At > TimeSpan.FromSeconds(3) || s.At > DateTime.UtcNow)
                     {
                         s.Failed = null;
-                        try { s.Text = Send(r, url, body, headers); }
+                        try { s.Text = SendIn(id, p, values, r, url, body, headers); }
                         catch (Exception e) { s.Failed = e; }
                         s.At = DateTime.UtcNow;
                     }
@@ -501,7 +631,7 @@ namespace HoboDeck
         public static string Missing(Pack p, Dictionary<string, string> values)
         {
             string v;
-            PackSetting s = p.Settings.Find(x => !values.TryGetValue(x.Id, out v) || v == "");
+            PackSetting s = p.Settings.Find(x => !x.Optional && (!values.TryGetValue(x.Id, out v) || v == ""));
             return s == null ? null : s.Name;
         }
 
@@ -525,10 +655,20 @@ namespace HoboDeck
             return t.ToString(t.Date == from.Date ? "HH:mm" : t.Date < from.Date.AddDays(7) ? "ddd HH:mm" : "d MMM", CultureInfo.InvariantCulture);
         }
 
+        // A number of bytes as 640 KB or 1.2 GB.
+        static string Size(double n)
+        {
+            string[] units = { "B", "KB", "MB", "GB", "TB" };
+            int u = 0;
+            while (n >= 999.5 && u < units.Length - 1) { n /= 1024; u++; }
+            return n.ToString(u > 0 && n < 9.95 ? "0.0" : "0", CultureInfo.InvariantCulture) + " " + units[u];
+        }
+
         // [[path]] in a piece of text is what the answer has there, and [[path|0.0]] says how to write a number.
+        // The settings go in first, so that nothing in an answer can ask for one.
         static string Write(string s, TilePack a, Dictionary<string, string> values)
         {
-            s = Regex.Replace(s, @"\[\[(.+?)\]\](?!\])", m => {
+            return Regex.Replace(Fill(s, values, v => v), @"\[\[(.+?)\]\](?!\])", m => {
                 string[] p = m.Groups[1].Value.Split('|');
                 object o = At(a, p[0].Trim());
                 double n;
@@ -539,23 +679,97 @@ namespace HoboDeck
                     if ((p[1] == "duration" || p[1] == "ends") && n >= 0 && n < 1e8) return p[1] == "ends" ? Ends(n, a.At) : Length(n);
                     if (p[1] == "k") return n >= 1e9 ? (n / 1e9).ToString("0.#", CultureInfo.InvariantCulture) + "b" : n >= 1e6 ? (n / 1e6).ToString("0.#", CultureInfo.InvariantCulture) + "m" : n >= 1e4 ? (n / 1e3).ToString("0.#", CultureInfo.InvariantCulture) + "k" : n.ToString("0", CultureInfo.InvariantCulture);
                     if (Regex.IsMatch(p[1], @"^0(\.0{1,4})?\z")) return n.ToString(p[1], CultureInfo.InvariantCulture);
+                    if (p[1] == "percent" && Math.Abs(n) < 1e6) return Math.Floor(n * 100 + 1e-6).ToString("0", CultureInfo.InvariantCulture) + "%";   // 99.9% is not done yet
+                    if (p[1] == "bytes" && n >= 0) return Size(n);
                 }
                 return Fetcher.Format(o) ?? "--";
             });
-            return Fill(s, values, v => v);
         }
 
-        static bool Lights(PackTile t, TilePack a)
+        static bool Meets(PackTest t, TilePack a)
         {
-            if (string.IsNullOrEmpty(t.Lit)) return false;
-            object o = At(a, t.Lit);
+            if (t == null || t.Path == "") return false;
+            object o = At(a, t.Path);
             if (o == null) return false;
             string s = Convert.ToString(o, CultureInfo.InvariantCulture);
-            if (t.LitIs != null) return string.Equals(s, t.LitIs, StringComparison.OrdinalIgnoreCase);
+            if (t.Is != null) return t.Is.Exists(x => string.Equals(s, x, StringComparison.OrdinalIgnoreCase));
             double n;
             bool number = double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out n);
             if (t.Above != null || t.Below != null) return number && (t.Above == null || n > t.Above) && (t.Below == null || n < t.Below);
             return number ? n != 0 : s != "" && !string.Equals(s, "false", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static int Bar(PackTile t, TilePack a)
+        {
+            double n;
+            return t.Bar != "" && double.TryParse(Convert.ToString(At(a, t.Bar), CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out n) ? (int)Math.Max(0, Math.Min(100, n * 100 / t.Full)) : -1;
+        }
+
+        // The answer to a tile's or a list's request, or null while there is none; why is then the reason, or null while it is on its way.
+        TilePack Newest(string arg, PackTile t, out string why)
+        {
+            Latest<TilePack> l;
+            lock (latest)
+            {
+                string key = TileIn(arg) + "|" + TextIn(arg);
+                if (latest.Count > 200) latest.Clear();     // a box being typed in makes one for each letter
+                if (!latest.TryGetValue(key, out l)) latest[key] = l = new Latest<TilePack>(() => Ask(arg, false), t.Every, Math.Max(60, t.Every * 3));
+            }
+            return l.Get(out why);
+        }
+
+        void AskAgain(string arg) { lock (latest) { Latest<TilePack> l; if (latest.TryGetValue(TileIn(arg) + "|" + TextIn(arg), out l)) l.Again(); } }
+
+        // ---- Lists, which fill pages ----
+
+        const int MostItems = 200;
+
+        // Every list there is: how a page names it, and what to call it.
+        public List<KeyValuePair<string, string>> AllLists()
+        {
+            var found = new List<KeyValuePair<string, string>>();
+            foreach (KeyValuePair<string, Pack> p in All()) foreach (PackTile t in p.Value.Lists) found.Add(new KeyValuePair<string, string>(p.Key + "#" + t.Id + ListMark, p.Value.Name + ": " + t.Name));
+            return found;
+        }
+
+        // What is in a list now. When that is nothing, why says so.
+        public List<LiveItem> Items(string arg, out string why)
+        {
+            var items = new List<LiveItem>();
+            Pack p;
+            string id;
+            PackTile t = Find(arg, out p, out id);
+            why = p == null ? "Pack not added" : t == null ? "Not in the pack" : null;
+            if (why != null) return items;
+            Dictionary<string, string> values = SettingsOf(id);
+            if (Missing(p, values) != null) { why = "Needs its settings"; return items; }
+            TilePack a = Newest(arg, t, out why);
+            if (a == null) { why = why ?? "Loading"; return items; }
+            object at = t.Items == "" ? a.Json : At(a, t.Items);
+            // Some answers have their items by name instead of in a row.
+            var map = at as IDictionary<string, object>;
+            var list = map != null ? map.Values.ToList() : at as IList;
+            if (list == null) { why = "No list there"; return items; }
+            var keys = new HashSet<string>();
+            foreach (object o in list)
+            {
+                var one = new TilePack { Json = o, Text = Fetcher.Format(o) ?? "", At = a.At };
+                string key = Convert.ToString(At(one, t.Key), CultureInfo.InvariantCulture);
+                if (string.IsNullOrEmpty(key) || !keys.Add(key)) continue;
+                PackCase c = t.Cases.Find(x => Meets(x.Test, one));
+                PackRequest tap = c != null && c.Tap != null ? c.Tap : t.Tap;
+                string done = c != null && c.Tap != null ? c.Done : t.Done;
+                var item = new LiveItem {
+                    Key = key, Label = Write(t.Title, one, values), Icon = t.Icon, Bar = Bar(t, one),
+                    Value = Write(c != null && c.Value != null ? c.Value : t.Value, one, values), Detail = Write(c != null && c.Detail != null ? c.Detail : t.Detail, one, values),
+                    Lit = c != null && c.Lit != null ? c.Lit.Value : Meets(t.Lit, one), Colour = c != null && c.Colour >= 0 ? c.Colour : t.Colour
+                };
+                if (tap != null) item.Tap = () => { Ask(arg, true, one, tap); AskAgain(arg); return string.IsNullOrEmpty(done) ? "Sent" : done; };
+                items.Add(item);
+                if (items.Count == MostItems) break;
+            }
+            if (items.Count == 0) why = t.Empty == "" ? "Nothing here now" : t.Empty;
+            return items;
         }
 
         public TileView Describe(string arg, bool ownLabel)
@@ -570,22 +784,13 @@ namespace HoboDeck
             if (Missing(p, values) != null) return new TileView { Value = figure ? "--" : "", Detail = "Needs its settings" };
             if (t.Asks != "" && TextIn(arg) == "") return new TileView { Value = figure ? "--" : "", Detail = "Fill in its box" };
             if (t.Show == null) return new TileView();
-            Latest<TilePack> l;
-            lock (latest)
-            {
-                string key = TileIn(arg) + "|" + TextIn(arg);
-                if (latest.Count > 200) latest.Clear();     // a box being typed in makes one for each letter
-                if (!latest.TryGetValue(key, out l)) latest[key] = l = new Latest<TilePack>(() => Ask(arg, false), t.Every, Math.Max(60, t.Every * 3));
-            }
             string why;
-            TilePack a = l.Get(out why);
+            TilePack a = Newest(arg, t, out why);
             if (a == null) return new TileView { Value = figure ? "--" : "", Detail = why ?? "Loading" };
             values["text"] = TextIn(arg);
-            var view = new TileView { Value = Write(t.Value, a, values), Detail = Write(t.Detail, a, values), Lit = Lights(t, a) };
+            var view = new TileView { Value = Write(t.Value, a, values), Detail = Write(t.Detail, a, values), Lit = Meets(t.Lit, a), Bar = Bar(t, a) };
             if (t.None != "" && Lacks(figure ? t.Value : t.Detail, a)) { if (figure) view.Value = "--"; view.Detail = Write(t.None, a, values); }
             if (ownLabel && t.Title != "") { string title = Text.Ascii(Write(t.Title, a, values)); if (title != "" && title != "--") view.Label = title; }
-            double bar;
-            if (t.Bar != "" && double.TryParse(Convert.ToString(At(a, t.Bar), CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out bar)) view.Bar = (int)Math.Max(0, Math.Min(100, bar));
             return view;
         }
 
@@ -598,7 +803,7 @@ namespace HoboDeck
             if (t == null || t.Tap == null) return null;
             if (t.Asks != "" && TextIn(arg) == "") return "Fill in its box";
             Ask(arg, true);
-            lock (latest) { Latest<TilePack> l; if (latest.TryGetValue(TileIn(arg) + "|" + TextIn(arg), out l)) l.Again(); }
+            AskAgain(arg);
             return t.Done == "" ? "Sent" : t.Done;
         }
     }
@@ -714,7 +919,7 @@ namespace HoboDeck
             link.Text = "";
             Fill(id);
             if (Packs.Missing(p, packs.SettingsOf(id)) != null) Settings(id);
-            note.Text = "Done. Choose Tile pack for a square on the Tiles tab.";
+            note.Text = p.Tiles.Count > 0 ? "Done. Choose Tile pack for a square on the Tiles tab." + (p.Lists.Count > 0 ? " Its live pages are under Fill empty squares there." : "") : "Done. On the Tiles tab, choose it for a page under Fill empty squares.";
         }
     }
 
@@ -732,7 +937,7 @@ namespace HoboDeck
                 string v;
                 had.TryGetValue(s.Id, out v);
                 TextBox box = Ask(s.Name, y, s.Secret ? "" : v ?? "", s.Secret);
-                Label hint = Say(s.Secret && !string.IsNullOrEmpty(v) ? "Already saved. Leave blank to keep it." : s.Hint != "" ? s.Hint : s.Address ? "Such as http://192.168.1.20" : "", y + 25, 30, true);
+                Label hint = Say(s.Secret && !string.IsNullOrEmpty(v) ? "Already saved. Leave blank to keep it." : s.Hint == "" && s.Optional ? "Can be left blank." : s.Hint != "" ? s.Hint : s.Address ? "Such as http://192.168.1.20" : "", y + 25, 30, true);
                 hint.SetBounds(120, y + 25, 360, 30);
                 boxes.Add(box);
                 y += 58;

@@ -44,6 +44,7 @@ namespace HoboDeck
             {
                 if (pages.Count > 1) lines.Add(p.Name.ToUpperInvariant());
                 foreach (TileDef t in p.Tiles) Describe(t, "", lines);
+                if (p.Live != "") lines.Add("Empty squares: filled by " + (p.Live == Live.Claude ? "your Claude Code sessions" : p.Live == Live.Script ? "your scripts" : "the tile pack's list"));
             }
             return string.Join("\r\n", lines);
         }

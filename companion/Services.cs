@@ -169,6 +169,7 @@ namespace HoboDeck
         public readonly Lights Lights;
         public readonly Packs Packs;
         public readonly Scripts Scripts;
+        public readonly Live Live;
 
         public Services(Config config)
         {
@@ -179,6 +180,7 @@ namespace HoboDeck
             Lights = new Lights(config);
             Packs = new Packs(config);
             Scripts = new Scripts(config);
+            Live = new Live(Packs, Scripts);
         }
 
         public static bool Has(string kind) { return kind == "light" || kind == "script" || kind == "pack" || kind == "playing" || kind == "weather" || kind == "calendar" || kind == "ha" || kind == "twitch" || kind == "steam" || kind == "epic" || kind == "server" || kind == "fps" || kind == "gamedata"; }
