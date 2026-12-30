@@ -434,7 +434,11 @@ def bring(window):
 
 
 def _x_activate(window):
-    """Asks the window manager, as a taskbar does."""
+    x_ask(window, ("_NET_ACTIVE_WINDOW", [2]))      # from a taskbar or the like, which window managers obey
+
+
+def x_ask(window, *messages):
+    """Asks the window manager for things, as a taskbar does. Each is its name and numbers, or names that stand for numbers."""
     class Message(ctypes.Structure):
         _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int), ("display", ctypes.c_void_p), ("window", ctypes.c_ulong),
                     ("message_type", ctypes.c_ulong), ("format", ctypes.c_int), ("data", ctypes.c_long * 5), ("room", ctypes.c_long * 24)]
@@ -448,9 +452,11 @@ def _x_activate(window):
     if not d:
         raise OSError("no X display")
     try:
-        m = Message(type=33, send_event=1, window=window, message_type=x.XInternAtom(d, b"_NET_ACTIVE_WINDOW", 0), format=32)     # 33: ClientMessage
-        m.data[0] = 2       # from a taskbar or the like, which window managers obey
-        x.XSendEvent(d, x.XDefaultRootWindow(d), 0, 1 << 20 | 1 << 19, ctypes.byref(m))     # SubstructureRedirect and SubstructureNotify
+        for name, data in messages:
+            m = Message(type=33, send_event=1, window=window, message_type=x.XInternAtom(d, name.encode(), 0), format=32)     # 33: ClientMessage
+            for i, n in enumerate(data):
+                m.data[i] = x.XInternAtom(d, n.encode(), 0) if isinstance(n, str) else n
+            x.XSendEvent(d, x.XDefaultRootWindow(d), 0, 1 << 20 | 1 << 19, ctypes.byref(m))     # SubstructureRedirect and SubstructureNotify
     finally:
         x.XCloseDisplay(d)          # which sends it first
 

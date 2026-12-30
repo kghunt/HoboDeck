@@ -26,7 +26,7 @@ namespace HoboDeck
 
     class Extras
     {
-        public static readonly string[] Kinds = { "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop" };
+        public static readonly string[] Kinds = { "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "monitor" };
 
         // Stopwatches, countdowns and toggles, by tile id. They start afresh when HoboDeck restarts.
         class Timing { public DateTime Started; public TimeSpan Before, Length; public string Label; public bool Running, Done, Beeped; }
@@ -36,7 +36,7 @@ namespace HoboDeck
         readonly Fetcher fetcher = new Fetcher();
 
         public static bool IsExtra(string kind) { return Array.IndexOf(Kinds, kind) >= 0; }
-        public static bool Tappable(string kind) { return kind == "timer" || kind == "countdown" || kind == "audioout" || kind == "macro" || kind == "toggle" || kind == "webhook" || kind == "sound" || kind == "soundstop"; }
+        public static bool Tappable(string kind) { return kind == "timer" || kind == "countdown" || kind == "audioout" || kind == "macro" || kind == "toggle" || kind == "webhook" || kind == "sound" || kind == "soundstop" || kind == "monitor"; }
 
         // Two tiles have changed places: a running stopwatch or a lit toggle goes with its tile.
         public void Swap(string a, string b)
@@ -113,6 +113,7 @@ namespace HoboDeck
                 case "webhook": return Webhook.Send(d.Arg);
                 case "sound": return SoundBoard.Tap(id, d.Arg);
                 case "soundstop": SoundBoard.StopAll(); return null;
+                case "monitor": return SecondScreen.Tap(d.Arg);
                 case "toggle":
                     bool on;
                     lock (toggles) { toggles.TryGetValue(id, out on); on = !on; toggles[id] = on; }
@@ -185,6 +186,9 @@ namespace HoboDeck
                 case "sound":
                     v.Lit = SoundBoard.IsPlaying(id);
                     v.Detail = v.Lit ? "Playing" : "";
+                    break;
+                case "monitor":
+                    v.Detail = SecondScreen.Detail(d.Arg);
                     break;
                 case "webhook":
                     v.Detail = Webhook.Describe(d.Arg);

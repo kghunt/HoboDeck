@@ -17,10 +17,10 @@ namespace HoboDeck
         public const string Filter = "HoboDeck pages|*.hobodeck|All files|*.*";
 
         // Tiles whose settings are typed in, and so can hold passwords, tokens or private addresses.
-        static bool Private(TileDef t) { return (t.Kind == "webhook" || t.Kind == "web" || t.Kind == "macro" || t.Kind == "toggle") && !string.IsNullOrWhiteSpace(t.Arg); }
+        static bool Private(TileDef t) { return (t.Kind == "webhook" || t.Kind == "web" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "monitor") && !string.IsNullOrWhiteSpace(t.Arg); }
 
         // Tiles that do something to the PC, or send something from it.
-        static bool Acts(TileDef t) { return (t.Kind == "open" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "keys" || t.Kind == "webhook" || t.Kind == "pack") && !string.IsNullOrWhiteSpace(t.Arg); }
+        static bool Acts(TileDef t) { return (t.Kind == "open" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "keys" || t.Kind == "webhook" || t.Kind == "pack" || t.Kind == "monitor") && !string.IsNullOrWhiteSpace(t.Arg); }
 
         public static List<TileDef> PrivateTiles(List<TilePage> pages) { return All(pages, Private); }
         public static List<TileDef> ActingTiles(List<TilePage> pages) { return All(pages, Acts); }
@@ -151,7 +151,7 @@ namespace HoboDeck
             return found;
         }
 
-        static string ExeOf(IntPtr window)
+        internal static string ExeOf(IntPtr window)
         {
             if (window == IntPtr.Zero) return null;
             uint pid;

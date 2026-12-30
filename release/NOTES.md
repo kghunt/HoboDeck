@@ -1,9 +1,11 @@
-**Miles and mph for the truck simulators.** On both Windows and Linux.
+**Cycle your second monitor from the deck.** A new tile for both Windows and Linux.
 
-- **[Game data](https://github.com/kghunt/HoboDeck/blob/main/README.md#game-data)** tiles can now show the **distance left in miles** and the **speed limit in mph** in Euro Truck Simulator 2 and American Truck Simulator. Speed could already be shown in mph. Choose the ones that say so under **Show**.
-- The choices that follow the game's own units now say which those are. Tiles you already have do not change.
+- **[Second screen](https://github.com/kghunt/HoboDeck/blob/main/README.md#second-screen)** steps through a list on another monitor, one thing for each tap: apps such as Discord, a picture of your controls, a web page. Your game keeps the focus.
+- **Add an open app...** and **Add a file...** fill in the list for you, and each thing can have a name of its own for the tile to show.
+- It works under **When held** and **Double tap** too, on any tile. A line that says `back` goes the other way.
+- An app that is not open yet is opened first, which can take the focus for a moment before the game gets it back.
 
-The [ready-made page](https://github.com/kghunt/HoboDeck/tree/main/pages) for Euro Truck Simulator 2 has now been used in the game on Windows. It shows km/h and km until you change its tiles.
+**On Linux,** pictures are for every desktop. Apps and web pages need X11, Hyprland or Sway, as GNOME and KDE on Wayland do not let one program move another's windows. This part has only been tested against simulated desktops, so please [say how it goes](https://github.com/kghunt/HoboDeck/issues).
 
 **No new firmware** if your deck has firmware 25, which came with v1.39. HoboDeck offers it to older decks.
 

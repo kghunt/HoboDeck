@@ -32,7 +32,7 @@ def steps(w):
         ui.Gtk.Settings.get_default().set_property("gtk-xft-dpi", 96 * 1024)   # it has none of its own, and libadwaita's widths need one
     yield
     for kind in tiles.NAMES:
-        for arg in {"steam": ("", "game|620|Portal 2", "updates"), "twitch": ("", "say|hi"), "submenu": ("", "2x2|close")}.get(kind, ("",)):
+        for arg in {"monitor": ("", "back\na\nb"), "steam": ("", "game|620|Portal 2", "updates"), "twitch": ("", "say|hi"), "submenu": ("", "2x2|close")}.get(kind, ("",)):
             w.pages[0]["Tiles"][0] = tiles.normalise_tile({**tiles.new_tile(kind, arg), "Hold": tiles.new_tile("sound") if tiles.can_hold(kind) else None})
             w.changed()
             w._draw_editor()

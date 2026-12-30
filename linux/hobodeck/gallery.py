@@ -41,7 +41,7 @@ def describe(pages):
             return
         kind = t["Kind"]
         does = t["Arg"] if kind == "keys" else "opens these" if kind == "submenu" else "from the tile pack" if kind == "pack" else tiles.NAMES[kind]
-        if kind in ("open", "macro", "toggle", "webhook", "web"):
+        if kind in ("open", "macro", "toggle", "webhook", "web", "monitor"):
             does += ": " + t["Arg"].replace("\n", "; ")
         lines.append(before + tiles.label(t) + ": " + does)
         tell(t["Hold"], before + "    held, ")

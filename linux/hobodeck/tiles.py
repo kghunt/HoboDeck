@@ -27,7 +27,7 @@ KINDS = [
     ("ha", "Home Assistant (lights, scenes...)", 1), ("twitch", "Twitch (viewers, clips, chat...)", 4),
     ("steam", "Steam (play a game, friends...)", 0), ("epic", "Epic Games (play or close a game)", 0), ("server", "Game server (players, map, join)", 2),
     ("fps", "FPS (game frame rate)", 3), ("gamedata", "Game data (speed, health, ammo...)", 1), ("light", "Light (Hue, Elgato, WLED, Govee)", 1), ("pack", "Tile pack (made by others)", 4),
-    ("script", "Filled in by a script", 2),
+    ("script", "Filled in by a script", 2), ("monitor", "Second screen (apps, pictures...)", 5),
     ("smart", "Smart tile (if..., then...)", 1),
 ]
 KINDS = KINDS[:1] + sorted(KINDS[1:], key=lambda k: k[1].lower())   # as the editor lists them, after Empty
@@ -36,7 +36,7 @@ COLOUR = {k: c for k, n, c in KINDS}
 COLOURS = ["Blue", "Orange", "Green", "Red", "Purple", "Teal"]
 # What holding a tile can do: things that happen at once, with nothing to show.
 HOLD_KINDS = ["", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro",
-              "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack"]
+              "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack", "monitor"]
 HOLD_KINDS = [""] + [k for k in NAMES if k and k in HOLD_KINDS]   # in the same order
 VOLUMES = ("appvol", "gamevol", "callmic", "callsnd")
 STATS = ("cpu", "ram", "gpu", "vram", "gtemp", "ctemp")
@@ -234,6 +234,8 @@ def default_label(t):
         return _after(arg, "Fan")
     if kind == "ping":
         return arg.strip() or "Ping"
+    if kind == "monitor":
+        return "Screen back" if "back" in arg.lower().split("\n") else "2nd screen"
     if kind == "script":
         return arg.strip() or "Script"
     if kind == "keys":
@@ -297,6 +299,9 @@ EXAMPLES = {
         ("IFTTT: trigger an applet", "POST https://maker.ifttt.com/trigger/YOUR_EVENT/with/key/YOUR_KEY\n\n{\"value1\": \"from HoboDeck\"}", "IFTTT"),
         ("Phone notification (ntfy.sh)", "POST https://ntfy.sh/YOUR_TOPIC\nTitle: HoboDeck\n\nGame's on!", "Notify"),
         ("Node-RED: start a flow", "POST http://localhost:1880/hobodeck\n\n{\"button\": \"1\"}", "Node-RED")],
+    "monitor": [
+        ("Discord, a picture and a web page", "discord\nControls = ~/Pictures/controls.png\nhttps://www.youtube.com/", "2nd screen"),
+        ("Back to the one before (for When held)", "back", "Back")],
     "macro": [
         ("Say gg in game chat", "keys Enter\nwait 150\ntype gg wp\nkeys Enter", "gg"),
         ("Pause music and mute mic", "media PlayPause\nmic", "AFK"),
@@ -329,7 +334,7 @@ def page_file(pages, leave_out_private):
         p["Profile"] = ""
     if leave_out_private:
         for t in every_tile(out):
-            if t["Kind"] in ("webhook", "web", "macro", "toggle"):
+            if t["Kind"] in ("webhook", "web", "macro", "toggle", "monitor"):
                 t["Arg"] = ""
     return {"HoboDeck": "linux", "Pages": out}
 
@@ -342,11 +347,11 @@ def read_page_file(data):
 
 
 def private_tiles(pages):
-    return [t for t in every_tile(pages) if t["Kind"] in ("webhook", "web", "macro", "toggle") and t["Arg"].strip()]
+    return [t for t in every_tile(pages) if t["Kind"] in ("webhook", "web", "macro", "toggle", "monitor") and t["Arg"].strip()]
 
 
 def acting_tiles(pages):
-    return [t for t in every_tile(pages) if t["Kind"] in ("open", "macro", "toggle", "keys", "webhook", "pack") and t["Arg"].strip()]
+    return [t for t in every_tile(pages) if t["Kind"] in ("open", "macro", "toggle", "keys", "webhook", "pack", "monitor") and t["Arg"].strip()]
 
 
 def self_acting(pages):

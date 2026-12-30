@@ -150,9 +150,9 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "smart", "server", "fps", "gamedata", "obshealth", "light", "pack", "script" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "smart", "server", "fps", "gamedata", "obshealth", "light", "pack", "script", "monitor" };
         // What holding a tile can do: things that happen at once, with nothing to show.
-        public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack" };
+        public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack", "monitor" };
         // Volume tiles already mute when held.
         public static bool CanHold(TileDef t) { return CanHold(t.Kind) && !Lights.IsLevel(t); }
         public static bool CanHold(string kind) { return kind != "" && kind != "appvol" && kind != "gamevol" && kind != "callmic" && kind != "callsnd"; }
@@ -162,7 +162,7 @@ namespace HoboDeck
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
             "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes", "Change page", "Game volume", "OBS (stream, record, scenes...)", "Call audio: on / off", "Call audio: my microphone", "Call audio: sound tiles",
-            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)", "Epic Games (play or close a game)", "Smart tile (if..., then...)", "Game server (players, map, join)", "FPS (game frame rate)", "Game data (speed, health, ammo...)", "Stream health (from OBS)", "Light (Hue, Elgato, WLED, Govee)", "Tile pack (made by others)", "Filled in by a script"
+            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)", "Epic Games (play or close a game)", "Smart tile (if..., then...)", "Game server (players, map, join)", "FPS (game frame rate)", "Game data (speed, health, ammo...)", "Stream health (from OBS)", "Light (Hue, Elgato, WLED, Govee)", "Tile pack (made by others)", "Filled in by a script", "Second screen (apps, pictures...)"
         };
         // The same kinds as the editor lists them: by name, with the empty one first.
         public static readonly string[] Sorted = ByName(All), SortedHold = ByName(HoldKinds);
@@ -200,6 +200,7 @@ namespace HoboDeck
                 case "net": return "internet download upload bandwidth";
                 case "audioout": return "sound speakers headset headphones device";
                 case "macro": return "multi action keys type record sequence";
+                case "monitor": return "monitor display cycle switch window move image photo controls map discord browser web page";
                 case "toggle": return "switch macro";
                 case "web": return "json api number";
                 case "webhook": return "ifttt http api post discord node-red ntfy";
@@ -253,6 +254,9 @@ namespace HoboDeck
                     new[] { "Node-RED: start a flow",
                             "POST http://localhost:1880/hobodeck\n\n{\"button\": \"1\"}", "Node-RED" },
                     new[] { "Plain GET request", "GET https://example.com/", "Ping site" } };
+                case "monitor": return new[] {
+                    new[] { "Discord, a picture and a web page", "Discord.exe\nControls = C:\\Users\\YOUR_NAME\\Pictures\\controls.png\nhttps://www.youtube.com/", "2nd screen" },
+                    new[] { "Back to the one before (for When held)", "back", "Back" } };
                 case "macro": return new[] {
                     new[] { "Say gg in game chat", "keys Enter\nwait 150\ntype gg wp\nkeys Enter", "gg" },
                     new[] { "Pause music and mute mic", "media PlayPause\nmic", "AFK" },
@@ -345,6 +349,7 @@ namespace HoboDeck
                 case "net": return "Network";
                 case "audioout": return "Output";
                 case "macro": return "Macro";
+                case "monitor": return new ScreenList(t.Arg).Back ? "Screen back" : "2nd screen";
                 case "toggle": return "Toggle";
                 case "web": return "Value";
                 case "webhook": return "Webhook";
@@ -409,6 +414,7 @@ namespace HoboDeck
                 case "gtemp": case "ctemp": return 1;
                 case "ping": case "fan": case "net": case "web": return 5;
                 case "webhook": case "script": return 2;
+                case "monitor": return 5;
                 case "sound": return 4;
                 case "soundstop": return 3;
                 case "appvol": return 4;
@@ -755,7 +761,7 @@ namespace HoboDeck
             };
         }
 
-        static void WithRealPixels(Action action)
+        internal static void WithRealPixels(Action action)
         {
             IntPtr old = IntPtr.Zero;
             try { old = SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
@@ -1032,6 +1038,7 @@ namespace HoboDeck
         readonly List<string> screenArgs = new List<string>();
         readonly Button browse = new Button { Text = "Browse...", AutoSize = true };
         readonly Button pickApp = new Button { Text = "Pick an open app..." }, record = new Button { Text = "Record keys..." };
+        readonly Button addOpenApp = new Button { Text = "Add an open app..." }, addFile = new Button { Text = "Add a file..." };
         readonly Button setUpData = new Button { Text = "Set up games..." };
         readonly Button getDriver = new Button { Text = "Get PawnIO...", AutoSize = true };
         readonly Label hint = new Label { AutoSize = false, ForeColor = SystemColors.GrayText };
@@ -1465,6 +1472,24 @@ namespace HoboDeck
             record.SetBounds(x, 303, 126, 27);
             record.Click += delegate { RecordKeys(); };
             tiles.Controls.Add(record);
+            addOpenApp.SetBounds(x, 303, 146, 27);
+            addOpenApp.Click += delegate {
+                var menu = new ContextMenuStrip();
+                foreach (string[] a in SecondScreen.OpenApps())
+                {
+                    string adds = a[2], title = a[1].Length > 40 ? a[1].Substring(0, 39) + "..." : a[1];
+                    menu.Items.Add((a[0] + "   " + title).Replace("&", "&&"), null, delegate { AddLine(adds); });
+                }
+                if (menu.Items.Count == 0) menu.Items.Add("No apps are open").Enabled = false;
+                menu.Show(addOpenApp, new Point(0, addOpenApp.Height));
+            };
+            tiles.Controls.Add(addOpenApp);
+            addFile.SetBounds(x + 154, 303, 110, 27);
+            addFile.Click += delegate {
+                using (var d = new OpenFileDialog { Title = "Choose what to show", Filter = "Pictures and programs|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.exe;*.lnk|All files|*.*" })
+                    if (d.ShowDialog(this) == DialogResult.OK) AddLine(d.FileName);
+            };
+            tiles.Controls.Add(addFile);
             pickApp.SetBounds(x, 255, 146, 27);
             pickApp.Click += delegate {
                 var menu = new ContextMenuStrip();
@@ -1566,7 +1591,7 @@ namespace HoboDeck
             about.LinkClicked += delegate { ShowHelp(Help.For(Current.Kind)); };
             tiles.Controls.Add(about);
             var form = this.Controls;
-            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, pickGame, setUpData, findPlace, fahrenheit, closeBox, editSub, autoBox, flipBox, presetBox, stepsBox, record, pickApp, outBox, browse, soundLabel, soundLevel, soundTrim, againBox, testSound, getDriver })
+            foreach (Control c in new Control[] { argLabel, examples, argBox, mediaBox, screenBox, fanBox, choiceBox, pickGame, setUpData, findPlace, fahrenheit, closeBox, editSub, autoBox, flipBox, presetBox, stepsBox, record, addOpenApp, addFile, pickApp, outBox, browse, soundLabel, soundLevel, soundTrim, againBox, testSound, getDriver })
                 settingAt[c] = c.Top;
             foreach (Control c in tiles.Controls) if (c is Label) c.BackColor = Color.Transparent;   // the panes behind are painted
 
@@ -2657,6 +2682,14 @@ namespace HoboDeck
             return first + "Checked each time you tap. Choose what happens under Then and Otherwise. The tile shows which of them a tap would do now, and is lit while the If is true.";
         }
 
+        void AddLine(string line)
+        {
+            string now = stepsBox.Text.TrimEnd();
+            stepsBox.Text = (now == "" ? "" : now + "\r\n") + line;
+            stepsBox.SelectionStart = stepsBox.TextLength;
+            stepsBox.ScrollToCaret();
+        }
+
         // Adds what is pressed to the steps. A toggle's second recording is what turns it off.
         void RecordKeys()
         {
@@ -2748,6 +2781,7 @@ namespace HoboDeck
             bool typed = t.Kind == "smart" && Smart.Typed(t.Arg);
             Show(typed && Smart.What(t.Arg) != "time", pickApp);
             Show(t.Kind == "macro" || t.Kind == "toggle", record);
+            Show(t.Kind == "monitor", addOpenApp, addFile);
             bool weather = t.Kind == "weather", say = t.Kind == "twitch" && t.Arg.StartsWith("say|");
             PackTile fromPack = PackOf(t);
             bool asks = fromPack != null && fromPack.Asks != "";
@@ -2761,7 +2795,7 @@ namespace HoboDeck
             flipBox.Text = "By itself, turn it " + (part == 1 ? "off, not on" : "on, not off");
             flipBox.Checked = t.Flip;
             if (t.Kind == "submenu") closeBox.Checked = Submenu.Closes(t.Arg);
-            bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook", outputs = t.Kind == "audioout";
+            bool steps = t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "web" || t.Kind == "webhook" || t.Kind == "monitor", outputs = t.Kind == "audioout";
             bool sound = t.Kind == "sound";
             SoundTile clip = sound ? SoundTile.Parse(t.Arg) : null;
             Show(sound, soundLabel, soundLevel, soundTrim, againBox, testSound);
@@ -2789,7 +2823,7 @@ namespace HoboDeck
             Show((t.Kind == "ctemp" || t.Kind == "fan") && !CpuTemp.DriverInstalled, getDriver);
             Show(media, mediaBox);
             argLabel.Text = keys ? "Shortcut (click here, then press it)" : open ? "Program, file or address" : t.Kind == "script" ? "Name the script uses" : ping ? "Address to ping" : fan ? "Which fan" : shot ? "Which screen" : countdown ? "How long (such as 5:00, 90 or 10m)"
-                         : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : t.Kind == "page" ? "Go to" : t.Kind == "obs" ? "Action, scene or source" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps"
+                         : t.Kind == "clock" ? "Format" : t.Kind == "appvol" ? "Which app" : t.Kind == "page" ? "Go to" : t.Kind == "obs" ? "Action, scene or source" : TileKinds.IsMenu(t.Kind) ? "Size, with this button" : t.Kind == "net" ? "Show" : t.Kind == "macro" ? "Steps" : t.Kind == "monitor" ? "What to show, one to a line"
                          : t.Kind == "toggle" ? "Steps (on --- off)" : t.Kind == "web" ? "Address or file, then paths" : t.Kind == "webhook" ? "Request"
                          : weather ? "Town" : t.Kind == "calendar" ? "Show" : t.Kind == "light" ? "Light" : t.Kind == "pack" ? "Tile" : t.Kind == "ha" ? "Light, switch, scene or sensor" : t.Kind == "twitch" || t.Kind == "steam" || t.Kind == "epic" ? "Show or do"
                          : t.Kind == "smart" ? "If" : server ? "Server" : t.Kind == "fps" || t.Kind == "gamedata" || t.Kind == "obshealth" ? "Show" : outputs ? "Outputs to switch between" : sound ? "Sound file" : "Action";
@@ -2867,6 +2901,7 @@ namespace HoboDeck
                 case "net": hint.Text = "All network adapters together, in megabits per second, as Task Manager shows them."; break;
                 case "audioout": hint.Text = "Each tap moves Windows' default output to the next ticked device. The tile shows the one in use."; break;
                 case "macro": hint.Text = Macro.Help; break;
+                case "monitor": hint.Text = "Each tap shows the next of these on your other screen, and your game keeps the focus. Give one a name with Controls = and its file. A line saying back goes the other way, handy for When held." + (TileActions.Monitors().Count > 2 ? " A line such as screen 3 picks the screen." : ""); break;
                 case "toggle": hint.Text = "Lit while on. Uses macro steps (keys, wait, type, open, media, mute, mic). Without ---, the same steps run both ways."; break;
                 case "webhook":
                     hint.Text = "Line 1: POST https://... (or GET, PUT...). Then any headers, such as Authorization: Bearer ..., a blank line, and the body. Saved as typed in hobodeck.json.";

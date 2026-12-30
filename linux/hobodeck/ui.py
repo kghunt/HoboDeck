@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import sys
+import threading
 import time
 
 import gi
@@ -11,7 +12,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
-from . import alerts, audio, deck, extras, firmware, gallery, icons, keys, pictures, services, sounds, steam, system, tiles, tray, update
+from . import alerts, audio, deck, extras, firmware, gallery, icons, keys, pictures, second, services, sounds, steam, system, tiles, tray, update
 from .util import Trouble, log, spawn, why
 
 APP_ID = "io.github.kghunt.HoboDeck"
@@ -20,6 +21,7 @@ AUTOSTART = os.path.join(GLib.get_user_config_dir(), "autostart", APP_ID + ".des
 OLD_AUTOSTART = os.path.join(os.path.dirname(AUTOSTART), "hobodeck.desktop")
 DAY = 24 * 60 * 60
 CSS = """
+.second { background: black; }
 .tile { border-radius: 10px; padding: 8px; background: #1b1d28; color: white; border: 2px solid transparent; min-width: 118px; min-height: 92px; }
 .tile:hover { background: #262937; }
 .tile.empty { background: alpha(currentColor, .06); color: alpha(currentColor, .5); border: 2px dashed alpha(currentColor, .2); }
@@ -1021,6 +1023,21 @@ class Window(Adw.ApplicationWindow):
             if kind in ("macro", "toggle"):
                 more.append(button("Record keys...", lambda: setups.record(self, t, steps), halign=Gtk.Align.START))
             more.append(wrong)
+        elif kind == "monitor":
+            more.append(label("What to show, one to a line. Each tap shows the next on your other screen. Give one a name with Controls = and its file. "
+                              "A line saying back goes the other way, handy for When held, and one such as screen 1 picks the screen.", "dim-label", "caption"))
+            steps = writing(t["Arg"], typed, 100)
+            more.append(steps)
+
+            def add(line):
+                b = steps.view.get_buffer()
+                now = b.get_text(b.get_start_iter(), b.get_end_iter(), True).rstrip()
+                b.set_text(now + "\n" + line if now else line)
+            apps = sorted({a.get_id(): a.get_display_name() for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()}.items(), key=lambda a: a[1].lower())
+            g.add(choice("Add an app", [("", "Choose...")] + apps, "", lambda a: a and add(a)))
+            g.add(row("Add a picture or file", button("Choose...", lambda: self.choose_file("Choose what to show", add))))
+            if second.monitors() is None:
+                note("This desktop does not let HoboDeck move other apps' windows, so only pictures work here.")
         elif kind == "sound":
             f = tiles.lines(t["Arg"])[0]
             _, volume, after, start, end = sounds.parse(t["Arg"])
@@ -1475,6 +1492,56 @@ class Window(Adw.ApplicationWindow):
 
 # ---- The app ----
 
+class SecondPicture:
+    """A window for the pictures of second screen tiles, filling one monitor. Clicking it puts it away."""
+
+    def __init__(self):
+        self.window = self.image = None
+
+    def ask(self, path, screen):
+        """From any thread. Returns what is wrong, or None."""
+        done, said = threading.Event(), []
+
+        def work():
+            try:
+                said.append(self.show(path, screen))
+            except Exception as e:
+                log("second screen: " + why(e))
+                said.append("Cannot show it")
+            done.set()
+            return False
+        GLib.idle_add(work)
+        return said[0] if done.wait(5) else "Cannot show it"
+
+    def show(self, path, screen):
+        if path is None:
+            if self.window:
+                self.window.set_visible(False)
+            return None
+        display = Gdk.Display.get_default()
+        all_ = [display.get_monitors().get_item(i) for i in range(display.get_monitors().get_n_items())]
+        all_.sort(key=lambda m: (m.get_geometry().x, m.get_geometry().y))
+        known = second.monitors() or []
+        at = second.pick(known if len(known) == len(all_) else [("", False)] * len(all_), screen)
+        if at is None:
+            return "No screen %d" % screen if screen else "No second screen"
+        texture = Gdk.Texture.new_from_file(Gio.File.new_for_path(path))
+        front = system.front_window() if known else None
+        if not self.window:
+            self.image = Gtk.Picture()
+            self.window = Gtk.Window(title="HoboDeck picture", child=self.image, decorated=False)
+            self.window.add_css_class("second")
+            click = Gtk.GestureClick()
+            click.connect("released", lambda *_: self.window.set_visible(False))
+            self.window.add_controller(click)
+        self.image.set_paintable(texture)
+        self.window.fullscreen_on_monitor(all_[at])
+        self.window.present()
+        if front is not None:       # the window in front, such as the game, gets the focus back
+            GLib.timeout_add(300, lambda: spawn(system.bring, front, name="focus") and False)
+        return None
+
+
 class App(Adw.Application):
     def __init__(self, engine):
         flags = Gio.ApplicationFlags.HANDLES_COMMAND_LINE | (Gio.ApplicationFlags.NON_UNIQUE if engine.demo else 0)
@@ -1504,6 +1571,7 @@ class App(Adw.Application):
         self.engine.old_firmware = lambda d: GLib.idle_add(lambda: self._old(d) and False)
         self.engine.start()
         self.hold()   # it carries on without a window
+        self.engine.extras.second.picture = SecondPicture().ask
         here = os.path.dirname(os.path.abspath(__file__))
         self.tray = tray.Tray(APP_ID, "HoboDeck", Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).has_icon(APP_ID),
                               os.path.join(here, "../../companion/HoboDeck.ico"), self._tray_items, self.activate)

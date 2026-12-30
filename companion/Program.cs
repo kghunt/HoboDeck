@@ -624,6 +624,7 @@ namespace HoboDeck
             ThreadPool.QueueUserWorkItem(delegate { adminStart = AdminStart.Enabled; });
             Updater.CleanUp(Application.ExecutablePath);
             ui.CreateControl();
+            SecondScreen.Ui = ui;
             if (demo == null) Copies.Listen(() => ui.BeginInvoke((Action)Leave), () => ui.BeginInvoke((Action)delegate { ShowApp(0); }));
             services.Scripts.Changed = decks.Refresh;
             services.Scripts.Show = Pushed;

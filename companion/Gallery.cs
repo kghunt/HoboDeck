@@ -52,7 +52,7 @@ namespace HoboDeck
         {
             if (t == null || t.Kind == "") return;
             string does = t.Kind == "keys" ? t.Arg : t.Kind == "submenu" ? "opens these" : t.Kind == "pack" ? "from the tile pack" : TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)];
-            if (t.Kind == "open" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "webhook" || t.Kind == "web") does += ": " + t.Arg.Replace("\r", "").Replace("\n", "; ");
+            if (t.Kind == "open" || t.Kind == "macro" || t.Kind == "toggle" || t.Kind == "webhook" || t.Kind == "web" || t.Kind == "monitor") does += ": " + t.Arg.Replace("\r", "").Replace("\n", "; ");
             lines.Add(before + TileKinds.Label(t) + ": " + does);
             if (t.Hold != null) Describe(t.Hold, before + "    held, ", lines);
             if (t.Double != null) Describe(t.Double, before + "    tapped twice, ", lines);

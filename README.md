@@ -231,9 +231,32 @@ zero).
 | **Countdown timer** | Set a length such as `5:00`, `90` or `10m`. Tap to start or cancel; it lights up and beeps at zero. |
 | **Switch audio output** | Each tap moves Windows to the next of the outputs you tick, such as headset and speakers. Shows the one in use. |
 | **Macro** | Several steps, one per line: `keys Ctrl+C`, `wait 500` (ms), `type some text`, `open notepad`, `media Next`, `hold W 800` (hold a key down, in ms), `mute`, `mic`, `screenshot`, `snip`. Click **Record keys...** to [record them](#recording-a-macro) instead. The editor points out a line it does not understand. |
+| **Second screen** | Each tap shows the next of your apps, pictures or web pages on another monitor. See [Second screen](#second-screen). |
 | **Smart tile** | Looks at something on your PC, then does one thing or another. See [Smart tiles](#smart-tiles). |
 | **Toggle** | Lit while on. The steps before a line of `---` turn it on, those after it turn it off; without `---`, the same steps run both ways. |
 | **Webhook** | Sends a web request: line 1 is `POST https://...` (or GET, PUT...), then any headers such as `Authorization: Bearer ...`, a blank line, and the body (JSON is sent as JSON). The tile shows **Sent**, or **Error 401**, **Timeout** or **Offline**, for a moment. |
+
+### Second screen
+
+A **Second screen** tile steps through a list on another monitor, such as Discord, a picture of your controls and a web page.
+Your game keeps the focus. List one thing to a line:
+
+```
+Discord.exe
+Controls = C:\Users\you\Pictures\controls.png
+Map = https://www.example.com/map
+```
+
+- **Add an open app...** lists the apps you have open, and **Add a file...** finds a picture or program. The name before
+  ` = ` is what the tile shows, and you can leave it out.
+- **Apps** that are open are brought up on that monitor, filling it unless they were there already. Others are opened first,
+  which can take the focus for a moment. Store apps only work while they are open.
+- **Pictures** can be PNG, JPG, BMP or GIF. They fill the monitor above the taskbar. Click one to put it away.
+- **Web pages** get a browser window of their own. Coming round to one again shows the same window.
+- **Hold** or **Double tap** can be a **Second screen** too, on this tile or any other. A line that says `back` goes the other
+  way. On its own it goes back through whatever was shown last, so a tile's **When held** only needs that one word.
+- With more than two monitors, add a line such as `screen 3`. Screens are numbered from left to right. Without it, HoboDeck uses
+  the first one that is not your main one.
 
 ### Smart tiles
 

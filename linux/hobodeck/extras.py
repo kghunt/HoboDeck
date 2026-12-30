@@ -8,7 +8,7 @@ import time
 import urllib.error
 import urllib.parse
 
-from . import keys, sounds, system, tiles
+from . import keys, second, sounds, system, tiles
 from .util import Latest, Trouble, http, log, number, spawn, why
 
 
@@ -29,8 +29,8 @@ class Timing:
         return self.before + (time.monotonic() - self.started if self.running else 0)
 
 
-KINDS = ("clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop")
-TAPPABLE = ("timer", "countdown", "audioout", "macro", "toggle", "webhook", "sound", "soundstop")
+KINDS = ("clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "monitor")
+TAPPABLE = ("timer", "countdown", "audioout", "macro", "toggle", "webhook", "sound", "soundstop", "monitor")
 
 
 class Extras:
@@ -39,6 +39,7 @@ class Extras:
     def __init__(self, audio, board, actions):
         self.audio, self.board, self.actions = audio, board, actions
         self.net = system.NetSpeed()
+        self.second = second.SecondScreen()
         self.gate = threading.Lock()
         self.timing, self.toggles, self.fetches = {}, {}, {}
         self.announced = False      # an alert for countdowns makes the sound instead, whether or not the tile is on show
@@ -74,6 +75,8 @@ class Extras:
             return self.run(arg)
         elif kind == "webhook":
             return send_webhook(arg)
+        elif kind == "monitor":
+            return self.second.tap(arg)
         elif kind == "sound":
             return self.board.tap(tile, arg)
         elif kind == "soundstop":
@@ -99,6 +102,8 @@ class Extras:
         if kind == "clock":
             v.value = time.strftime("%I:%M %p").lstrip("0") if arg == "12h" else time.strftime("%H:%M")
             v.detail = time.strftime("%a ") + str(time.localtime().tm_mday) + time.strftime(" %b")
+        elif kind == "monitor":
+            v.detail = self.second.detail(arg)
         elif kind == "date":
             v.value, v.detail = str(time.localtime().tm_mday) + time.strftime(" %b"), time.strftime("%Y")
         elif kind == "timer":

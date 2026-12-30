@@ -54,6 +54,7 @@ updates over USB with no buttons to press.
 | **Alerts: Reply in Discord** | HoboDeck has to bring Discord to the front to type in it. That works on X11, Hyprland and Sway. GNOME and KDE on Wayland allow it only while Discord runs as an X11 app. |
 | **Recording a macro** | Press the keys in the recording window itself, as Linux does not let programs see keys pressed in others. |
 | **Epic Games, frame rate, game data** | See [Games](#games). |
+| **Second screen** | Pictures work on every desktop. Moving apps and web pages works on X11, Hyprland and Sway, but not on GNOME or KDE with Wayland, which do not let one program move another's windows. Tiling desktops put the window beside what is there. Where the desktop has no main monitor, HoboDeck uses the second from the left. |
 | **Pages that follow an app** | Games started from Steam are always noticed. Other apps are noticed on X11; on Wayland only those running through XWayland, as Wayland does not tell programs which window is in front. |
 | **Screenshot** | Taken by the desktop, which asks for permission the first time, and always of every screen. |
 | **Keyboard shortcuts** | Pressed by a virtual keyboard, so they work in games and on Wayland. Shortcuts for Windows features need changing. |
