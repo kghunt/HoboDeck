@@ -88,6 +88,7 @@ class Engine:
         self.turns = {}                 # by volume tile: what is still to be done to it
         self.flashes = {}               # by tile id: (the tile it stands in for, that one's id, until when)
         self.gate = threading.RLock()
+        self.open_apps = None      # the programs open now, or None until the first look or if no page needs it
         self.old_firmware = lambda deck: None   # the window sets this, to offer an update
         self.decks.hello, self.decks.connected = self._hello, self._connected
         self.decks.touched, self.decks.render = self._touched, self.render
@@ -156,8 +157,43 @@ class Engine:
         for test in (lambda p: "go|" + p["Name"] == own, lambda p: p["First"]):
             at = next((i for i, (_, p) in enumerate(pages) if test(p)), None)
             if at is not None:
-                return at + offset
-        return 0
+                break
+        at = 0 if at is None else at + offset
+        return self.turn(offset, pages, at, 1) if self.closed(offset, pages, at) else at
+
+    # ---- Pages that are skipped while their apps are closed ----
+
+    @staticmethod
+    def _skips(page, open_):
+        return open_ is not None and page["OnlyOpen"] and bool(page["Games"].strip()) and not any(tiles.plays(page, n) for n in open_)
+
+    def closed(self, offset, pages, tab):
+        """Is this one to skip? tab counts the Discord page, as View.tab does."""
+        return offset <= tab < offset + len(pages) and self._skips(pages[tab - offset][1], self.open_apps)
+
+    def turn(self, offset, pages, at, by):
+        """The page after this one (by is 1) or before it (-1). It is the same one if all the others are skipped. If every page would be, none is."""
+        count = offset + len(pages)
+        return next((to for to in ((at + by * i) % count for i in range(1, count + 1)) if not self.closed(offset, pages, to)), (at + by) % count)
+
+    def look_open(self, playing=()):
+        """Sees what is open, and redraws the decks if that changes which pages they skip."""
+        pages, was = self.config["Pages"], self.open_apps
+        self.open_apps = system.open_apps() | {n for n in playing if n} if any(p["OnlyOpen"] for p in pages) else None
+        if [self._skips(p, was) for p in pages] != [self._skips(p, self.open_apps) for p in pages]:
+            self.decks.refresh()
+
+    def leave_closed(self, deck):
+        """Leaves a page whose app has closed."""
+        v = deck.view
+        offset, pages = self.pages_of(v)
+        count = offset + len(pages)
+        if not count or v.tab % count == v.asked or not self.closed(offset, pages, v.tab % count):
+            return
+        to = self.first_tab(v.id)
+        if to != v.tab % count:
+            v.tab, v.sub = to, None
+            deck.refresh()
 
     def show_page(self, deck_id, page, sub=None):
         """Shows the page being edited, so changes can be seen on the deck. page counts from 0 in the deck's own pages."""
@@ -261,13 +297,14 @@ class Engine:
         if not count:
             return [screen, "BEGIN\tHoboDeck\tAdd tiles in the HoboDeck app\t0\t\tD", "END"]
         # The pages before and after are named on the deck's back and forward buttons.
-        name = lambda i: field("Discord" if i % count < offset else pages[i % count - offset][1]["Name"], 22)
+        name = lambda i: field("Discord" if i < offset else pages[i - offset][1]["Name"], 22)
         here = view.tab % count
-        tab, around = (name(here), "\t%s\t%s" % (name(here - 1), name(here + 1))) if count > 1 else ("", "\t\t")
+        before, after = (self.turn(offset, pages, here, by) for by in (-1, 1))
+        tab, around = (name(here), "\t%s\t%s" % (name(before), name(after))) if after != here else ("", "\t\t")
         active = self._active(view)
         if active:
             index, page = active
-            return [screen, "BEGIN\t%s\t\t0\t%s\tC%s" % ("" if count > 1 else name(here), tab, around)] \
+            return [screen, "BEGIN\t%s\t\t0\t%s\tC%s" % ("" if tab else name(here), tab, around)] \
                 + [self._tile_line(view, tile, s, t) for s, (tile, t) in enumerate(self._squares(view, index, page)) if t["Kind"]] \
                 + self._call_menu(view, index, page) + ["END"]
         channel, people, whisper = self._channel(), self._people(), self._whispering()
@@ -448,8 +485,9 @@ class Engine:
         elif to.startswith("go|"):
             at = next((i + offset for i, (_, p) in enumerate(pages) if p["Name"] == to[3:]), at)
         else:
-            at += -1 if to == "prev" else 1
+            at = self.turn(offset, pages, at % count, -1 if to == "prev" else 1)
         view.tab, view.sub = at % count, None
+        view.asked = view.tab if to.startswith("go|") else -1
 
     def _run_tile(self, view, tile, action):
         """Ids name the page and square, so a tap meant for a page that has just changed does nothing."""
@@ -843,15 +881,20 @@ class Engine:
 
     def _poll_apps(self):
         """Pages for apps and games: shows a page while one of its programs is in front, or its game is being played."""
+        looked = 0
         while True:
             time.sleep(0.7)
             try:
                 decks = self.decks.now()
                 if not decks or not any(p["Games"].strip() for p in self.config["Pages"]):
+                    self.open_apps = None
                     continue
                 g = self.games.current
                 names = [system.front_app(), g["exe"] if g else None, g["name"] if g else None, self.steam.now_playing(),
                          self.epic.now_playing() if any(epic.MARK in p["Games"] for p in self.config["Pages"]) else None]
+                if time.monotonic() - looked > 1.3:
+                    self.look_open(names)
+                    looked = time.monotonic()
                 if (names[0] or "").startswith("hobodeck"):
                     continue   # setting HoboDeck up should not change the page being set up
                 for d in decks:
@@ -861,6 +904,7 @@ class Engine:
                     steady, d.view.app_seen = app == d.view.app_seen, app
                     if steady:
                         self.follow(d, app)
+                        self.leave_closed(d)
             except Exception as e:
                 log("apps: %s: %s" % (type(e).__name__, e))
 
@@ -868,7 +912,7 @@ class Engine:
         v = deck.view
         if app == v.app:
             return
-        v.app = app
+        v.app, v.asked = app, -1
         offset, pages = self.pages_of(v)
         page = next((i for i, (_, p) in enumerate(pages) if app and tiles.plays(p, app)), None)
         if page is not None:

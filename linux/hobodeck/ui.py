@@ -642,7 +642,14 @@ class Window(Adw.ApplicationWindow):
 
             def games(text):
                 p["Games"] = text
+                only.set_visible(bool(text.strip()))
                 self.changed(typing=True, squares=False)
+
+            def only_open(on):
+                p["OnlyOpen"] = on
+                self.changed(squares=False)
+            only = switch("Skip this page unless one of them is open", p["OnlyOpen"], only_open, "Turning the page on the deck leaves it out until then.")
+            only.set_visible(bool(p["Games"].strip()))
             shown = entry("Show with these apps (commas between)", p["Games"], games)
 
             def add_current():
@@ -655,7 +662,7 @@ class Window(Adw.ApplicationWindow):
                 elif not tiles.plays(p, g["name"]) and not tiles.plays(p, g["exe"]):
                     shown.set_text(", ".join(x for x in (shown.get_text().strip(" ,"), g["name"].replace(",", "")) if x))
             shown.add_suffix(button("list-add-symbolic", add_current, "flat", tip="Add the game running now"))
-            rows = [switch("Start on this page", p["First"], first), shown]
+            rows = [switch("Start on this page", p["First"], first), shown, only]
         if self.config.discord_ready:
             def discord(on):
                 self.config.set_discord_in(self.profile, on)

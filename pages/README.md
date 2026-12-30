@@ -3,7 +3,7 @@
 Pages of tiles for well-known apps. Each comes up on the deck by itself while its app is in front.
 
 To add one, open the **Tiles** tab in HoboDeck, click **Open...** under the list of pages and choose **Ready-made pages...**. It shows what every
-tile does before you add it. After that it is your own page: change what you like. This needs HoboDeck 1.36 or later.
+tile does before you add it. After that it is your own page: change what you like, or have the deck skip it while the app is closed. This needs HoboDeck 1.36 or later.
 
 | Page | For | What is on it |
 |---|---|---|

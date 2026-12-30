@@ -29,6 +29,7 @@ class View:
         self.app_seen = None     # the program last seen, which is acted on once seen twice
         self.app = None          # the program whose page is on show, and the pages to go back to
         self.tab_before = self.app_tab = -1
+        self.asked = -1          # a page a Change page tile went to, which stays even if turning the page would skip it
 
 
 class Deck:

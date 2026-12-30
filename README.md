@@ -653,6 +653,16 @@ commas, or click **Add...** and pick an open app or one of your
 Steam or Epic games. The deck shows that page while the app is in front, or while its
 game is being played, then goes back to the page you were on (unless you changed page in the meantime).
 
+With pages for lots of apps, turn on **Skip this page unless one of them is open**. Turning the page on the deck then leaves it out until one of its apps
+or games is open, so you only go through the pages you can use.
+
+- The page still comes up by itself when you use the app, and you can turn back to it for as long as the app is open. When the app closes, the deck goes to
+  another page within a few seconds.
+- On Windows an app counts as open while it has a window, even a minimised one. One with only an icon by the clock does not count. On Linux it counts as
+  long as it is running.
+- A **Change page** tile still goes to a skipped page, which stays until you turn the page.
+- The page also shows while you are setting it up. If every page would be skipped, none is.
+
 ### Ready-made pages
 
 HoboDeck has pages ready to add for Autodesk Fusion (on Windows), Euro Truck Simulator 2, Google Chrome, OBS Studio, SolidCraft and Visual Studio Code, and one for [Prusa printers](#prusa-printers). Each comes up by itself while its app is in front.

@@ -21,6 +21,7 @@ namespace HoboDeck
         public string AppSeen;            // the program last seen, which is acted on once seen twice
         public string App;                // the program whose page is on show, and the pages to go back to
         public volatile int TabBefore = -1, AppTab = -1;
+        public volatile int Asked = -1;   // a page a Change page tile went to, which stays even if turning the page would skip it
     }
 
     // What a deck's lines go through.

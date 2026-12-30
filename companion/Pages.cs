@@ -139,6 +139,18 @@ namespace HoboDeck
             return found;
         }
 
+        // The programs with a window, minimised ones and those on other desktops included. Ones only by the clock have none.
+        public static HashSet<string> WithWindows()
+        {
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            EnumWindows((w, x) => {
+                string exe = !IsWindowVisible(w) || GetWindowTextLength(w) == 0 ? null : ExeOf(w);
+                if (exe != null) found.Add(exe);
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+
         static string ExeOf(IntPtr window)
         {
             if (window == IntPtr.Zero) return null;

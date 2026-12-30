@@ -132,7 +132,7 @@ def normalise_page(p):
     tiles = p.get("Tiles") if isinstance(p.get("Tiles"), list) else []
     text = lambda k: p.get(k) if isinstance(p.get(k), str) else ""
     return {"Name": text("Name").strip() or "Tiles", "Tiles": [normalise_tile(t) for t in (tiles + [None] * 6)[:6]],
-            "First": p.get("First") is True, "Profile": text("Profile"), "Games": text("Games")}
+            "First": p.get("First") is True, "Profile": text("Profile"), "Games": text("Games"), "OnlyOpen": p.get("OnlyOpen") is True}
 
 
 def starter_page():

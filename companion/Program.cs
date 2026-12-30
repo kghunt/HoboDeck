@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.IO.Ports;
+using System.Linq;
 using System.Management;
 using System.Security.Cryptography;
 using System.Text;
@@ -715,7 +716,63 @@ namespace HoboDeck
             if (own == "discord" && pages.Offset == 1) return 0;
             int page = own.StartsWith("go|") ? pages.Find(p => "go|" + p.Name == own) : -1;
             if (page < 0) page = pages.Find(p => p.First);
-            return page < 0 ? 0 : page + pages.Offset;
+            int at = page < 0 ? 0 : page + pages.Offset;
+            return Closed(pages, at) ? Turn(pages, at, 1) : at;
+        }
+
+        // ---- Pages that are skipped while their apps are closed ----
+
+        volatile HashSet<string> openApps;   // the programs and games open now, or null until the first look
+
+        // Is this one to skip? tab counts the Discord page, as DeckView.Tab does.
+        bool Closed(DeckPages pages, int tab)
+        {
+            HashSet<string> open = openApps;
+            if (open == null || tab < pages.Offset) return false;
+            TilePage p = pages[tab - pages.Offset];
+            return p.OnlyOpen && !string.IsNullOrWhiteSpace(p.Games) && !open.Any(p.Plays);
+        }
+
+        // The page after this one (by is 1) or before it (-1). It is the same one if all the others are skipped. If every page would be, none is.
+        int Turn(DeckPages pages, int from, int by)
+        {
+            int count = pages.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                int to = ((from + by * i) % count + count) % count;
+                if (!Closed(pages, to)) return to;
+            }
+            return ((from + by) % count + count) % count;
+        }
+
+        // Sees what is open, and redraws the decks if that changes which pages they skip.
+        void LookOpen(List<TilePage> pages, params string[] playing)
+        {
+            HashSet<string> open = null;
+            if (pages.Exists(p => p.OnlyOpen))
+            {
+                open = AppWindows.WithWindows();
+                foreach (string p in playing) if (p != null) open.Add(p);
+            }
+            HashSet<string> was = openApps;
+            openApps = open;
+            Func<HashSet<string>, string> skipped = o => string.Join(",", pages.Select(p => o != null && p.OnlyOpen && !o.Any(p.Plays) ? "1" : "0"));
+            if (skipped(was) != skipped(open)) decks.Refresh();
+        }
+
+        // Leaves a page whose app has closed.
+        void LeaveClosed(Deck deck)
+        {
+            DeckView v = deck.View;
+            DeckPages pages = PagesOf(v);
+            if (pages.Count == 0) return;
+            int at = v.Tab % pages.Count;
+            if (at == v.Asked || !Closed(pages, at)) return;
+            int to = FirstTab(v.Id);
+            if (to == at) return;
+            v.Tab = to;
+            v.Sub = null;
+            deck.Refresh();
         }
 
         // Whisper and Discord mic tiles work with the Discord page turned off too.
@@ -1017,8 +1074,9 @@ namespace HoboDeck
                 int page = pages.Find(p => p.Name == to.Substring(3));
                 if (page >= 0) at = page + offset;
             }
-            else at = at % count + (to == "prev" ? count - 1 : 1);
+            else at = Turn(pages, at % count, to == "prev" ? -1 : 1);
             view.Tab = at % count;
+            view.Asked = to.StartsWith("go|") ? view.Tab : -1;
             view.Sub = null;
         }
 
@@ -1473,20 +1531,20 @@ namespace HoboDeck
         // being played, then goes back to the page before.
         void PollApps()
         {
-            while (true)
+            for (int tick = 0; ; tick++)
             {
                 Thread.Sleep(500);
                 try
                 {
                     List<TilePage> pages = config.PagesNow;
-                    string front = null;
+                    string front = null, game = CurrentGame(), steam = Steam.InPages(pages) ? services.Steam.NowPlaying() : null, epic = Epic.InPages(pages) ? services.Epic.NowPlaying() : null;
+                    if (tick % 2 == 0) LookOpen(pages, game, steam, epic);
                     if (pages.Exists(p => !string.IsNullOrWhiteSpace(p.Games)))
                     {
                         front = AppWindows.Front();
                         // Setting HoboDeck up should not change the page being set up.
                         if (front == null || string.Equals(front, AppWindows.Own, StringComparison.OrdinalIgnoreCase)) continue;
                     }
-                    string game = CurrentGame(), steam = Steam.InPages(pages) ? services.Steam.NowPlaying() : null, epic = Epic.InPages(pages) ? services.Epic.NowPlaying() : null;
                     foreach (Deck d in decks.Now)
                     {
                         DeckView v = d.View;
@@ -1495,7 +1553,7 @@ namespace HoboDeck
                         // Seen twice running, so that passing through the taskbar or Alt+Tab changes nothing.
                         bool steady = string.Equals(exe, v.AppSeen, StringComparison.OrdinalIgnoreCase);
                         v.AppSeen = exe;
-                        if (steady) FollowApp(d, exe);
+                        if (steady) { FollowApp(d, exe); LeaveClosed(d); }
                     }
                 }
                 catch (Exception e) { Log.Write("apps: " + e.Message); }
@@ -1507,6 +1565,7 @@ namespace HoboDeck
             DeckView view = deck.View;
             if (string.Equals(exe, view.App, StringComparison.OrdinalIgnoreCase)) return;
             view.App = exe;
+            view.Asked = -1;
             DeckPages pages = PagesOf(view);
             int page = exe == null ? -1 : pages.Find(p => p.Plays(exe));
             if (page >= 0)
@@ -1788,12 +1847,13 @@ namespace HoboDeck
             int index;
             TilePage page = ActivePage(view, out index);
             // The pages before and after are named on the deck's back and forward buttons.
-            Func<int, string> name = i => { int p = (i + count) % count - pages.Offset; return Text.Field(p < 0 ? "Discord" : pages[p].Name, 22); };
-            int here = view.Tab % count;
-            string tab = count < 2 ? "" : name(here), around = count < 2 ? "\t\t" : "\t" + name(here - 1) + "\t" + name(here + 1);
+            Func<int, string> name = i => { int p = i - pages.Offset; return Text.Field(p < 0 ? "Discord" : pages[p].Name, 22); };
+            int here = view.Tab % count, before = Turn(pages, here, -1), after = Turn(pages, here, 1);
+            bool alone = after == here;
+            string tab = alone ? "" : name(here), around = alone ? "\t\t" : "\t" + name(before) + "\t" + name(after);
             if (page != null)
             {
-                var custom = new List<string> { screen, "BEGIN\t" + (count < 2 ? name(here) : "") + "\t\t0\t" + tab + "\tC" + around };
+                var custom = new List<string> { screen, "BEGIN\t" + (alone ? name(here) : "") + "\t\t0\t" + tab + "\tC" + around };
                 KeyValuePair<string, TileDef>[] shown = Squares(view, index, page);
                 for (int s = 0; s < 6; s++)
                     if (shown[s].Value.Kind != "") custom.Add(TileLine(view, shown[s].Key, s, shown[s].Value));

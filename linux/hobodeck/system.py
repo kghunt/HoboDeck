@@ -327,6 +327,20 @@ def running(name):
     return False
 
 
+def open_apps():
+    """The names of all programs running now. Unlike on Windows, one that only has an icon by the clock counts, as Wayland will not say which have windows."""
+    names = set()
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/%s/comm" % pid) as f:
+                names.add(f.read().strip().lower())
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                names.update(re.split(r"[/\\]", a)[-1].lower() for a in f.read().decode(errors="replace").split("\0")[:2] if a)
+        except OSError:
+            pass   # it has just closed
+    return names
+
+
 def front_app():
     """The program of the window in front, or None where the desktop will not say.
 

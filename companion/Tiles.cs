@@ -116,6 +116,7 @@ namespace HoboDeck
         public bool First;          // the deck starts on this page
         public string Profile = ""; // which deck's it is: see DeckProfile
         public string Games = "";   // exe names, comma separated: the deck shows this page while one is in front or being played
+        public bool OnlyOpen;       // and turning the page skips this one while none of them is open
 
         public bool Plays(string exe)
         {
@@ -127,7 +128,7 @@ namespace HoboDeck
 
         public TilePage Copy()
         {
-            var p = new TilePage { Name = Name, Games = Games ?? "", First = First, Profile = Profile };
+            var p = new TilePage { Name = Name, Games = Games ?? "", OnlyOpen = OnlyOpen, First = First, Profile = Profile };
             foreach (TileDef t in Tiles) p.Tiles.Add(t == null ? new TileDef() : t.Copy());
             return p;
         }
@@ -1163,7 +1164,7 @@ namespace HoboDeck
             tiles.Controls.Add(dropDeck);
             actions.EditDeck = EditDeck;
             ListDecks();
-            discordBox.SetBounds(Mid + 14, CardTop + 2 * RowHigh + 6, 404, RowHigh - 12);
+            discordBox.SetBounds(Mid + 14, CardTop + 3 * RowHigh + 6, 404, RowHigh - 12);
             discordBox.Click += delegate {
                 // It needs setting up first; the box is ticked once that is done.
                 if (!config.DiscordReady) { config.SetDiscord(profile, true); actions.DiscordSetup(); return; }
@@ -1252,8 +1253,17 @@ namespace HoboDeck
             gamesBox.TextChanged += delegate {
                 if (loading) return;
                 pages[pageIndex].Games = gamesBox.Text.Trim();
+                onlyOpen.Enabled = pages[pageIndex].Games != "";
                 Commit();
             };
+            onlyOpen.SetBounds(Mid + 14, CardTop + 2 * RowHigh + 6, 404, RowHigh - 12);
+            tip.SetToolTip(onlyOpen, "Turning the page on the deck skips this one until one of its apps or games is open");
+            onlyOpen.CheckedChanged += delegate {
+                if (loading) return;
+                pages[pageIndex].OnlyOpen = onlyOpen.Checked;
+                Commit();
+            };
+            tiles.Controls.Add(onlyOpen);
             tiles.Controls.Add(gamesBox);
             addGame.SetBounds(Mid + 360, CardTop + RowHigh + 9, 60, 26);
             addGame.Click += delegate {
@@ -1313,7 +1323,7 @@ namespace HoboDeck
             }
             usedBy.SetBounds(Mid, 290, 432, 34);
             tiles.Controls.Add(usedBy);
-            addIcons.Location = new Point(Mid, CardTop + 3 * RowHigh + 10);
+            addIcons.Location = new Point(Mid, CardTop + 4 * RowHigh + 10);
             addIcons.LinkClicked += delegate { AddIcons(); };
             tiles.Controls.Add(addIcons);
             sendPage.Click += delegate { ShowSendMenu(); };
@@ -1666,13 +1676,13 @@ namespace HoboDeck
                 g.DrawLine(line, Side, 0, Side, High);
                 g.DrawLine(line, Editor, 0, Editor, High);
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                using (System.Drawing.Drawing2D.GraphicsPath p = Theme.Round(new Rectangle(Mid, CardTop, 432, RowHigh * (discordRow ? 3 : 2)), 8))
+                using (System.Drawing.Drawing2D.GraphicsPath p = Theme.Round(new Rectangle(Mid, CardTop, 432, RowHigh * (discordRow ? 4 : 3)), 8))
                 {
                     g.FillPath(Brushes.White, p);
                     g.DrawPath(line, p);
                 }
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.Default;
-                for (int i = 1; i < (discordRow ? 3 : 2); i++) g.DrawLine(line, Mid + 1, CardTop + i * RowHigh, Mid + 431, CardTop + i * RowHigh);
+                for (int i = 1; i < (discordRow ? 4 : 3); i++) g.DrawLine(line, Mid + 1, CardTop + i * RowHigh, Mid + 431, CardTop + i * RowHigh);
             }
         }
 
@@ -1699,6 +1709,7 @@ namespace HoboDeck
         }
 
         readonly TextBox gamesBox = new TextBox();
+        readonly CheckBox onlyOpen = new Switch { Text = "Skip this page unless one of them is open" };
         readonly Button addGame = new Button { Text = "Add..." };
 
         // The program of the game HoboDeck sees now, such as SnowRunner.exe, or null.
@@ -1945,7 +1956,7 @@ namespace HoboDeck
             discordBox.Checked = config.DiscordIn(profile);
             discordRow = config.DiscordReady;   // until then, Discord is on the Connections tab
             discordBox.Visible = discordRow;
-            addIcons.Top = CardTop + (discordRow ? 3 : 2) * RowHigh + 10;
+            addIcons.Top = CardTop + (discordRow ? 4 : 3) * RowHigh + 10;
             ShowUse();
             ShowStart();
             tiles.Invalidate();
@@ -2109,6 +2120,8 @@ namespace HoboDeck
             submenuShown(Place, -1);
             loading = true;
             gamesBox.Text = pages[index].Games ?? "";
+            onlyOpen.Checked = pages[index].OnlyOpen;
+            onlyOpen.Enabled = gamesBox.Text.Trim() != "";
             loading = false;
             pageTitle.Text = pages[index].Name;
             up.Enabled = index > 0;

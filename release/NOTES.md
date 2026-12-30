@@ -1,15 +1,13 @@
-**Your deck can stay useful while the PC is off.** On both Windows and Linux.
+**Keep pages for lots of games and apps without paging through them all.** On both Windows and Linux.
 
-- **[With the PC off](https://github.com/kghunt/HoboDeck/blob/main/README.md#with-the-pc-off)**, on the Settings tab: show a large clock and the date, or one of your pages with the tiles that the deck can run by itself. It is off until you choose something.
-- **These tiles work without the PC:** clock, date, WLED and Elgato Key Lights with their brightness controls, and simple `http://` webhooks, such as Home Assistant's own.
-- **These do not:** Hue and Govee lights, normal Home Assistant tiles, and webhooks that use `https` or headers. No passwords or tokens for them are put on the deck.
-- The deck needs power of its own, such as a USB charger, and lights and webhooks need it to be set up for Wi-Fi. It takes up to half a minute to change over.
-- The page, with its lights' and webhooks' addresses, is kept on the deck unencrypted. Choose **Screen off** before you give the deck away.
-- Renaming a page on Windows now also updates decks that start on it.
+- **[Skip this page unless one of them is open](https://github.com/kghunt/HoboDeck/blob/main/README.md#pages-for-apps-and-games)**, under **Show with these apps** on the Tiles tab: turning the page on the deck leaves that page out until one of its apps or games is open. It still comes up by itself when you use the app. It is off until you turn it on, for each page.
+- When the app closes, the deck leaves its page by itself. A **Change page** tile can still go to a skipped page.
+- On Windows an app counts as open while it has a window, even a minimised one. On Linux it counts as long as it is running.
+- The help now says how to find a Steam game's folder, for the truck simulators' plugin.
 
-The clock has been used on a real deck. Pages, lights and webhooks with the PC off have not been tried on one yet, so please [say](https://github.com/kghunt/HoboDeck/issues) if one does not work.
+There is also a new **[ready-made page](https://github.com/kghunt/HoboDeck/tree/main/pages) for Euro Truck Simulator 2**, with speed and limit, distance left, rest, fuel, gear, and the lights and wipers. It works with v1.36 or later. It has not been tried in the game yet, so please [say](https://github.com/kghunt/HoboDeck/issues) if something on it is wrong.
 
-**New firmware: 25.** HoboDeck offers it when your deck connects. Everything else works without it.
+**No new firmware** if your deck has firmware 25, which came with v1.39. HoboDeck offers it to older decks.
 
 **To update on Windows:** HoboDeck v1.7 and later offer this update themselves. Coming from v1.24 or earlier, it also downloads its new `.dll` files from this page the first time it starts, and restarts once. You can also open `HoboDeck-Setup.msi`, which needs no admin rights and brings your settings over.
 
