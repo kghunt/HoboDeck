@@ -595,6 +595,7 @@ tiles suits them all. These games offer the figures to other programs themselves
 
 - Each tile names the game under the figure, such as **ETS2, limit 80 km/h**. With nothing to show, it says why, such as **CS2: set it up first**, or
   **Not in SnowRunner** for a game that does not share its figures.
+- Speed, speed limit and distance left can each be shown in mph or miles. Choose the one that says so under **Show**.
 - Some tiles light up as a warning: low fuel, low health, few rounds left, near the red line or over a truck's speed limit.
 - The figures change about five times a second while a game is sending them.
 

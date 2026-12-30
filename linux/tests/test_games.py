@@ -184,6 +184,11 @@ class Telling(unittest.TestCase):
         b[0] = 1
         self.assertEqual(V(gamedata.truck(b), "speed", "gear", "fuel", "left", "limit", "rest"),
                          ["90/ETS2, limit 80 km/h*", "R/Euro Truck", "50%/ETS2, 200 L", "123 km/ETS2, 1h 30m", "80/ETS2, km/h*", "45m/Euro Truck*"])
+        self.assertEqual(V(gamedata.truck(b), "mph", "leftmi", "limitmph"), ["56/ETS2, limit 50 mph*", "77 mi/ETS2, 1h 30m", "50/ETS2, mph*"])
+        b[52] = 2
+        self.assertEqual(V(gamedata.truck(b), "left", "leftmi", "limit", "limitmph"), ["77 mi/ATS, 1h 30m"] * 2 + ["50/ATS, mph*"] * 2)
+        b[52], b[1060:1064], b[1068:1072] = 1, bytes(4), bytes(4)
+        self.assertEqual(V(gamedata.truck(b), "leftmi", "limitmph"), ["--/ETS2, No route", "--/ETS2, None"])
         self.assertEqual(V(gamedata.assetto(put(32, _12=31.26, _16=3, _20=6100, _28=201.0)), "speed", "gear", "rpm", "fuel"),
                          ["201/Assetto Corsa, km/h", "2/Assetto Corsa", "6100/Assetto Corsa, rpm", "31.3/Assetto Corsa, litres"])
         r = gamedata.elite('{"Flags":1,"Fuel":{"FuelMain":15.51,"FuelReservoir":0.5},"Cargo":12.0,"Balance":123456789}')

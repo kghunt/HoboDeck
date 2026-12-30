@@ -62,7 +62,8 @@ namespace HoboDeck
         static readonly string[][] Readings = {
             new[] { "speed", "Speed in km/h (ETS2, ATS, Forza, BeamNG, LFS, Assetto Corsa)", "Speed" }, new[] { "mph", "Speed in mph (ETS2, ATS, Forza, BeamNG, LFS, Assetto Corsa)", "Speed" }, new[] { "gear", "Gear (ETS2, ATS, Forza, BeamNG, LFS, Assetto Corsa)", "Gear" },
             new[] { "rpm", "Engine revs (ETS2, ATS, Forza, BeamNG, LFS, Assetto Corsa)", "Revs" }, new[] { "fuel", "Fuel (ETS2, ATS, Forza, BeamNG, LFS, Assetto Corsa, Elite)", "Fuel" }, new[] { "place", "Race position (Forza)", "Position" },
-            new[] { "left", "Distance left (ETS2, ATS)", "To go" }, new[] { "limit", "Speed limit (ETS2, ATS)", "Limit" }, new[] { "rest", "Time until rest (ETS2, ATS)", "Rest in" },
+            new[] { "left", "Distance left (km in ETS2, miles in ATS)", "To go" }, new[] { "leftmi", "Distance left in miles (ETS2, ATS)", "To go" },
+            new[] { "limit", "Speed limit (km/h in ETS2, mph in ATS)", "Limit" }, new[] { "limitmph", "Speed limit in mph (ETS2, ATS)", "Limit" }, new[] { "rest", "Time until rest (ETS2, ATS)", "Rest in" },
             new[] { "health", "Health (CS2)", "Health" }, new[] { "armour", "Armour (CS2)", "Armour" }, new[] { "ammo", "Ammo (CS2)", "Ammo" },
             new[] { "money", "Money (CS2)", "Money" }, new[] { "kd", "Kills and deaths (CS2)", "K / D" }, new[] { "score", "Score (CS2)", "Score" },
             new[] { "cargo", "Cargo (Elite)", "Cargo" }, new[] { "credits", "Credits (Elite)", "Credits" }
@@ -78,7 +79,7 @@ namespace HoboDeck
                 case "speed": case "mph": case "gear": case "rpm": return "Euro Truck Simulator 2, American Truck Simulator, Forza, BeamNG.drive, Live for Speed and Assetto Corsa";
                 case "fuel": return "the truck simulators, Forza, BeamNG.drive, Live for Speed, Assetto Corsa and Elite Dangerous";
                 case "place": return "Forza";
-                case "left": case "limit": case "rest": return "Euro Truck Simulator 2 and American Truck Simulator";
+                case "left": case "leftmi": case "limit": case "limitmph": case "rest": return "Euro Truck Simulator 2 and American Truck Simulator";
                 case "cargo": case "credits": return "Elite Dangerous";
                 default: return "Counter-Strike 2";
             }
@@ -393,9 +394,12 @@ namespace HoboDeck
             if (tank > 0) g.Fuel(fuel / tank, GameReadings.Whole(fuel) + " L");
             double metres = F(b, 1060);
             TimeSpan time = TimeSpan.FromSeconds(Math.Max(0, Math.Min(1e6, F(b, 1064))));
-            if (metres > 0) g.Set("left", GameReadings.Whole(american ? metres / 1609.344 : metres / 1000) + (american ? " mi" : " km"), Hours(time));
-            else g.Set("left", "--", "No route");
-            g.Set("limit", limit > 0 ? GameReadings.Whole(limit * (american ? 2.236936 : 3.6)) : "--", limit > 0 ? (american ? "mph" : "km/h") : "None", -1, fast);
+            Action<string, bool> left = (what, miles) => g.Set(what, metres > 0 ? GameReadings.Whole(miles ? metres / 1609.344 : metres / 1000) + (miles ? " mi" : " km") : "--", metres > 0 ? Hours(time) : "No route");
+            Action<string, bool> top = (what, miles) => g.Set(what, limit > 0 ? GameReadings.Whole(limit * (miles ? 2.236936 : 3.6)) : "--", limit > 0 ? (miles ? "mph" : "km/h") : "None", -1, fast);
+            left("left", american);
+            left("leftmi", true);
+            top("limit", american);
+            top("limitmph", true);
             int rest = BitConverter.ToInt32(b, 500);
             g.Set("rest", rest < 0 ? "Now" : Hours(TimeSpan.FromMinutes(rest)), "", -1, rest < 60);
             return g;

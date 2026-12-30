@@ -1,11 +1,9 @@
-**Keep pages for lots of games and apps without paging through them all.** On both Windows and Linux.
+**Miles and mph for the truck simulators.** On both Windows and Linux.
 
-- **[Skip this page unless one of them is open](https://github.com/kghunt/HoboDeck/blob/main/README.md#pages-for-apps-and-games)**, under **Show with these apps** on the Tiles tab: turning the page on the deck leaves that page out until one of its apps or games is open. It still comes up by itself when you use the app. It is off until you turn it on, for each page.
-- When the app closes, the deck leaves its page by itself. A **Change page** tile can still go to a skipped page.
-- On Windows an app counts as open while it has a window, even a minimised one. On Linux it counts as long as it is running.
-- The help now says how to find a Steam game's folder, for the truck simulators' plugin.
+- **[Game data](https://github.com/kghunt/HoboDeck/blob/main/README.md#game-data)** tiles can now show the **distance left in miles** and the **speed limit in mph** in Euro Truck Simulator 2 and American Truck Simulator. Speed could already be shown in mph. Choose the ones that say so under **Show**.
+- The choices that follow the game's own units now say which those are. Tiles you already have do not change.
 
-There is also a new **[ready-made page](https://github.com/kghunt/HoboDeck/tree/main/pages) for Euro Truck Simulator 2**, with speed and limit, distance left, rest, fuel, gear, and the lights and wipers. It works with v1.36 or later. It has not been tried in the game yet, so please [say](https://github.com/kghunt/HoboDeck/issues) if something on it is wrong.
+The [ready-made page](https://github.com/kghunt/HoboDeck/tree/main/pages) for Euro Truck Simulator 2 has now been used in the game on Windows. It shows km/h and km until you change its tiles.
 
 **No new firmware** if your deck has firmware 25, which came with v1.39. HoboDeck offers it to older decks.
 

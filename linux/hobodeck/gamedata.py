@@ -27,7 +27,8 @@ SHARED = "/dev/shm"
 _most = "ETS2, ATS, Forza, BeamNG, LFS, Assetto Corsa"
 READINGS = [("speed", "Speed in km/h (%s)" % _most, "Speed"), ("mph", "Speed in mph (%s)" % _most, "Speed"), ("gear", "Gear (%s)" % _most, "Gear"),
             ("rpm", "Engine revs (%s)" % _most, "Revs"), ("fuel", "Fuel (%s, Elite)" % _most, "Fuel"), ("place", "Race position (Forza)", "Position"),
-            ("left", "Distance left (ETS2, ATS)", "To go"), ("limit", "Speed limit (ETS2, ATS)", "Limit"), ("rest", "Time until rest (ETS2, ATS)", "Rest in"),
+            ("left", "Distance left (km in ETS2, miles in ATS)", "To go"), ("leftmi", "Distance left in miles (ETS2, ATS)", "To go"),
+            ("limit", "Speed limit (km/h in ETS2, mph in ATS)", "Limit"), ("limitmph", "Speed limit in mph (ETS2, ATS)", "Limit"), ("rest", "Time until rest (ETS2, ATS)", "Rest in"),
             ("health", "Health (CS2)", "Health"), ("armour", "Armour (CS2)", "Armour"), ("ammo", "Ammo (CS2)", "Ammo"), ("money", "Money (CS2)", "Money"),
             ("kd", "Kills and deaths (CS2)", "K / D"), ("score", "Score (CS2)", "Score"), ("cargo", "Cargo (Elite)", "Cargo"), ("credits", "Credits (Elite)", "Credits")]
 
@@ -218,11 +219,12 @@ def truck(b):
     if tank > 0:
         r.fuel(fuel / tank, whole(fuel) + " L")
     metres, seconds, rest = _f(b, 1060), _f(b, 1064), _i(b, 500)
-    if metres > 0:
-        r.set("left", whole(metres / (1609.344 if american else 1000)) + (" mi" if american else " km"), hours(max(0, min(1e6, seconds))))
-    else:
-        r.set("left", "--", "No route")
-    r.set("limit", whole(limit * (2.236936 if american else 3.6)) if limit > 0 else "--", ("mph" if american else "km/h") if limit > 0 else "None", lit=fast)
+    for left, top, miles in (("left", "limit", american), ("leftmi", "limitmph", True)):
+        if metres > 0:
+            r.set(left, whole(metres / (1609.344 if miles else 1000)) + (" mi" if miles else " km"), hours(max(0, min(1e6, seconds))))
+        else:
+            r.set(left, "--", "No route")
+        r.set(top, whole(limit * (2.236936 if miles else 3.6)) if limit > 0 else "--", ("mph" if miles else "km/h") if limit > 0 else "None", lit=fast)
     r.set("rest", "Now" if rest < 0 else hours(rest * 60), lit=rest < 60)
     return r
 
