@@ -76,7 +76,7 @@ namespace HoboDeck
                 case "obs": case "obshealth": return "obs";
                 case "sound": case "soundstop": return "sounds";
                 case "calllive": case "callmic": case "callsnd": return "call-audio";
-                case "whisper": case "dmic": return "the-discord-page";
+                case "whisper": case "dmic": case "dcall": return "the-discord-page";
                 case "smart": return "smart-tiles";
                 case "monitor": return "second-screen";
                 case "submenu": case "callmenu": case "page": return "your-own-tiles";

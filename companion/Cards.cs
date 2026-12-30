@@ -11,7 +11,8 @@ namespace HoboDeck
     class CardPage : Panel
     {
         public const int First = 0, Second = 1, Across = 2;   // where a card goes
-        const int Margins = 14, Column = 458, Inside = 14, Gap = 10;
+        const int Margins = 14, Widest = 458, Inside = 14, Gap = 10;
+        int Column = Widest;
 
         // A title with an explanation under it, and controls at the right-hand end; or one control the width of the card.
         public class Row
@@ -69,6 +70,7 @@ namespace HoboDeck
         public CardPage()
         {
             DoubleBuffered = true;
+            AutoScroll = true;   // for when the cards are taller than the window
             Font = new Font("Segoe UI", 9f);   // as the window's, so text measures the same before it is on screen
         }
 
@@ -106,6 +108,29 @@ namespace HoboDeck
             if (!dirty) return;
             dirty = false;
             SuspendLayout();
+            Point was = AutoScrollPosition;
+            AutoScrollPosition = Point.Empty;   // controls are placed as if at the top
+            Column = Widest;
+            if (Place() > Height) { Column = Widest - 10; Place(); }   // room for the scroll bar
+            ResumeLayout();
+            if (was.Y != 0) AutoScrollPosition = new Point(0, -was.Y);
+            Invalidate();
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (cards.Count == 0) return;
+            dirty = true;
+            Arrange();
+        }
+
+        protected override void OnScroll(ScrollEventArgs e) { base.OnScroll(e); Invalidate(); }
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Invalidate(); }
+
+        // Returns how far down the cards go.
+        int Place()
+        {
             var y = new[] { 12, 12 };
             foreach (Card c in cards)
             {
@@ -128,13 +153,12 @@ namespace HoboDeck
                 at += 14;
                 if (both) y[0] = y[1] = at; else y[c.Where] = at;
             }
-            ResumeLayout();
-            Invalidate();
+            return Math.Max(y[0], y[1]) - 13;
         }
 
         static void Lay(Row r, int x, int y, int wide)
         {
-            const int pad = 9;
+            const int pad = 8;
             if (r.Full != null)
             {
                 r.Full.SetBounds(x, y + pad, wide, r.Full.Height);
@@ -165,10 +189,14 @@ namespace HoboDeck
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
+            Point by = AutoScrollPosition;
+            Rectangle clip = e.ClipRectangle;
+            clip.Offset(-by.X, -by.Y);
+            g.TranslateTransform(by.X, by.Y);
             using (var line = new Pen(Theme.Border))
                 foreach (Card c in cards)
                 {
-                    if (c.Box.IsEmpty || !c.Box.IntersectsWith(e.ClipRectangle)) continue;
+                    if (c.Box.IsEmpty || !c.Box.IntersectsWith(clip)) continue;
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     using (GraphicsPath p = Theme.Round(c.Box, 8)) { g.FillPath(Brushes.White, p); g.DrawPath(line, p); }
                     g.SmoothingMode = SmoothingMode.Default;

@@ -394,6 +394,20 @@ namespace HoboDeck
         static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
 
         // Limited-information access works for elevated and anti-cheat protected processes too.
+        // A running program's process, the one with a window if there are several, or 0.
+        public static int PidOf(string path)
+        {
+            int found = 0;
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(System.IO.Path.GetFileNameWithoutExtension(path)))
+                using (p)
+                {
+                    if (!Same(PathOf((uint)p.Id), path)) continue;
+                    if (p.MainWindowHandle != IntPtr.Zero) return p.Id;
+                    if (found == 0) found = p.Id;
+                }
+            return found;
+        }
+
         public static string PathOf(uint pid)
         {
             IntPtr h = OpenProcess(0x1000, false, pid);

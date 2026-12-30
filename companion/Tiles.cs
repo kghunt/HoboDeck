@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -117,6 +118,21 @@ namespace HoboDeck
         public string Profile = ""; // which deck's it is: see DeckProfile
         public string Games = "";   // exe names, comma separated: the deck shows this page while one is in front or being played
         public bool OnlyOpen;       // and turning the page skips this one while none of them is open
+        public bool Discord;        // the deck's Discord page: the call fills it, but for the last square, which can be any tile
+        public bool Hidden;         // only for that one, as it cannot be deleted
+        public string Without = ""; // what that one leaves out, of Extras, commas between
+
+        public const int Own = 5;   // the square of the Discord page that is the user's
+        public static readonly string[] Extras = { "mic", "whisper", "game", "music" };
+        public bool Shows(string extra) { return Array.IndexOf((Without ?? "").Split(','), extra) < 0; }
+        public void Show(string extra, bool on) { Without = string.Join(",", Array.FindAll(Extras, e => e == extra ? !on : !Shows(e))); }
+
+        public static TilePage ForDiscord()
+        {
+            var p = new TilePage { Discord = true };
+            p.Normalise();
+            return p;
+        }
 
         public bool Plays(string exe)
         {
@@ -128,7 +144,7 @@ namespace HoboDeck
 
         public TilePage Copy()
         {
-            var p = new TilePage { Name = Name, Games = Games ?? "", OnlyOpen = OnlyOpen, First = First, Profile = Profile };
+            var p = new TilePage { Name = Name, Games = Games ?? "", OnlyOpen = OnlyOpen, First = First, Profile = Profile, Discord = Discord, Hidden = Hidden, Without = Without ?? "" };
             foreach (TileDef t in Tiles) p.Tiles.Add(t == null ? new TileDef() : t.Copy());
             return p;
         }
@@ -142,6 +158,14 @@ namespace HoboDeck
             for (int i = 0; i < Tiles.Count; i++) if (Tiles[i] == null) Tiles[i] = new TileDef();
             while (Tiles.Count < 6) Tiles.Add(new TileDef());
             if (Tiles.Count > 6) Tiles.RemoveRange(6, Tiles.Count - 6);
+            if (Discord)
+            {
+                Name = "Discord";
+                OnlyOpen = false;
+                for (int i = 0; i < 6; i++) if (i != Own) Tiles[i] = new TileDef();
+                Show("", true);   // leaves only words it knows
+            }
+            else { Hidden = false; Without = ""; }
             foreach (TileDef t in Tiles) t.Normalise();
             if (string.IsNullOrWhiteSpace(Name)) Name = "Tiles";
         }
@@ -150,9 +174,9 @@ namespace HoboDeck
     static class TileKinds
     {
         public static readonly string[] All = { "", "cpu", "ram", "gpu", "vram", "gtemp", "ctemp", "fan", "ping", "screenshot", "snip", "keys", "media", "mute", "mic", "open",
-                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "smart", "server", "fps", "gamedata", "obshealth", "light", "pack", "script", "monitor" };
+                                                    "clock", "date", "timer", "countdown", "net", "audioout", "macro", "toggle", "web", "webhook", "sound", "soundstop", "whisper", "dmic", "appvol", "submenu", "callmenu", "page", "gamevol", "obs", "calllive", "callmic", "callsnd", "playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "smart", "server", "fps", "gamedata", "obshealth", "light", "pack", "script", "monitor", "dcall" };
         // What holding a tile can do: things that happen at once, with nothing to show.
-        public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack", "monitor" };
+        public static readonly string[] HoldKinds = { "", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro", "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack", "monitor", "dcall" };
         // Volume tiles already mute when held.
         public static bool CanHold(TileDef t) { return CanHold(t.Kind) && !Lights.IsLevel(t); }
         public static bool CanHold(string kind) { return kind != "" && kind != "appvol" && kind != "gamevol" && kind != "callmic" && kind != "callsnd"; }
@@ -162,7 +186,7 @@ namespace HoboDeck
             "Clock", "Date", "Stopwatch", "Countdown timer", "Network speed", "Switch audio output", "Macro (several steps)",
             "Toggle (on / off)", "Value from a web address or file", "Webhook (send a web request)",
             "Sound (play a file)", "Stop all sounds", "Discord: whisper", "Discord: mute my mic", "App volume (browser, music...)", "Submenu (opens more buttons)", "Submenu: Discord call volumes", "Change page", "Game volume", "OBS (stream, record, scenes...)", "Call audio: on / off", "Call audio: my microphone", "Call audio: sound tiles",
-            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)", "Epic Games (play or close a game)", "Smart tile (if..., then...)", "Game server (players, map, join)", "FPS (game frame rate)", "Game data (speed, health, ammo...)", "Stream health (from OBS)", "Light (Hue, Elgato, WLED, Govee)", "Tile pack (made by others)", "Filled in by a script", "Second screen (apps, pictures...)"
+            "Now playing (song and artist)", "Weather", "Calendar: next event", "Home Assistant (lights, scenes...)", "Twitch (viewers, clips, chat...)", "Steam (play a game, friends...)", "Epic Games (play or close a game)", "Smart tile (if..., then...)", "Game server (players, map, join)", "FPS (game frame rate)", "Game data (speed, health, ammo...)", "Stream health (from OBS)", "Light (Hue, Elgato, WLED, Govee)", "Tile pack (made by others)", "Filled in by a script", "Second screen (apps, pictures...)", "Discord: stream, camera, deafen, leave"
         };
         // The same kinds as the editor lists them: by name, with the empty one first.
         public static readonly string[] Sorted = ByName(All), SortedHold = ByName(HoldKinds);
@@ -206,6 +230,7 @@ namespace HoboDeck
                 case "webhook": return "ifttt http api post discord node-red ntfy";
                 case "sound": case "soundstop": return "soundboard audio mp3 wav";
                 case "whisper": return "call volume quiet";
+                case "dcall": return "share screen go live start streaming video webcam hang up disconnect call";
                 case "appvol": return "spotify youtube mixer sound";
                 case "submenu": return "folder group";
                 case "callmenu": return "people friends volume voice";
@@ -230,7 +255,7 @@ namespace HoboDeck
             }
         }
         public static bool IsMenu(string kind) { return kind == "submenu" || kind == "callmenu"; }
-        public static bool NeedsDiscord(string kind) { return IsDiscord(kind) || kind == "callmenu"; }
+        public static bool NeedsDiscord(string kind) { return IsDiscord(kind) || kind == "callmenu" || kind == "dcall"; }
         public static bool IsDiscord(string kind) { return kind == "whisper" || kind == "dmic"; }
         public static readonly string[] Media = { "PlayPause", "Next", "Previous", "Stop", "VolumeUp", "VolumeDown" };
         public static readonly string[] MediaNames = { "Play / pause", "Next track", "Previous track", "Stop", "Volume up", "Volume down" };
@@ -364,6 +389,7 @@ namespace HoboDeck
                 case "mute": return "Sound";
                 case "mic": case "dmic": return "Mic";
                 case "whisper": return "Whisper";
+                case "dcall": return DiscordCall.Labels[DiscordCall.Which(t.Arg)];
                 case "submenu": return "Menu";
                 case "callmenu": return "Call";
                 case "gamevol": return "Game";
@@ -419,6 +445,7 @@ namespace HoboDeck
                 case "soundstop": return 3;
                 case "appvol": return 4;
                 case "submenu": case "callmenu": return 0;
+                case "dcall": return 4;
                 case "page": return 5;
                 case "gamevol": return 1;
                 case "calllive": return 2;
@@ -1015,7 +1042,10 @@ namespace HoboDeck
         Point dragStart;
         bool loading;
 
-        readonly CheckBox discordBox = new Switch { Text = "Show the Discord page, before your own", AutoCheck = false };
+        // The Discord page's own settings, in place of some of the others.
+        readonly CheckBox discordBox = new Switch { Text = "Show it on the deck" };
+        readonly CheckBox[] extraBoxes = Array.ConvertAll(new[] { "Mic mute tile", "Whisper tile", "Game volume", "Music or browser volume" }, n => (CheckBox)new Switch { Text = n });
+        bool OnDiscord { get { return pageIndex < pages.Count && pages[pageIndex].Discord; } }
         readonly CheckBox startBox = new Switch { Text = "Start on this page" };
         readonly ListBox pageList = new ListBox { IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 32, BorderStyle = BorderStyle.None };
         readonly Button[] squares = new Button[6];
@@ -1171,15 +1201,32 @@ namespace HoboDeck
             tiles.Controls.Add(dropDeck);
             actions.EditDeck = EditDeck;
             ListDecks();
-            discordBox.SetBounds(Mid + 14, CardTop + 3 * RowHigh + 6, 404, RowHigh - 12);
-            discordBox.Click += delegate {
-                // It needs setting up first; the box is ticked once that is done.
-                if (!config.DiscordReady) { config.SetDiscord(profile, true); actions.DiscordSetup(); return; }
-                config.SetDiscord(profile, !config.DiscordIn(profile));
-                ShowDiscord();
-                changed(-1);
+            discordBox.SetBounds(Mid + 222, CardTop + 6, 196, RowHigh - 12);
+            tip.SetToolTip(discordBox, "Off leaves this page out on the deck. Your Discord tiles on other pages still work");
+            discordBox.CheckedChanged += delegate {
+                if (loading || !OnDiscord) return;
+                pages[pageIndex].Hidden = !discordBox.Checked;
+                Commit();
+                ListPages();
+                ShowUnder();
             };
             tiles.Controls.Add(discordBox);
+            for (int i = 0; i < extraBoxes.Length; i++)
+            {
+                CheckBox box = extraBoxes[i];
+                string what = TilePage.Extras[i];
+                box.SetBounds(Mid + (i % 2 == 0 ? 14 : 222), CardTop + (1 + i / 2) * RowHigh + 6, 196, RowHigh - 12);
+                box.CheckedChanged += delegate {
+                    if (loading || !OnDiscord) return;
+                    pages[pageIndex].Show(what, box.Checked);
+                    Commit();
+                };
+                tiles.Controls.Add(box);
+            }
+            tip.SetToolTip(extraBoxes[0], "Mutes you in Discord. Shown during a call, while there is a free square");
+            tip.SetToolTip(extraBoxes[1], "Turns everyone down. Without it, or without a free square, Whisper is in the deck's top bar");
+            tip.SetToolTip(extraBoxes[2], "The game being played, while there is one");
+            tip.SetToolTip(extraBoxes[3], "Whichever music app or browser is playing, while there is a free square");
             startBox.SetBounds(Mid + 14, CardTop + 6, 404, RowHigh - 12);
             tip.SetToolTip(startBox, "The page the deck shows when HoboDeck starts or the deck is plugged in");
             startBox.CheckedChanged += delegate {
@@ -1255,7 +1302,7 @@ namespace HoboDeck
                 if (MessageBox.Show(this, "Delete the page \"" + pages[pageIndex].Name + "\" and its tiles?" + (DeckChoices().Count > 1 ? "\n\nOther decks keep theirs." : ""), "HoboDeck", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
                 RemovePage();
             };
-            tiles.Controls.Add(new Label { Text = "Show with these apps", AutoSize = true, Location = new Point(Mid + 11, CardTop + RowHigh + 14) });
+            tiles.Controls.Add(gamesLabel);
             gamesBox.SetBounds(Mid + 144, CardTop + RowHigh + 10, 210, 24);
             gamesBox.TextChanged += delegate {
                 if (loading) return;
@@ -1330,7 +1377,7 @@ namespace HoboDeck
             }
             usedBy.SetBounds(Mid, 290, 432, 34);
             tiles.Controls.Add(usedBy);
-            addIcons.Location = new Point(Mid, CardTop + 4 * RowHigh + 10);
+            addIcons.Left = Mid;
             addIcons.LinkClicked += delegate { AddIcons(); };
             tiles.Controls.Add(addIcons);
             sendPage.Click += delegate { ShowSendMenu(); };
@@ -1623,7 +1670,7 @@ namespace HoboDeck
         readonly Label colourLabel = new Label { Text = "Colour", AutoSize = true }, iconLabel = new Label { Text = "Icon", AutoSize = true };
         readonly Dictionary<Control, int> settingAt = new Dictionary<Control, int>();   // where each was put, before the unused ones closed up
         readonly HashSet<Control> wanted = new HashSet<Control>();
-        bool discordRow;
+        readonly Label gamesLabel = new Label { Text = "Show with these apps", AutoSize = true };
 
         static Button SideButton(string text, string says, Action action, ToolTip tip)
         {
@@ -1701,21 +1748,23 @@ namespace HoboDeck
                 g.DrawLine(line, Side, 0, Side, High);
                 g.DrawLine(line, Editor, 0, Editor, High);
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                using (System.Drawing.Drawing2D.GraphicsPath p = Theme.Round(new Rectangle(Mid, CardTop, 432, RowHigh * (discordRow ? 4 : 3)), 8))
+                using (System.Drawing.Drawing2D.GraphicsPath p = Theme.Round(new Rectangle(Mid, CardTop, 432, RowHigh * CardRows), 8))
                 {
                     g.FillPath(Brushes.White, p);
                     g.DrawPath(line, p);
                 }
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.Default;
-                for (int i = 1; i < (discordRow ? 4 : 3); i++) g.DrawLine(line, Mid + 1, CardTop + i * RowHigh, Mid + 431, CardTop + i * RowHigh);
+                for (int i = 1; i < CardRows; i++) g.DrawLine(line, Mid + 1, CardTop + i * RowHigh, Mid + 431, CardTop + i * RowHigh);
             }
         }
 
-        // The deck starts on the page marked for it, else on the Discord page if that is shown, else on the first.
+        int CardRows { get { return OnDiscord ? 4 : 3; } }
+
+        // The deck starts on the page marked for it, else on the first it shows.
         bool IsStart(int i)
         {
-            int marked = pages.FindIndex(p => p.First);
-            return marked >= 0 ? i == marked : i == 0 && !config.DiscordIn(profile);
+            int marked = pages.FindIndex(p => p.First && !p.Hidden);
+            return i == (marked >= 0 ? marked : pages.FindIndex(p => !p.Hidden));
         }
 
         void ShowStart()
@@ -1887,6 +1936,23 @@ namespace HoboDeck
 
         void UsePages(List<TilePage> got, bool replace)
         {
+            // There is always one Discord page. A file's takes its place only if that is what the file is for.
+            TilePage its = got.Find(p => p.Discord);
+            got.RemoveAll(p => p.Discord);
+            int have = pages.FindIndex(p => p.Discord);
+            if (its != null && have >= 0 && (replace || got.Count == 0))
+            {
+                if (!replace) its.First = pages[have].First;
+                pages[have] = its;
+            }
+            if (got.Count == 0)
+            {
+                if (its != null && have < 0) MessageBox.Show(this, "This file only has a Discord page. Set up Discord on the Connections tab first, then open it again.", "HoboDeck");
+                Commit();
+                ShowPages(Math.Max(0, have));
+                return;
+            }
+            if (replace && have >= 0) got.Insert(0, pages[have]);
             int first = replace ? 0 : pages.Count;
             if (replace) pages = got; else PageFile.Add(pages, got);
             pageIndex = first;
@@ -1946,7 +2012,7 @@ namespace HoboDeck
         List<int> SubSlots { get { return Submenu.Slots(subOf, pages[pageIndex].Tiles[subOf].Arg, false); } }
 
         // Can be edited now: any square of a page, or the ones a submenu covers.
-        bool Inside(int s) { return subOf < 0 || SubSlots.Contains(s); }
+        bool Inside(int s) { return subOf < 0 ? !OnDiscord || s == TilePage.Own : SubSlots.Contains(s); }
 
         TileDef At(int s)
         {
@@ -1960,6 +2026,11 @@ namespace HoboDeck
         void ClickSquare(int s)
         {
             if (Inside(s)) { SelectSquare(s); return; }
+            if (OnDiscord)
+            {
+                if (subOf < 0) return;   // the call's own squares
+                s = TilePage.Own;
+            }
             // The button that opened the submenu closes it, as on the deck; so does any square outside it.
             subOf = -1;
             submenuShown(Place, -1);
@@ -1975,13 +2046,40 @@ namespace HoboDeck
             SelectSquare(SubSlots[0]);
         }
 
-        // Follows Discord being set up, or its page turned on or off.
+        // Follows Discord being set up, which gives every deck a page for it.
         public void ShowDiscord()
         {
-            discordBox.Checked = config.DiscordIn(profile);
-            discordRow = config.DiscordReady;   // until then, Discord is on the Connections tab
-            discordBox.Visible = discordRow;
-            addIcons.Top = CardTop + (discordRow ? 4 : 3) * RowHigh + 10;
+            if (!config.DiscordReady || pages.Exists(p => p.Discord)) { ShowUnder(); return; }
+            TilePage its = config.PagesCopy(profile).Find(p => p.Discord);
+            if (its == null) return;
+            if (subOf >= 0) submenuShown(Place, -1);
+            subOf = -1;
+            pages.Insert(0, its);
+            pageIndex = 0;
+            before = null;   // there is no undoing it
+            Commit();
+            ShowPages(0);
+        }
+
+        // What is under the squares: a page's settings, which for the Discord page are different ones.
+        void ShowUnder()
+        {
+            bool was = loading, on = OnDiscord;
+            loading = true;
+            TilePage p = pages[pageIndex];
+            discordBox.Visible = on;
+            discordBox.Checked = !p.Hidden;
+            for (int i = 0; i < extraBoxes.Length; i++) { extraBoxes[i].Visible = on; extraBoxes[i].Checked = p.Shows(TilePage.Extras[i]); }
+            onlyOpen.Visible = !on;
+            startBox.Width = on ? 196 : 404;
+            startBox.Enabled = !p.Hidden;
+            int y = CardTop + (on ? 3 : 1) * RowHigh;
+            gamesLabel.Location = new Point(Mid + 11, y + 14);
+            gamesBox.Top = y + 10;
+            addGame.Top = y + 9;
+            addIcons.Top = CardTop + CardRows * RowHigh + 10;
+            tools[1].Enabled = tools[4].Enabled = !on;
+            loading = was;
             ShowUse();
             ShowStart();
             tiles.Invalidate();
@@ -2061,7 +2159,7 @@ namespace HoboDeck
             // One too old to say which it is shares another's pages, so there is nothing to send it.
             List<DeckInfo> others = DeckChoices().FindAll(d => config.ProfileOf(d.Id) != profile);
             var menu = new ContextMenuStrip();
-            foreach (bool move in new[] { false, true })
+            foreach (bool move in OnDiscord ? new[] { false } : new[] { false, true })
             {
                 if (move && others.Count > 0) menu.Items.Add(new ToolStripSeparator());
                 foreach (DeckInfo d in others)
@@ -2075,11 +2173,26 @@ namespace HoboDeck
             menu.Show(sendPage, new Point(0, 0), ToolStripDropDownDirection.AboveRight);
         }
 
+        // The other deck has a Discord page already, so it only takes on this one's settings and square.
+        void SendDiscord(DeckInfo to, string target)
+        {
+            List<TilePage> theirs = config.PagesCopy(target);
+            int at = theirs.FindIndex(p => p.Discord);
+            if (at < 0) return;
+            TilePage copy = pages[pageIndex].Copy();
+            copy.First = theirs[at].First;
+            theirs[at] = copy;
+            config.SetPages(target, theirs);
+            changed(config.PlaceOf(target, at));
+            usedBy.Text = "The Discord page of " + to.Name + " is now set up like this one.";
+        }
+
         // Puts this page after another deck's own, and shows it there.
         internal void SendPage(DeckInfo to, bool move)
         {
             string target = config.ProfileOf(to.Id), name = pages[pageIndex].Name;
             if (target == profile) return;
+            if (OnDiscord) { SendDiscord(to, target); return; }
             List<TilePage> theirs = config.PagesCopy(target);
             PageFile.Add(theirs, new List<TilePage> { pages[pageIndex].Copy() });
             config.SetPages(target, theirs);
@@ -2093,7 +2206,7 @@ namespace HoboDeck
         {
             if (subOf >= 0) { submenuShown(Place, -1); subOf = -1; }
             pages.RemoveAt(pageIndex);
-            if (pages.Count == 0) { var p = new TilePage(); p.Normalise(); pages.Add(p); }
+            if (!pages.Exists(p => !p.Hidden)) { var p = new TilePage(); p.Normalise(); pages.Add(p); }
             pageIndex = Math.Min(pageIndex, pages.Count - 1);   // the last page may have gone
             Commit();
             ShowPages(pageIndex);
@@ -2102,7 +2215,7 @@ namespace HoboDeck
         void ShowUse()
         {
             bool here = app.Decks().Exists(d => d.Id == deckId);
-            usedBy.Text = here || deckId == null ? "Drag a square onto another to swap them, or onto a page's name to move it there. In portrait they run two to a row."
+            usedBy.Text = here || deckId == null ? OnDiscord ? "Your call fills this page by itself, people first. The last square is yours: give it any tile, or a submenu full of them." : "Drag a square onto another to swap them, or onto a page's name to move it there. In portrait they run two to a row."
                                                  : "This deck is not plugged in, so it will show your changes when it next is.";
         }
 
@@ -2127,13 +2240,19 @@ namespace HoboDeck
 
         void ShowPages(int select)
         {
+            pageIndex = Math.Max(0, Math.Min(select, pages.Count - 1));
+            ListPages();
+            SelectPage(pageIndex);
+        }
+
+        void ListPages()
+        {
+            bool was = loading;
             loading = true;
             pageList.Items.Clear();
-            foreach (TilePage p in pages) pageList.Items.Add(p.Name);
-            loading = false;
-            ShowDiscord();
-            pageList.SelectedIndex = Math.Max(0, Math.Min(select, pages.Count - 1));
-            SelectPage(pageList.SelectedIndex);
+            foreach (TilePage p in pages) pageList.Items.Add(p.Hidden ? p.Name + " (hidden)" : p.Name);
+            pageList.SelectedIndex = pageIndex;
+            loading = was;
         }
 
         void SelectPage(int index)
@@ -2142,6 +2261,7 @@ namespace HoboDeck
             subOf = -1;
             holding = false;
             part = 0;
+            if (OnDiscord) slot = TilePage.Own;
             submenuShown(Place, -1);
             loading = true;
             gamesBox.Text = pages[index].Games ?? "";
@@ -2151,7 +2271,7 @@ namespace HoboDeck
             pageTitle.Text = pages[index].Name;
             up.Enabled = index > 0;
             down.Enabled = index < pages.Count - 1;
-            ShowStart();
+            ShowUnder();
             changed(Place);
             DrawSquares();
             SelectSquare(slot);
@@ -2204,6 +2324,7 @@ namespace HoboDeck
         int RoomOn(int page, int like)
         {
             List<TileDef> t = pages[page].Tiles;
+            if (pages[page].Discord) return t[TilePage.Own].Kind == "" ? TilePage.Own : -1;
             return t[like].Kind == "" ? like : t.FindIndex(x => x.Kind == "");
         }
 
@@ -2252,12 +2373,27 @@ namespace HoboDeck
         {
             string menu = subOf < 0 ? "" : TileKinds.Label(pages[pageIndex].Tiles[subOf]);
             if (menu.Length > 14) menu = menu.Substring(0, 13) + "...";
+            int[] call = Tray.CallButtons(1, pages[pageIndex].Shows("game"), pages[pageIndex].Shows("mic"), pages[pageIndex].Shows("whisper"), pages[pageIndex].Shows("music"), pages[pageIndex].Tiles[TilePage.Own].Kind != "");
             gridLabel.Text = subOf < 0 ? "Changes go to the deck straight away" : "Buttons in \"" + menu + "\". Click it again to go back to the page";
             for (int i = 0; i < 6; i++)
             {
                 TileDef t = At(i);
                 bool empty = t.Kind == "";
                 Button b = squares[i];
+                if (OnDiscord && i != TilePage.Own && !Inside(i))
+                {
+                    // What the call puts there, more or less: it depends on who is in it.
+                    int extra = Array.IndexOf(call, i);
+                    b.Image = null;
+                    b.BackgroundImage = null;
+                    b.Text = new[] { "Mic", "Whisper", "Music", "Game" }.ElementAtOrDefault(extra) ?? "People in\nyour call";
+                    b.AccessibleName = "Square " + (i + 1) + ": filled by the call, " + b.Text.Replace("\n", " ");
+                    b.BackColor = Color.FromArgb(226, 228, 236);
+                    b.ForeColor = SystemColors.GrayText;
+                    b.FlatAppearance.BorderColor = Theme.Border;
+                    b.FlatAppearance.BorderSize = 2;
+                    continue;
+                }
                 string kind = TileKinds.Names[Array.IndexOf(TileKinds.All, t.Kind)].Split('(')[0].Trim();
                 b.Image = empty ? plus : i == subOf || !TileKinds.CanHold(t) ? null : Icons.Small(Icons.Resolve(t), Inside(i));
                 b.Text = empty ? "" : TileKinds.Label(t) + (t.Hold != null && t.Hold.Kind != "" ? "\nHold: " + TileKinds.Label(t.Hold) : t.Double != null && t.Double.Kind != "" ? "\nTwice: " + TileKinds.Label(t.Double) : b.Image == null && kind != TileKinds.Label(t) ? "\n" + kind : "");
@@ -2386,7 +2522,7 @@ namespace HoboDeck
                 var to = new List<string> { "Next page", "Previous page" };
                 var args = new List<string> { "", "prev" };
                 if (config.DiscordIn(profile) || t.Arg == "discord") { to.Add("Discord"); args.Add("discord"); }
-                foreach (TilePage p in pages) if (!args.Contains("go|" + p.Name)) { to.Add("Page: " + p.Name); args.Add("go|" + p.Name); }
+                foreach (TilePage p in pages) if (!p.Discord && !args.Contains("go|" + p.Name)) { to.Add("Page: " + p.Name); args.Add("go|" + p.Name); }
                 if (!args.Contains(t.Arg ?? "")) { to.Add(TileKinds.DefaultLabel(t) + " (page not found)"); args.Add(t.Arg); }
                 names = to.ToArray();
                 choiceArgs = args.ToArray();
@@ -2477,6 +2613,7 @@ namespace HoboDeck
             else if (t.Kind == "pack") names = ListPacks(t);
             else if (t.Kind == "obshealth") { names = Obs.HealthNames; choiceArgs = Obs.HealthArgs; }
             else if (t.Kind == "fps") { names = Fps.Names; choiceArgs = Fps.Args; }
+            else if (t.Kind == "dcall") { names = DiscordCall.Names; choiceArgs = DiscordCall.Args; }
             else if (t.Kind == "gamedata") { names = GameData.Names; choiceArgs = GameData.Args; }
             else if (t.Kind == "server") names = ListServers(t);
             else if (t.Kind == "smart") names = ListConditions(t);
@@ -2745,7 +2882,8 @@ namespace HoboDeck
             // A submenu's five buttons and a smart tile's two parts share a place, but are not each other's.
             if (t.Sub != null && ((kind == "smart" && t.Sub.Count != 2) || (kind == "submenu" && t.Sub.Count == 2))) t.Sub = null;
             t.Normalise();
-            t.Arg = kind == "smart" ? Smart.Args[0] : kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : kind == "submenu" ? "2x2" : kind == "callmenu" ? "page" : kind == "obs" ? "record" : kind == "gamedata" ? "speed" : kind == "twitch" ? (holding || part > 0 ? "clip" : "viewers") : kind == "steam" || kind == "epic" ? (holding ? "close" : "game") : "";
+            if (kind == "submenu" && OnDiscord && !t.Sub.Exists(x => x.Kind != "")) t.Sub = CallTiles();
+            t.Arg = kind == "smart" ? Smart.Args[0] : kind == "dcall" ? "stream" : kind == "submenu" && OnDiscord ? "page" : kind == "media" ? TileKinds.Media[0] : kind == "countdown" ? "5:00" : kind == "submenu" ? "2x2" : kind == "callmenu" ? "page" : kind == "obs" ? "record" : kind == "gamedata" ? "speed" : kind == "twitch" ? (holding || part > 0 ? "clip" : "viewers") : kind == "steam" || kind == "epic" ? (holding ? "close" : "game") : "";
             if (kind == "audioout")
                 try { t.Arg = string.Join("\n", AudioOutputs.All().ConvertAll(d => d.Id)); }   // every output, to start with
                 catch (Exception e) { Log.Write("audio outputs: " + e.Message); }
@@ -2755,6 +2893,13 @@ namespace HoboDeck
             SelectSquare(slot, true);
             if (doubled && kind != "" && TooOldForDouble(deckId) && MessageBox.Show(this, "This deck needs new firmware before it can tell a double tap from two single ones.\n\nUpdate the deck now? "
                     + "It takes under a minute, and it keeps your tiles.", "HoboDeck", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) app.UpdateDeck(deckId);
+        }
+
+        // What a new submenu on the Discord page starts with.
+        static List<TileDef> CallTiles()
+        {
+            Func<string, string, TileDef> make = (kind, arg) => new TileDef { Kind = kind, Arg = arg, Colour = TileKinds.DefaultColour(kind), Icon = "auto" };
+            return new List<TileDef> { make("dmic", ""), make("whisper", ""), make("dcall", "stream"), make("dcall", "deafen"), make("dcall", "leave") };
         }
 
         string ScriptHint()
@@ -2775,7 +2920,7 @@ namespace HoboDeck
             Show(fan, fanBox);
             showArgLabel |= fan;
             if (fan) ListFans(t.Arg);
-            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || t.Kind == "page" || t.Kind == "obs" || t.Kind == "calendar" || t.Kind == "ha" || t.Kind == "twitch" || t.Kind == "steam" || t.Kind == "epic" || t.Kind == "smart" || t.Kind == "server" || t.Kind == "fps" || t.Kind == "gamedata" || t.Kind == "obshealth" || t.Kind == "light" || t.Kind == "pack" || TileKinds.IsMenu(t.Kind);
+            bool countdown = t.Kind == "countdown", choice = t.Kind == "clock" || t.Kind == "net" || t.Kind == "appvol" || t.Kind == "page" || t.Kind == "obs" || t.Kind == "calendar" || t.Kind == "ha" || t.Kind == "twitch" || t.Kind == "steam" || t.Kind == "epic" || t.Kind == "smart" || t.Kind == "server" || t.Kind == "fps" || t.Kind == "gamedata" || t.Kind == "obshealth" || t.Kind == "light" || t.Kind == "pack" || t.Kind == "dcall" || TileKinds.IsMenu(t.Kind);
             bool server = t.Kind == "server";
             Show(t.Kind == "gamedata", setUpData);
             bool typed = t.Kind == "smart" && Smart.Typed(t.Arg);
@@ -2847,7 +2992,11 @@ namespace HoboDeck
                 case "gamevol": hint.Text = "The game you are playing, as on the Discord page. Tap the top half for louder, the bottom for quieter, and hold to mute. The Settings tab can make it a slider."; break;
                 case "obs": hint.Text = "Lit while on. Your scenes and audio sources are listed while OBS is open. Streaming needs a second tap, to be safe. Connect OBS once with OBS setup on the Connections tab."; break;
                 case "obshealth": hint.Text = "Lights up when something is wrong, and says whether it is your internet, the encoder or the graphics card. Works while recording too. Connect OBS once with OBS setup on the Connections tab."; break;
-                case "page": hint.Text = "Changes the page on the deck, like the button at its top left. Pages go round in the order of the list, with Discord first if it is shown."; break;
+                case "page": hint.Text = "Changes the page on the deck, like the button at its top left. Pages go round in the order of the list."; break;
+                case "dcall":
+                    hint.Text = (!DiscordCall.Extra(t.Arg) ? "Works while you are in a Discord call. " : t.Arg == "game" ? "Shows your game to the call, and does nothing when there is none. " : t.Arg == "camera" ? "Turns your camera on or off in the call. " : "Shows the game you are playing to the call. With no game, Discord opens so you can choose. Tap again to stop. ")
+                              + (DiscordCall.Extra(t.Arg) ? "The first tap asks you in Discord to allow it, once." : "Needs Discord set up on the Connections tab.");
+                    break;
                 case "callmenu": hint.Text = "Tap to open the volumes of everyone in your Discord call, with Mic and Whisper in any spare squares. Tap it again to close. Needs Discord set up on the Connections tab."; break;
                 case "submenu": hint.Text = "Tap to open its buttons over the squares around it, and tap it again to close them. Squares outside the menu keep working."; break;
                 case "appvol": hint.Text = "Tap the top half of the tile for louder, the bottom for quieter, and hold it to mute. The Settings tab can make it a slider. A browser has one volume for all its tabs, YouTube included. Apps are listed once they have played a sound."; break;
@@ -2868,7 +3017,7 @@ namespace HoboDeck
                               : !CpuTemp.IsAdmin ? "Needs HoboDeck started as administrator: see the Settings tab." : "Read from the processor itself, as HWiNFO does.";
                     break;
                 case "smart": hint.Text = SmartHint(t); break;
-                case "": hint.Text = part > 0 ? "Choose what a tap does when the If is " + (part == 1 ? "true." : "not true.") + " Nothing is fine too." : doubled ? "Choose something else for this tile to do when you tap it twice quickly. One tap then waits a moment, to see if another follows. Needs firmware 21." : holding ? "Choose something else for this tile to do when you hold it for a moment. The deck marks its corner. Needs firmware 16." : "Nothing is shown in this square."; break;
+                case "": hint.Text = OnDiscord && subOf < 0 && !holding && part == 0 ? "This square is yours. Choose Submenu to start with mic, whisper, stream, deafen and leave, then change any of them. While it is empty, the game being played goes here." : part > 0 ? "Choose what a tap does when the If is " + (part == 1 ? "true." : "not true.") + " Nothing is fine too." : doubled ? "Choose something else for this tile to do when you tap it twice quickly. One tap then waits a moment, to see if another follows. Needs firmware 21." : holding ? "Choose something else for this tile to do when you hold it for a moment. The deck marks its corner. Needs firmware 16." : "Nothing is shown in this square."; break;
                 case "media": hint.Text = "Works with whichever player Windows is controlling, like the media keys on a keyboard."; break;
                 case "playing": hint.Text = "The song or video from Spotify, YouTube and most other players, with its picture. Tap to pause or play. Set Hold to Next track to skip."; break;
                 case "weather": hint.Text = "Type a town, click Find place, then pick it from the list. From Open-Meteo, which needs no account. Shows the temperature now, and today's high and low."; break;

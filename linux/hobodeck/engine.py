@@ -8,7 +8,7 @@ from . import extras as ex
 from . import epic, firmware, icons, keys, offline, packs, pictures, push, scripts, servers, services, steam, system, tiles
 from .audio import Audio, CallAudio, is_level, step
 from .deck import Decks, View
-from .discord import Discord
+from .discord import Discord, extra
 from .fps import Fps
 from .gamedata import GameData
 from .lights import Lights
@@ -20,15 +20,20 @@ SERVICES = ("playing", "weather", "calendar", "ha", "twitch", "steam", "epic", "
 FLASH = 1.5      # seconds that a tile shows what holding it or a double tap has just done
 
 
-def call_buttons(people, game, mic, whisper, app):
-    """Where the extras go on the Discord page: (mic, whisper, app volume), None for no room or not wanted.
+def call_buttons(people, game, mic, whisper, app, own=False):
+    """Where the extras go on the Discord page: (mic, whisper, app volume, game), None for no room or not wanted.
 
     They take the last free squares, so they stay put as people join. Whisper is the first to give way, as it has a place
-    in the top bar, then the app, then the mic."""
-    at = 4 if game else 5
-    free = (0 if game else 1) if people > 5 else at - people + 1   # the sixth square is never a person's
+    in the top bar, then the app, then the mic. The game has the sixth square to itself, and no place here, unless the user
+    has put a tile of their own there: then it takes the next, before the others."""
+    last = game or own
+    at = 4 if last else 5
+    free = (0 if last else 1) if people > 5 else at - people + 1   # the sixth square is never a person's
     if people == 0:
         free = min(free, at - 2)   # the message has the top row
+    moved = None
+    if game and own and free >= 1:
+        moved, at, free = at, at - 1, free - 1
     mic = mic and free >= 1
     app = app and free >= (2 if mic else 1)
     whisper = whisper and free >= 1 + mic + app
@@ -36,7 +41,12 @@ def call_buttons(people, game, mic, whisper, app):
     for wanted in (mic, whisper, app):
         out.append(at if wanted else None)
         at -= bool(wanted)
-    return tuple(out)
+    return (*out, moved)
+
+
+def person_line(slot, p):
+    """Somebody in the call, as a tile. It has their Discord id, so taps and the green speaking border work as on the Discord page."""
+    return k_line(slot, p["id"], p["name"], bar=p["volume"], volume=5 + (2 if p["muted"] else 0) + (8 if p["speaking"] else 0))
 
 
 def k_line(slot, tile, label, value="", detail="", bar=-1, colour=0, lit=False, volume=0, icon="", hold=False, twice=False):
@@ -81,6 +91,8 @@ class Engine:
         self.alerts.cpu, self.alerts.gpu = lambda: self.stats.cpu_temp, lambda: self.stats.gpu_temp
         self.alerts.holds, self.alerts.events, self.alerts.stream = self.holds, self.calendar.coming, self.obs.live
         self.discord.wants_notes = lambda: any(r["On"] and r["Kind"] == "dm" for r in config["Alerts"])
+        self.discord.wants_call = lambda: any(t["Kind"] == "dcall" and extra(t["Arg"]) for t in tiles.every_tile(config["Pages"]))
+        self.demo_call = set()
         self.discord.notified = lambda note: self.alerts.message(config["Alerts"], note)
         self.waiting = []               # what smart tiles acting by themselves could not do yet; only used by _act_alone
         self.views = {}                 # by deck id
@@ -129,7 +141,7 @@ class Engine:
 
     def discord_needed(self):
         c = self.config
-        return c.discord_ready and (any(r["On"] and r["Kind"] == "dm" or al.looks_at(r) in ("call", "dmic") for r in c["Alerts"]) or any(p["Discord"] for p in c["Profiles"]) or any(t["Kind"] in ("whisper", "dmic", "callmenu") or tiles.looks_at(t) in ("call", "dmic") for t in tiles.every_tile(c["Pages"])))
+        return c.discord_ready and (any(r["On"] and r["Kind"] == "dm" or al.looks_at(r) in ("call", "dmic") for r in c["Alerts"]) or any(p["Discord"] and not p["Hidden"] for p in c["Pages"]) or any(t["Kind"] in ("whisper", "dmic", "dcall", "callmenu") or tiles.looks_at(t) in ("call", "dmic") for t in tiles.every_tile(c["Pages"])))
 
     # ---- Decks ----
 
@@ -150,16 +162,14 @@ class Engine:
 
     def first_tab(self, deck):
         """The page a deck starts on: its own choice, the one marked in the editor, otherwise the first there is."""
-        offset, pages = self.config.pages_of(deck, self.demo is not None)
+        pages = self.config.pages_of(deck, self.demo is not None)
         own = self.config.screen(deck)["Start"]
-        if own == "discord" and offset:
-            return 0
-        for test in (lambda p: "go|" + p["Name"] == own, lambda p: p["First"]):
+        for test in (lambda p: own == "discord" if p["Discord"] else "go|" + p["Name"] == own, lambda p: p["First"]):
             at = next((i for i, (_, p) in enumerate(pages) if test(p)), None)
             if at is not None:
                 break
-        at = 0 if at is None else at + offset
-        return self.turn(offset, pages, at, 1) if self.closed(offset, pages, at) else at
+        at = at or 0
+        return self.turn(pages, at, 1) if self.closed(pages, at) else at
 
     # ---- Pages that are skipped while their apps are closed ----
 
@@ -167,14 +177,14 @@ class Engine:
     def _skips(page, open_):
         return open_ is not None and page["OnlyOpen"] and bool(page["Games"].strip()) and not any(tiles.plays(page, n) for n in open_)
 
-    def closed(self, offset, pages, tab):
-        """Is this one to skip? tab counts the Discord page, as View.tab does."""
-        return offset <= tab < offset + len(pages) and self._skips(pages[tab - offset][1], self.open_apps)
+    def closed(self, pages, tab):
+        """Is this one to skip?"""
+        return tab < len(pages) and self._skips(pages[tab][1], self.open_apps)
 
-    def turn(self, offset, pages, at, by):
+    def turn(self, pages, at, by):
         """The page after this one (by is 1) or before it (-1). It is the same one if all the others are skipped. If every page would be, none is."""
-        count = offset + len(pages)
-        return next((to for to in ((at + by * i) % count for i in range(1, count + 1)) if not self.closed(offset, pages, to)), (at + by) % count)
+        count = len(pages)
+        return next((to for to in ((at + by * i) % count for i in range(1, count + 1)) if not self.closed(pages, to)), (at + by) % count)
 
     def look_open(self, playing=()):
         """Sees what is open, and redraws the decks if that changes which pages they skip."""
@@ -186,9 +196,9 @@ class Engine:
     def leave_closed(self, deck):
         """Leaves a page whose app has closed."""
         v = deck.view
-        offset, pages = self.pages_of(v)
-        count = offset + len(pages)
-        if not count or v.tab % count == v.asked or not self.closed(offset, pages, v.tab % count):
+        pages = self.pages_of(v)
+        count = len(pages)
+        if not count or v.tab % count == v.asked or not self.closed(pages, v.tab % count):
             return
         to = self.first_tab(v.id)
         if to != v.tab % count:
@@ -200,9 +210,11 @@ class Engine:
         with self.gate:
             view = self.views.get(deck_id)
             if view:
-                offset, pages = self.pages_of(view)
-                view.tab = page + offset
-                view.sub = "p%ds%d" % (pages[page][0], sub) if sub is not None and page < len(pages) else None
+                place = self.config.place_of(self.config.profile_of(deck_id), page)
+                at = next((n for n, (i, _) in enumerate(self.pages_of(view)) if i == place), None)
+                if at is not None:      # it may be hidden
+                    view.tab = at
+                view.sub = "p%ds%d" % (place, sub) if sub is not None and at is not None else None
         self.decks.refresh()
 
     def swap_state(self, a, b):
@@ -224,11 +236,9 @@ class Engine:
         return self.config.screen(view.id)["Rotation"] % 2 == 0
 
     def _active(self, view):
-        """(place in the whole list, page), or None for the Discord page."""
-        offset, pages = self.pages_of(view)
-        count = offset + len(pages)
-        at = view.tab % count - offset if count else -1
-        return pages[at] if at >= 0 else None
+        """(place in the whole list, page), or None when there are none."""
+        pages = self.pages_of(view)
+        return pages[view.tab % len(pages)] if pages else None
 
     def _squares(self, view, index, page):
         """What each of a page's six squares holds now, by tile id: p<page>s<square>, then k<button> inside a submenu."""
@@ -260,8 +270,7 @@ class Engine:
         each = len(slots) if len(people) <= len(slots) else len(slots) - 1   # the last square is for More
         pages = max(1, -(-len(people) // each))
         at, free = view.call_page % pages, len(slots) - len(people)
-        out = [k_line(slots[i], p["id"], p["name"], bar=p["volume"], volume=5 + (2 if p["muted"] else 0) + (8 if p["speaking"] else 0))
-               for i, p in enumerate(people[at * each:(at + 1) * each])]
+        out = [person_line(slots[i], p) for i, p in enumerate(people[at * each:(at + 1) * each])]
         if pages > 1:
             out.append(k_line(slots[-1], "callmore", "More", detail="%d of %d" % (at + 1, pages), colour=5))
         if free >= 1:
@@ -292,36 +301,54 @@ class Engine:
     def _render_page(self, deck):
         view = deck.view
         screen = self.config.screen_line(view.id)
-        offset, pages = self.pages_of(view)
-        count = offset + len(pages)
+        pages = self.pages_of(view)
+        count = len(pages)
         if not count:
             return [screen, "BEGIN\tHoboDeck\tAdd tiles in the HoboDeck app\t0\t\tD", "END"]
         # The pages before and after are named on the deck's back and forward buttons.
-        name = lambda i: field("Discord" if i < offset else pages[i - offset][1]["Name"], 22)
+        name = lambda i: field(pages[i][1]["Name"], 22)
         here = view.tab % count
-        before, after = (self.turn(offset, pages, here, by) for by in (-1, 1))
+        before, after = (self.turn(pages, here, by) for by in (-1, 1))
         tab, around = (name(here), "\t%s\t%s" % (name(before), name(after))) if after != here else ("", "\t\t")
-        active = self._active(view)
-        if active:
-            index, page = active
+        index, page = pages[here]
+        mine, own = page["Tiles"][tiles.OWN], "p%ds%d" % (index, tiles.OWN)
+        channel, people, whisper = self._channel(), self._people(), self._whispering()
+        if not page["Discord"] or (mine["Kind"] in tiles.MENUS and view.sub == own):
+            under = []
+            if page["Discord"]:     # with a submenu open it is drawn as a page of tiles, as those can cover people
+                covered = tiles.submenu_slots(tiles.OWN, mine["Arg"], self._portrait(view))
+                under = [person_line(s, p) for s, p in enumerate(people[:5]) if s not in covered] + [x for s, x in self._call_extras(page, len(people)) if s not in covered]
             return [screen, "BEGIN\t%s\t\t0\t%s\tC%s" % ("" if tab else name(here), tab, around)] \
                 + [self._tile_line(view, tile, s, t) for s, (tile, t) in enumerate(self._squares(view, index, page)) if t["Kind"]] \
-                + self._call_menu(view, index, page) + ["END"]
-        channel, people, whisper = self._channel(), self._people(), self._whispering()
+                + under + self._call_menu(view, index, page) + ["END"]
         message = "Nobody else is here yet" if channel is not None else self.discord.status
         out = [screen, "BEGIN\t%s\t%s\t%d\t%s\tD%s" % (field(channel or "Discord", 46), field(message, 44), whisper, tab, around)]
         out += ["U\t%s\t%s\t%d\t%d\t%d" % (p["id"], field(p["name"], 30), p["volume"], bool(p["muted"]), bool(p["speaking"])) for p in people]
-        g, app = self.games.current, self.audio.find("")
-        if g:
+        g = self.games.current if tiles.shows(page, "game") else None
+        if g and not mine["Kind"]:
             out.append("G\t%s\t%d\t%d" % (field(g["name"], 30), -1 if g["volume"] is None else g["volume"], g["muted"]))
-        mic, quiet, volume = call_buttons(len(people), g is not None, channel is not None, channel is not None and bool(people or whisper), app is not None)
-        if mic is not None:
-            out.append(self._call_button(mic, "dmic"))
-        if quiet is not None:
-            out.append(self._call_button(quiet, "whisper"))
-        if volume is not None:
-            out.append(volume_line(volume, "app", app["name"], app, 4))
+        out += [x for _, x in self._call_extras(page, len(people))]
+        if mine["Kind"]:
+            out.append(self._tile_line(view, own, tiles.OWN, mine))
         return out + ["END"]
+
+    def _call_extras(self, page, people):
+        """The mic, whisper, music and moved game tiles of the Discord page: [(square, line)...]."""
+        in_call = self._channel() is not None
+        g = self.games.current if tiles.shows(page, "game") else None
+        app = self.audio.find("") if tiles.shows(page, "music") else None
+        mic, quiet, volume, game = call_buttons(people, g is not None, in_call and tiles.shows(page, "mic"),
+                                                in_call and tiles.shows(page, "whisper") and bool(people or self._whispering()), app is not None, bool(page["Tiles"][tiles.OWN]["Kind"]))
+        out = []
+        if mic is not None:
+            out.append((mic, self._call_button(mic, "dmic")))
+        if quiet is not None:
+            out.append((quiet, self._call_button(quiet, "whisper")))
+        if volume is not None:
+            out.append((volume, volume_line(volume, "app", app["name"], app, 4)))
+        if game is not None:
+            out.append((game, k_line(game, "game", g["name"], detail="No sound yet", colour=1) if g["volume"] is None else volume_line(game, "game", g["name"], g, 1)))
+        return out
 
     def _tile_line(self, view, tile, slot, t):
         """A square's tile, or for a moment the one that its hold or double tap stands for, so nobody has to remember which that was."""
@@ -421,6 +448,13 @@ class Engine:
         if kind in ("whisper", "dmic"):
             detail, lit = self._describe_discord(kind)
             return V(detail=detail, lit=lit, icon=icons.muted(kind, kind == "dmic" and lit))
+        if kind == "dcall":
+            on = self._call_on(arg)
+            if self.demo is None:
+                why_not = "No Discord" if self.discord.self_muted is None else "Not in a call" if arg != "deafen" and self._channel() is None else "" if self.discord.allowed(arg) else "Tap to allow"
+                if why_not:
+                    return V(detail=why_not, lit=bool(on))
+            return V(detail="" if arg == "leave" else "On" if on else "Off", lit=bool(on))
         if kind == "calllive":
             return V(detail=self.call.problem or ("On" if self.call.on else "Off"), lit=self.call.on)
         if kind == "smart":
@@ -476,16 +510,16 @@ class Engine:
 
     def _go(self, view, to):
         """next (empty), prev, discord, or go|<page name>."""
-        offset, pages = self.pages_of(view)
-        count, at = offset + len(pages), view.tab
+        pages = self.pages_of(view)
+        count, at = len(pages), view.tab
         if not count:
             return
         if to == "discord":
-            at = 0 if offset else at
+            at = next((i for i, (_, p) in enumerate(pages) if p["Discord"]), at)
         elif to.startswith("go|"):
-            at = next((i + offset for i, (_, p) in enumerate(pages) if p["Name"] == to[3:]), at)
+            at = next((i for i, (_, p) in enumerate(pages) if p["Name"] == to[3:] and not p["Discord"]), at)
         else:
-            at = self.turn(offset, pages, at % count, -1 if to == "prev" else 1)
+            at = self.turn(pages, at % count, -1 if to == "prev" else 1)
         view.tab, view.sub = at % count, None
         view.asked = view.tab if to.startswith("go|") else -1
 
@@ -644,6 +678,8 @@ class Engine:
         kind, arg = t["Kind"], t["Arg"]
         if kind in ("whisper", "dmic"):
             return self._tap_discord(kind)
+        if kind == "dcall":
+            return self._tap_call(arg)
         if kind in ex.KINDS:
             return self.extras.tap(tile, t)
         if kind in ("steam", "epic"):
@@ -696,6 +732,52 @@ class Engine:
         else:
             self.discord.toggle_whisper()
         return None
+
+    def _call_on(self, what):
+        """None while it is not known, or for something with no on and off."""
+        what = "stream" if what == "game" else what
+        if self.demo:
+            return what in self.demo_call
+        d = self.discord
+        return {"deafen": d.self_deafened, "stream": d.streaming, "camera": d.filming}.get(what)
+
+    def _tap_call(self, what):
+        """Streaming, the camera, deafening or leaving, from a tile. Returns a short note, or None."""
+        d = self.discord
+        if self.demo:
+            if what != "leave":
+                self.demo_call ^= {"stream" if what == "game" else what}
+            return None
+        if d.self_muted is None:
+            return "No Discord"
+        if what == "deafen":
+            return None if d.toggle_deafen() else "No Discord"
+        if d.channel_name is None:
+            return "Not in a call"
+        if what == "leave":
+            return None if d.leave_call() else "Discord said no"
+        if not d.allowed(what):
+            d.reauthorise()
+            self._show_discord()    # the question is asked there
+            return "Allow in Discord"
+        if what == "camera":
+            return None if d.toggle_camera() else "Discord said no"
+        on, pid = not d.streaming, 0
+        if on:
+            pid = next((s["pid"] for s in self.games.streams if s["pid"]), 0) if self.games.current else 0     # what makes its sound
+            if not pid and what == "game":
+                return "No sound yet" if self.games.current else "No game"
+        if not d.toggle_stream(pid):
+            return "Discord said no"
+        if on and not pid:
+            self._show_discord()    # it asks what to show
+        return None
+
+    @staticmethod
+    def _show_discord():
+        window = system.find_window("discord", "vesktop")
+        if window:
+            system.bring(window)
 
     # ---- Alerts ----
 
@@ -764,7 +846,7 @@ class Engine:
     # ---- Smart tiles set to act by themselves, on the pages of the decks connected now ----
 
     def _act_alone(self, now):
-        pages = {i: p for d in self.decks.now() for i, p in self.pages_of(d.view)[1]}
+        pages = {i: p for d in self.decks.now() for i, p in self.pages_of(d.view)}
         seen = set()
         for i, p in pages.items():
             for s, t in enumerate(p["Tiles"]):
@@ -802,7 +884,7 @@ class Engine:
         if t["Kind"] == "page":
             page = int(re.match(r"p(\d+)", w["of"]).group(1))
             for d in self.decks.now():
-                if page in [i for i, _ in self.pages_of(d.view)[1]]:
+                if page in [i for i, _ in self.pages_of(d.view)]:
                     self._go(d.view, t["Arg"])
                     d.refresh()
             return True
@@ -832,6 +914,8 @@ class Engine:
             return self.demo_muted if self.demo else self.discord.self_muted
         if kind == "whisper":
             return self._whispering()
+        if kind == "dcall":
+            return self._call_on(arg) if al.switches(t) else None
         if kind == "calllive":
             return self.call.on
         if kind == "obs":
@@ -858,7 +942,7 @@ class Engine:
                 kinds, on = set(), []
                 for d in self.decks.now():
                     active = self._active(d.view)
-                    if active:
+                    if active and (not active[1]["Discord"] or active[1]["Tiles"][tiles.OWN]["Kind"]):
                         on.append(d)
                         kinds |= {t["Kind"] for _, t in self._squares(d.view, *active)}
                 kinds |= {r["Kind"] for r in self.config["Alerts"] if r["On"] and r["Kind"] in ("ctemp", "gtemp")}
@@ -867,7 +951,7 @@ class Engine:
                     self.fps.sample()
                 if time.monotonic() - sampled < 0.95:
                     for d in on:
-                        d.refresh()
+                        d.look()
                     continue
                 sampled = time.monotonic()
                 if kinds & set(tiles.STATS):
@@ -875,7 +959,7 @@ class Engine:
                 if "net" in kinds:
                     self.extras.net.sample()
                 for d in on:
-                    d.refresh()
+                    d.look()
             except Exception as e:
                 log("tiles: %s: %s" % (type(e).__name__, e))
 
@@ -898,7 +982,7 @@ class Engine:
                 if (names[0] or "").startswith("hobodeck"):
                     continue   # setting HoboDeck up should not change the page being set up
                 for d in decks:
-                    pages = [p for _, p in self.pages_of(d.view)[1]]
+                    pages = [p for _, p in self.pages_of(d.view)]
                     app = next((n for n in names if n and any(tiles.plays(p, n) for p in pages)), None) if self.config.screen(d.view.id)["FollowApps"] else None
                     # Seen twice running, so that passing through Alt+Tab changes nothing.
                     steady, d.view.app_seen = app == d.view.app_seen, app
@@ -913,12 +997,11 @@ class Engine:
         if app == v.app:
             return
         v.app, v.asked = app, -1
-        offset, pages = self.pages_of(v)
-        page = next((i for i, (_, p) in enumerate(pages) if app and tiles.plays(p, app)), None)
+        page = next((i for i, (_, p) in enumerate(self.pages_of(v)) if app and tiles.plays(p, app)), None)
         if page is not None:
             if v.app_tab < 0:
                 v.tab_before = v.tab
-            v.app_tab = v.tab = page + offset
+            v.app_tab = v.tab = page
             v.sub = None
         elif v.app_tab >= 0:
             if v.tab == v.app_tab:   # back where it was, unless the page was changed by hand meanwhile

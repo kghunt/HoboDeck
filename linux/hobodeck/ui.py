@@ -13,6 +13,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from . import alerts, audio, deck, extras, firmware, gallery, icons, keys, pictures, second, services, sounds, steam, system, tiles, tray, update
+from .engine import call_buttons
 from .util import Trouble, log, spawn, why
 
 APP_ID = "io.github.kghunt.HoboDeck"
@@ -364,6 +365,10 @@ class Window(Adw.ApplicationWindow):
             self._show_undo()
             self.page = self.slot = 0
             self.inner, self.inside = None, False
+        elif len([p for p in self.before if p["Discord"]]) != len([p for p in self.pages if p["Discord"]]):
+            # Discord has just been set up, which there is no undoing here.
+            self.past, self.future, self.before, self.page, self.inner, self.inside = [], [], copy.deepcopy(self.pages), 0, None, False
+            self._show_undo()
         self._draw_pages()
         self.settings_page.set_child(self._settings())
 
@@ -374,10 +379,14 @@ class Window(Adw.ApplicationWindow):
         self.page_list.add_css_class("navigation-sidebar")
         self.page_list.connect("row-selected", lambda _, r: self._choose_page(r.get_index()) if r and not self.drawing else None)
         tools = Gtk.Box(spacing=2, halign=Gtk.Align.CENTER, margin_bottom=6)
+        self.not_discord = []       # what cannot be done to the Discord page
         for icon, tip, work in (("list-add-symbolic", "Add a page", self._add_page), ("document-edit-symbolic", "Rename", self._rename_page),
                                 ("go-up-symbolic", "Move up", lambda: self._move_page(-1)), ("go-down-symbolic", "Move down", lambda: self._move_page(1)),
                                 ("user-trash-symbolic", "Delete", self._delete_page)):
-            tools.append(button(icon, work, "flat", tip=tip))
+            b = button(icon, work, "flat", tip=tip)
+            tools.append(b)
+            if work in (self._rename_page, self._delete_page):
+                self.not_discord.append(b)
         ready = button("Ready-made pages...", lambda: gallery.choose(self), "flat", tooltip_text="Add a page for an app you use")
         files = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER, margin_bottom=10)
         files.append(button("Open...", self._open_pages, "flat", tooltip_text="Add the pages in a .hobodeck file"))
@@ -483,6 +492,11 @@ class Window(Adw.ApplicationWindow):
     def here(self):
         return self.pages[self.page] if self.page < len(self.pages) else None
 
+    def on_discord(self):
+        """Is this the Discord page? The call fills that, but for its last square."""
+        p = self.here()
+        return bool(p and p["Discord"])
+
     def opener(self):
         p = self.here()
         return p["Tiles"][self.slot] if p else None
@@ -500,7 +514,7 @@ class Window(Adw.ApplicationWindow):
         clear(self.page_list)
         self.page = min(self.page, max(0, len(self.pages) - 1))
         for i, p in enumerate(self.pages):
-            r = Gtk.ListBoxRow(child=label(p["Name"] + ("  \u2605" if p["First"] else ""), wrap=False, ellipsize=Pango.EllipsizeMode.END, margin_top=8, margin_bottom=8))
+            r = Gtk.ListBoxRow(child=label(p["Name"] + (" (hidden)" if p["Hidden"] else "") + ("  \u2605" if p["First"] else ""), wrap=False, ellipsize=Pango.EllipsizeMode.END, margin_top=8, margin_bottom=8))
             drop = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
             drop.connect("drop", lambda _, v, x, y, to=i: self._move_tile(int(v), to))
             r.add_controller(drop)
@@ -510,6 +524,10 @@ class Window(Adw.ApplicationWindow):
         self._draw_page()
 
     def _draw_page(self):
+        if self.on_discord():
+            self.slot = tiles.OWN
+        for b in self.not_discord:
+            b.set_sensitive(not self.on_discord())
         self._draw_squares()
         self._draw_under()
         self._draw_editor()
@@ -538,7 +556,7 @@ class Window(Adw.ApplicationWindow):
             b.connect("clicked", lambda _, s=s: self._choose_square(s, self.inners[s]))
             drag = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
             drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)   # before the button takes the press for itself
-            drag.connect("prepare", lambda _, x, y, s=s: None if self.inside else Gdk.ContentProvider.new_for_value(str(s)))
+            drag.connect("prepare", lambda _, x, y, s=s: None if self.inside or (self.on_discord() and s != tiles.OWN) else Gdk.ContentProvider.new_for_value(str(s)))
             b.add_controller(drag)
             drop = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
             drop.connect("drop", lambda _, v, x, y, s=s: not self.inside and self._swap(int(v), s))
@@ -561,8 +579,20 @@ class Window(Adw.ApplicationWindow):
                 self.grid.attach(b, s % cols, s // cols, 1, 1)
             self.cols = cols
         menu = tiles.submenu_slots(self.slot, self.opener()["Arg"], self._portrait()) if self.inside else []
+        call = call_buttons(1, *(tiles.shows(p, e) for e in ("game", "mic", "whisper", "music")), bool(p["Tiles"][tiles.OWN]["Kind"])) if p["Discord"] else ()
         for s, b in enumerate(self.squares):
             inner = self.inners[s] = menu.index(s) if s in menu else None
+            if p["Discord"] and s != tiles.OWN and inner is None:
+                # What the call puts there, more or less: it depends on who is in it.
+                what = dict(zip(call, ("Mic", "Whisper", "Music", "Game"))).get(s, "People in call")
+                b.set_css_classes(["tile", "empty", "dim"])
+                b.set_sensitive(False)
+                b.image.set_visible(False)
+                b.name.set_visible(True)
+                b.name.set_label(what)
+                b.kind.set_visible(False)
+                b.set_tooltip_text("Filled by your call")
+                continue
             t = p["Tiles"][s] if inner is None else self.opener()["Sub"][inner]
             css = ["tile", "c%d" % t["Colour"] if t["Kind"] else "empty"]
             dim = self.inside and inner is None and s != self.slot
@@ -606,10 +636,10 @@ class Window(Adw.ApplicationWindow):
     def _swap(self, a, b):
         self.commit()
         t = self.here()["Tiles"]
-        if a == b:
+        if a == b or self.on_discord():
             return True
         t[a], t[b] = t[b], t[a]
-        place = self.config.pages_of(self.deck)[1][self.page][0]
+        place = self.config.place_of(self.profile, self.page)
         self.engine.swap_state("p%ds%d" % (place, a), "p%ds%d" % (place, b))
         self.slot = b
         self.changed()
@@ -619,7 +649,7 @@ class Window(Adw.ApplicationWindow):
     def _move_tile(self, s, to):
         """A tile was dropped on another page's name."""
         self.commit()
-        free = next((i for i, t in enumerate(self.pages[to]["Tiles"]) if not t["Kind"]), None)
+        free = next((i for i, t in enumerate(self.pages[to]["Tiles"]) if not t["Kind"] and (i == tiles.OWN or not self.pages[to]["Discord"])), None)
         if to == self.page or not self.here()["Tiles"][s]["Kind"]:
             return True
         if free is None:
@@ -664,14 +694,28 @@ class Window(Adw.ApplicationWindow):
                 elif not tiles.plays(p, g["name"]) and not tiles.plays(p, g["exe"]):
                     shown.set_text(", ".join(x for x in (shown.get_text().strip(" ,"), g["name"].replace(",", "")) if x))
             shown.add_suffix(button("list-add-symbolic", add_current, "flat", tip="Add the game running now"))
-            rows = [switch("Start on this page", p["First"], first), shown, only]
-        if self.config.discord_ready:
-            def discord(on):
-                self.config.set_discord_in(self.profile, on)
-                self.engine.pages_changed()
-            rows.append(switch("Show the Discord page", self.config.discord_in(self.profile), discord, "It comes before your own pages."))
+            start = switch("Start on this page", p["First"], first)
+            rows = [start, shown, only]
+        if self.on_discord():
+            def on_deck(on):
+                p["Hidden"] = not on
+                self.changed(squares=False)
+                GLib.idle_add(lambda: self._draw_pages() and False)
+
+            def extra(e):
+                def change(on):
+                    tiles.show(p, e, on)
+                    self.changed()
+                return change
+            start.set_sensitive(not p["Hidden"])
+            rows = [switch("Show it on the deck", not p["Hidden"], on_deck, "Your Discord tiles on other pages work either way."), start] + [
+                switch(title, tiles.shows(p, e), extra(e), about) for e, title, about in (
+                    ("mic", "Mic mute tile", "During a call, while there is a free square."),
+                    ("whisper", "Whisper tile", "Without it, or without a free square, Whisper is in the deck's top bar."),
+                    ("game", "Game volume", "The game being played, while there is one."),
+                    ("music", "Music or browser volume", "Whichever is playing, while there is a free square."))] + [shown]
         self.under.append(group("Page" if p else "", *rows))
-        self.under.append(label("Drag a square onto another to swap them, or onto a page's name to move it there.", "dim-label", "caption"))
+        self.under.append(label("Your call fills this page by itself, people first. The last square is yours: give it any tile, or a submenu full of them." if self.on_discord() else "Drag a square onto another to swap them, or onto a page's name to move it there.", "dim-label", "caption"))
 
     # ---- Pages ----
 
@@ -686,7 +730,7 @@ class Window(Adw.ApplicationWindow):
         self.ask_name("New page", "Page %d" % (len(self.pages) + 1), "Add", add)
 
     def _rename_page(self):
-        if not self.here():
+        if not self.here() or self.on_discord():
             return
         old = self.here()["Name"]
 
@@ -708,7 +752,7 @@ class Window(Adw.ApplicationWindow):
         self.ask_name("Rename page", old, "Rename", rename)
 
     def _delete_page(self):
-        if not self.here():
+        if not self.here() or self.on_discord():
             return
 
         def delete():
@@ -738,7 +782,8 @@ class Window(Adw.ApplicationWindow):
             self.toast("The decks already share their pages")
             return
         which = Gtk.DropDown.new_from_strings([self.deck_name(i) for i in others])
-        move = Gtk.CheckButton(label="Remove it from this deck")
+        its = self.on_discord()
+        move = Gtk.CheckButton(label="Remove it from this deck", visible=not its)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.append(which)
         box.append(move)
@@ -747,13 +792,13 @@ class Window(Adw.ApplicationWindow):
             self.commit()
             to, name = others[which.get_selected()], self.here()["Name"]
             now = self.config.send_page(self.here(), to)
-            if move.get_active():
+            if move.get_active() and not its:
                 del self.pages[self.page]
                 self.slot, self.inner, self.inside = 0, None, False
             self.changed(squares=False)
             self._draw_pages()
             self.toast("%s is on %s" % (name, self.deck_name(to)) + ("" if now == name else " as %s, as it already has a page of that name" % now))
-        self.ask("Copy %s to another deck" % self.here()["Name"], "It goes after the pages that deck has now.", "Copy", send, extra=box)
+        self.ask("Copy %s to another deck" % self.here()["Name"], "Its settings and your square go on that deck's own Discord page." if its else "It goes after the pages that deck has now.", "Copy", send, extra=box)
 
     def _save_pages(self):
         self.commit()
@@ -783,6 +828,19 @@ class Window(Adw.ApplicationWindow):
     def put_pages(self, pages, ready=True):
         """Adds pages after yours. ready: from the ready-made ones."""
         self.commit()
+        its, mine = (next((p for p in all_ if p.get("Discord")), None) for all_ in (pages, self.pages))
+        pages = [p for p in pages if not p.get("Discord")]
+        if not pages:       # a file with only a Discord page is for the one here
+            if not mine:
+                self.toast("Set up Discord on the Connections page first, then open it again")
+                return
+            self.page = self.pages.index(mine)
+            self.pages[self.page] = {**copy.deepcopy(its), "First": mine["First"]}
+            self.inner, self.inside = None, False
+            self.changed(squares=False)
+            self._draw_pages()
+            self._on_deck()
+            return
         had = next((y for y in (gallery.before(self.pages, p) for p in pages) if y), None) if ready else None
         self.page = len(self.pages)
         self.slot, self.inner, self.inside = 0, None, False
@@ -835,14 +893,20 @@ class Window(Adw.ApplicationWindow):
         def kind(k):
             hold, twice = (t["Hold"], t["Double"]) if tiles.can_hold(k) else (None, None)
             keep = t["Label"]
+            fresh = {**tiles.new_tile(k, label=keep), "Hold": hold, "Double": twice}
+            if k == "submenu" and self.on_discord() and not inside:
+                fresh.update(Arg="page", Sub=tiles.call_tiles())
             t.clear()
-            t.update(tiles.normalise_tile({**tiles.new_tile(k, label=keep), "Hold": hold, "Double": twice}, inside))
+            t.update(tiles.normalise_tile(fresh, inside))
             self.changed()
             GLib.idle_add(lambda: self._draw_editor() and False)
         kinds = [(k, n) for k, n, _ in tiles.KINDS if not (inside and k in tiles.MENUS)]
         what = group("Square" if not inside else "Submenu button", choice("What it does", kinds, t["Kind"], kind))
         self.editor.append(what)
         if not t["Kind"]:
+            if self.on_discord() and not inside:
+                self.editor.append(label("This square is yours. Choose Submenu to start with mic, whisper, stream, deafen and leave, then change any of them. While it is "
+                                         "empty, the game being played goes here.", "dim-label", "caption"))
             return
 
         def name(text):
@@ -1084,9 +1148,13 @@ class Window(Adw.ApplicationWindow):
             elif not self.config.discord_ready:
                 note("Set up Discord on the Connections page first.")
         elif kind == "page":
-            pages = [("", "Next page"), ("prev", "Previous page"), ("discord", "Discord")] + [("go|" + p["Name"], p["Name"]) for p in self.pages]
+            pages = [("", "Next page"), ("prev", "Previous page"), ("discord", "Discord")] + [("go|" + p["Name"], p["Name"]) for p in self.pages if not p["Discord"]]
             g.add(choice("Go to", pages, t["Arg"], arg))
-        elif kind in ("whisper", "dmic"):
+        elif kind in ("whisper", "dmic", "dcall"):
+            if kind == "dcall":
+                g.add(choice("Do", [(k, n) for k, n, _ in tiles.DCALL], t["Arg"], again))
+                note({"game": "Shows your game to the call, and does nothing when there is none.", "camera": "Turns your camera on or off in the call.", "stream": "Shows the game you are playing to the call. With no game, Discord opens so you can choose. Tap again to stop."}.get(
+                    t["Arg"], "Works while you are in a Discord call.") + (" The first tap asks you in Discord to allow it, once." if t["Arg"] in ("stream", "game", "camera") else ""))
             if not self.config.discord_ready:
                 note("Set up Discord on the Connections page first.")
         elif kind == "smart":
@@ -1209,7 +1277,7 @@ class Window(Adw.ApplicationWindow):
 
             def called(text):
                 c.change_screen(i, Name=text.strip())
-            names = [("", "The one marked on the Tiles page")] + ([("discord", "Discord")] if c.discord_ready else []) + [("go|" + p["Name"], p["Name"]) for p in self.pages]
+            names = [("", "The one marked on the Tiles page")] + ([("discord", "Discord")] if c.discord_ready else []) + [("go|" + p["Name"], p["Name"]) for p in self.pages if not p["Discord"]]
             page.add(group("Deck", entry("Name", s["Name"], called), choice("Page to start on", names, s["Start"], lambda v: c.change_screen(i, Start=v)),
                            switch("Follow my apps and games", s["FollowApps"], lambda on: c.change_screen(i, FollowApps=on), "Pages set to show with an app do so by themselves."), setups.wifi_row(self, i), *setups.offline_rows(self, i)))
             page.add(group("Screen",
@@ -1378,6 +1446,7 @@ class Window(Adw.ApplicationWindow):
                 self.toast("Paste in both the client ID and the client secret")
                 return
             c.set(ClientId=number)
+
             if secret:
                 c.set_secret("discord", secret)
             for old in ("discord-access", "discord-refresh"):

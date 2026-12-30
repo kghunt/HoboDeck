@@ -48,7 +48,7 @@ def wifi_row(window, deck_id):
 def offline_rows(window, deck_id):
     """What the deck does with the PC off."""
     config, e, s = window.config, window.engine, window.config.screen(deck_id)
-    pages = [("", "Screen off"), (offline.CLOCK, "A clock")] + [("go|" + p["Name"], "Page: " + p["Name"]) for p in window.pages]
+    pages = [("", "Screen off"), (offline.CLOCK, "A clock")] + [("go|" + p["Name"], "Page: " + p["Name"]) for p in window.pages if not p["Discord"]]
     now = s["Offline"] if s["Offline"] in dict(pages) else offline.CLOCK     # a page that has gone leaves a clock
 
     def change(**values):

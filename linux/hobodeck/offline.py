@@ -96,7 +96,7 @@ def head(on, stay, now=None):
 def page_of(config, deck):
     """The page a deck shows without a PC, or None for only a clock."""
     choice = config.screen(deck)["Offline"]
-    return next((p for _, p in config.pages_of(deck)[1] if "go|" + p["Name"] == choice), None)
+    return next((p for _, p in config.pages_of(deck) if not p["Discord"] and "go|" + p["Name"] == choice), None)
 
 
 def tell(config, deck, view, find):

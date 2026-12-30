@@ -127,6 +127,7 @@ namespace HoboDeck
                 case "sound": return "g:EC4F";
                 case "soundstop": return "g:E71A";
                 case "whisper": return "g:E767";
+                case "dcall": return arg == "camera" ? "g:E714" : arg == "deafen" ? "g:E7F6" : arg == "leave" ? "g:E711" : "g:E7F4";
                 case "submenu": return "g:E8B7";
                 case "callmenu": return "g:E716";
                 case "calllive": return "g:E717";

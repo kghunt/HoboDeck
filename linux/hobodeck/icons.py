@@ -209,6 +209,8 @@ def usual(t):
         code = "E774" if arg.startswith("http") else "E7FC" if arg.startswith("steam:") else "E8E5"
     elif kind == "page":
         code = {"prev": "E76B", "discord": "E8BD", "": "E76C"}.get(arg, "E8AB")
+    elif kind == "dcall":
+        code = {"camera": "E714", "deafen": "E7F6", "leave": "E711"}.get(arg, "E7F4")
     elif kind == "obs":
         code = {"record": "E7C8", "pause": "E769", "replay": "E74E", "buffer": "E72C", "cam": "E722"}.get(arg) or \
                ("E767" if arg.startswith("mute|") else "E7F4" if arg.startswith("scene|") else "E714")

@@ -21,6 +21,7 @@ KINDS = [
     ("sound", "Sound (play a file)", 4), ("soundstop", "Stop all sounds", 3),
     ("submenu", "Submenu (opens more buttons)", 0), ("page", "Change page", 5),
     ("whisper", "Discord: whisper", 1), ("dmic", "Discord: mute my mic", 3), ("callmenu", "Submenu: Discord call volumes", 0),
+    ("dcall", "Discord: stream, camera, deafen, leave", 4),
     ("obs", "OBS (stream, record, scenes...)", 3), ("obshealth", "Stream health (from OBS)", 3),
     ("calllive", "Call audio: on / off", 2), ("callmic", "Call audio: my microphone", 5), ("callsnd", "Call audio: sound tiles", 5),
     ("weather", "Weather", 1), ("calendar", "Calendar: next event", 0),
@@ -36,13 +37,16 @@ COLOUR = {k: c for k, n, c in KINDS}
 COLOURS = ["Blue", "Orange", "Green", "Red", "Purple", "Teal"]
 # What holding a tile can do: things that happen at once, with nothing to show.
 HOLD_KINDS = ["", "page", "media", "playing", "mute", "mic", "dmic", "whisper", "keys", "open", "screenshot", "snip", "macro",
-              "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack", "monitor"]
+              "sound", "soundstop", "audioout", "obs", "calllive", "ha", "twitch", "steam", "epic", "server", "webhook", "light", "pack", "monitor", "dcall"]
 HOLD_KINDS = [""] + [k for k in NAMES if k and k in HOLD_KINDS]   # in the same order
 VOLUMES = ("appvol", "gamevol", "callmic", "callsnd")
 STATS = ("cpu", "ram", "gpu", "vram", "gtemp", "ctemp")
 MENUS = ("submenu", "callmenu")
 MEDIA = [("PlayPause", "Play / pause"), ("Next", "Next track"), ("Previous", "Previous track"), ("Stop", "Stop"),
          ("VolumeUp", "Volume up"), ("VolumeDown", "Volume down")]
+# stream shows the game being played, or without one asks in Discord what to show; game never asks.
+DCALL = [("stream", "Start / stop streaming (the game, or choose)", "Stream"), ("game", "Only stream the game being played", "Stream game"),
+         ("camera", "Camera on / off", "Camera"), ("deafen", "Deafen (hear nobody)", "Deafen"), ("leave", "Leave the call", "Leave call")]
 OBS = [("stream", "Start / stop streaming", "Stream"), ("record", "Start / stop recording", "Record"), ("pause", "Pause recording", "Pause rec"),
        ("replay", "Save replay", "Save replay"), ("buffer", "Replay buffer on / off", "Replay"), ("cam", "Virtual camera on / off", "Camera")]
 OBS_HEALTH = [("", "How the stream is doing", "Stream"), ("dropped", "Frames lost on the way", "Lost frames"), ("bitrate", "Upload speed", "Upload"),
@@ -78,7 +82,7 @@ def can_hold(kind, arg=""):
 def new_tile(kind="", arg="", label=""):
     """Auto: a smart tile that also acts by itself, whenever its If changes. Flip is for its two parts when it does: Then turns
     things off rather than on, and Otherwise on."""
-    return {"Kind": kind, "Label": label, "Arg": arg or {"smart": "app|", "gamedata": "speed", "epic": "game"}.get(kind, ""), "Colour": COLOUR.get(kind, 0), "Icon": "auto" if kind else "", "Hold": None, "Double": None, "Sub": None,
+    return {"Kind": kind, "Label": label, "Arg": arg or {"smart": "app|", "gamedata": "speed", "epic": "game", "dcall": "stream"}.get(kind, ""), "Colour": COLOUR.get(kind, 0), "Icon": "auto" if kind else "", "Hold": None, "Double": None, "Sub": None,
             "Auto": False, "Flip": False}
 
 
@@ -131,8 +135,35 @@ def normalise_page(p):
     p = p if isinstance(p, dict) else {}
     tiles = p.get("Tiles") if isinstance(p.get("Tiles"), list) else []
     text = lambda k: p.get(k) if isinstance(p.get(k), str) else ""
-    return {"Name": text("Name").strip() or "Tiles", "Tiles": [normalise_tile(t) for t in (tiles + [None] * 6)[:6]],
-            "First": p.get("First") is True, "Profile": text("Profile"), "Games": text("Games"), "OnlyOpen": p.get("OnlyOpen") is True}
+    n = {"Name": text("Name").strip() or "Tiles", "Tiles": [normalise_tile(t) for t in (tiles + [None] * 6)[:6]],
+         "First": p.get("First") is True, "Profile": text("Profile"), "Games": text("Games"), "OnlyOpen": p.get("OnlyOpen") is True,
+         "Discord": p.get("Discord") is True, "Hidden": False, "Without": ""}
+    if n["Discord"]:    # the call fills it, but for its last square, which can be any tile
+        n.update(Name="Discord", OnlyOpen=False, Hidden=p.get("Hidden") is True, Without=",".join(e for e in EXTRAS if e in text("Without").split(",")),
+                 Tiles=[new_tile()] * OWN + n["Tiles"][OWN:])
+        n["Tiles"] = copy.deepcopy(n["Tiles"])
+    return n
+
+
+OWN = 5         # the square of the Discord page that is the user's
+EXTRAS = ("mic", "whisper", "game", "music")    # what the Discord page can leave out
+
+
+def discord_page():
+    return normalise_page({"Discord": True})
+
+
+def shows(page, extra):
+    return extra not in page["Without"].split(",")
+
+
+def show(page, extra, on):
+    page["Without"] = ",".join(e for e in EXTRAS if (not on if e == extra else not shows(page, e)))
+
+
+def call_tiles():
+    """What a new submenu on the Discord page starts with."""
+    return [new_tile("dmic"), new_tile("whisper"), new_tile("dcall", "stream"), new_tile("dcall", "deafen"), new_tile("dcall", "leave")]
 
 
 def starter_page():
@@ -254,6 +285,8 @@ def default_label(t):
         return arg[4:] or "Say in chat" if arg.startswith("say|") else _of(TWITCH, arg, "Viewers")
     if kind == "obshealth":
         return _of(OBS_HEALTH, arg, "Stream")
+    if kind == "dcall":
+        return _of(DCALL, arg, "Stream")
     if kind == "obs":
         return _of(OBS, arg, _after(arg, "OBS"))
     if kind == "steam":
@@ -360,7 +393,7 @@ def self_acting(pages):
 
 def add_pages(to, pages):
     """Puts pages after the ones there are. A name already taken gets a number, and tiles that go to that page follow."""
-    pages = copy.deepcopy(pages)
+    pages = copy.deepcopy([p for p in pages if not p.get("Discord")])     # there is always one already
     taken, names = {p["Name"] for p in to}, {}
     for p in pages:
         name, n = p["Name"], 2

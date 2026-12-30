@@ -88,6 +88,7 @@ namespace HoboDeck
                 case "mute": case "mic": case "dmic": case "whisper": case "calllive": return true;
                 case "obs": string what = (t.Arg ?? "").Split('|')[0]; return what == "record" || what == "pause" || what == "buffer" || what == "cam" || what == "mute";
                 case "light": return Lights.ActionIn(t.Arg) == "";
+                case "dcall": return t.Arg == "deafen";
                 case "ha":
                     string domain = (t.Arg ?? "").Split('.')[0];
                     return domain == "light" || domain == "switch" || domain == "fan" || domain == "input_boolean" || domain == "humidifier" || domain == "siren";
@@ -95,11 +96,11 @@ namespace HoboDeck
             }
         }
 
-        // May it be done with nobody tapping? Going live and closing a game always need somebody.
+        // May it be done with nobody tapping? Going live, showing yourself, leaving a call and closing a game always need somebody.
         public static bool Alone(TileDef t)
         {
             string arg = t.Arg ?? "";
-            return t.Kind != "" && !(t.Kind == "obs" && arg == "stream") && !(t.Kind == "steam" && arg.StartsWith("close")) && !(t.Kind == "epic" && arg.StartsWith("close"));
+            return t.Kind != "" && !(t.Kind == "dcall" && arg != "deafen") && !(t.Kind == "obs" && arg == "stream") && !(t.Kind == "steam" && arg.StartsWith("close")) && !(t.Kind == "epic" && arg.StartsWith("close"));
         }
 
         // What to do with the answer: Then, or Otherwise.

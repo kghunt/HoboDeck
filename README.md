@@ -114,6 +114,35 @@ the firmware it had.
 
 Volumes you set on the deck are remembered per person and put back the next time you share a call.
 
+### Changing the Discord page
+
+Once Discord is set up, **Discord** is in the list of pages on the **Tiles** tab. You can move it up or down, but not rename or delete it. Choose it to see its settings:
+
+| Setting | What it does |
+| --- | --- |
+| **Show it on the deck** | Turn it off to hide the page. Your Discord tiles on other pages still work. |
+| **Mic mute tile**, **Whisper tile**, **Game volume**, **Music or browser volume** | Turn off the ones you do not want in the free squares. Without its tile, **Whisper** is in the top bar. |
+| **Start on this page**, **Show with these apps** | The same as on [your own pages](#your-own-tiles). |
+
+The call fills the first five squares. **The last square is yours**: click it and give it any tile. Choose **Submenu** and it
+starts with mic, whisper, stream, deafen and leave, which you can change with **Edit its buttons...**. While your square is empty, the
+game being played goes there; otherwise the game takes the next free one.
+
+### Streaming, camera, deafen and leaving
+
+The **Discord: stream, camera, deafen, leave** tile works on any page, in a submenu, or when a tile is held:
+
+| Choice | What a tap does |
+| --- | --- |
+| **Start / stop streaming** | Shows the game you are playing to the call. With no game running, Discord opens so you can choose what to show. Tap again to stop. |
+| **Only stream the game being played** | The same, but does nothing when there is no game. |
+| **Camera on / off** | Turns your camera on or off in the call. |
+| **Deafen** | You hear nobody, and nobody hears you, until you tap again. |
+| **Leave the call** | Leaves it straight away. |
+
+The first tap on one of the streaming or camera tiles asks you in Discord to allow it, once. If you say no, everything else works as before.
+Discord does not list these in its documents for app makers, so an update to Discord could stop the streaming and camera ones working.
+
 ### Volumes and sliders
 
 **Volume tiles** on the **Settings** tab chooses how the volumes on a deck work: the people in a call, the game, app volumes, call
@@ -140,7 +169,7 @@ Discord desktop app.
 4. In HoboDeck, open **Connections > Discord setup...**, paste them in and click **Connect**.
 5. Click **Authorise** in the Discord window that appears.
 
-Turn off **Show the Discord page, before your own** on the **Tiles** tab to hide the page. Whisper, mic and call volume tiles still work.
+A **Discord** page then appears on the **Tiles** tab. See [Changing the Discord page](#changing-the-discord-page).
 
 ## Your own tiles
 
@@ -151,7 +180,7 @@ on at the top left; each has [its own pages](#several-decks).
 
 - **Pages:** they are listed on the left. The buttons under the list add, rename, move up, move down and delete. The buttons at
   the top left and right of the deck go back and forward a page and name the page they go to, with the page you are on
-  (or your Discord call) between them. The Discord page, if shown, comes first, and after the last page comes the first
+  (or your Discord call) between them. After the last page comes the first
   again. The back button needs firmware 17. From firmware 22 you can also swipe left or right anywhere on the screen.
 - **Change page:** a **Change page** square goes to the next page, the previous one, Discord or a page you choose. It
   works inside a submenu too.
@@ -224,6 +253,7 @@ zero).
 | **Steam** | Plays or closes a game you pick from a list, and shows your last games, updates, friends and more. See [Steam](#steam). |
 | **Epic Games** | Plays or closes an Epic game you pick from a list, or starts the last one you played. See [Epic Games](#epic-games). |
 | **Discord: whisper**, **Discord: mute my mic** | The Discord page's call buttons, for any page. They work with the Discord page turned off, once Discord is set up. |
+| **Discord: stream, camera, deafen, leave** | Goes live in your call, turns your camera on, deafens you or leaves. See [Streaming, camera, deafen and leaving](#streaming-camera-deafen-and-leaving). |
 | **Screenshot** | Saves the screen your game is on, one chosen screen or all of them, to `Pictures\Screenshots`. |
 | **Snip** | Opens the Windows snipping bar. |
 | **Open app, file or website** | A program, file, folder, web address or link such as `spotify:` or `ms-settings:sound`. To start a program with options, put quotes around its path and the options after: `"C:\Games\game.exe" -windowed`. |
@@ -731,7 +761,7 @@ web requests: only add pages from someone you trust.
 
 ### Several decks
 
-Plug in as many decks as you like. Each has its own pages, and its own choice of whether to show the Discord page, so
+Plug in as many decks as you like. Each has its own pages, its Discord page included, so
 adding, changing or deleting a page on one leaves the others alone. Choose the deck you are working on at
 the top left of the **Tiles** tab. One that is not plugged in is listed too, and shows your changes when it next is.
 Click the pencil beside the list to rename the deck. To remove one you no longer use, choose it while it is not connected and click the bin. That deletes its pages and settings.

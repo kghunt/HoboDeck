@@ -47,10 +47,10 @@ namespace HoboDeck
         readonly AppActions app;
         bool loading;
 
-        readonly ComboBox rotation = List(210), gamma = List(210), volumes = List(210), main = List(250), also = List(250), deck = List(250), start = List(250), offline = List(210);
-        readonly CheckBox invert = Flip("Invert colours"), follow = Flip("Change page to suit the app or game in use"), stay = Flip("Keep the screen on then");
+        readonly ComboBox rotation = List(210), gamma = List(210), volumes = List(210), main = List(250), also = List(250), deck = List(240), start = List(250), offline = List(210);
+        readonly CheckBox invert = Flip("Invert colours, if black shows as white"), follow = Flip("Change page to suit the app or game in use"), stay = Flip("Keep the screen on then");
         readonly TrackBar brightness = Slide(1, 20, 200, "Brightness");
-        readonly Label level = Value(40), name = Value(200), gameLine = Value(250), wifiLine = Value(200);
+        readonly Label level = Value(40), name = Value(200), wifiLine = Value(200);
         readonly List<string> startArgs = new List<string>(), offlineArgs = new List<string>();
         string id;   // the deck on show
         readonly Button wifiButton;
@@ -58,7 +58,7 @@ namespace HoboDeck
         readonly CheckBox startup = Flip("Start with Windows", false), admin = Flip("Start as administrator", false);
         readonly List<string> mainIds = new List<string>(), alsoIds = new List<string>();
         readonly Card screenCard;
-        readonly Row noDeck, whichDeck, naming, starts, follows, game, wifi, without, stays;
+        readonly Row noDeck, whichDeck, naming, starts, follows, wifi, without, stays;
 
         public SettingsPage(Config config, AppActions app)
         {
@@ -67,17 +67,12 @@ namespace HoboDeck
 
             Card c = Group(First, "Deck");
             noDeck = c.Add("No deck is plugged in", "Its name, screen and start page can be set here once it is. A new board needs its firmware first.");
-            whichDeck = c.Add("Setting up", null, deck);
+            whichDeck = c.Add("Setting up", null, deck, Press("Rename...", 90, Rename));
             deck.SelectedIndexChanged += delegate { if (!loading && deck.SelectedIndex >= 0 && deck.SelectedIndex < decks.Count) { app.ChooseDeck(decks[deck.SelectedIndex].Id); app.EditDeck(decks[deck.SelectedIndex].Id); Reload(); } };
-            naming = c.Add("Name", null, name, Press("Rename...", 90, delegate {
-                string to = TilesForm.Ask(FindForm(), "Name for this deck:", config.ScreenOf(id).Name);
-                if (to == null) return;
-                config.ChangeDeck(id, s => s.Name = to);
-                Reload();
-            }));
+            naming = c.Add("Name", null, name, Press("Rename...", 90, Rename));
             starts = c.Add("Starts on", null, start);
             start.SelectedIndexChanged += delegate { if (!loading && start.SelectedIndex >= 0) config.ChangeDeck(id, s => s.Start = startArgs[start.SelectedIndex]); };
-            follows = c.Fill(follow, "Pages set to show with an app come up while you use it.");
+            follows = c.Fill(follow, Follows);
             follow.CheckedChanged += delegate { if (!loading) { config.ChangeDeck(id, s => s.FollowApps = follow.Checked); ShowState(); } };
             wifi = c.Add("Wi-Fi", null, wifiLine, wifiButton = Press("Set up...", 90, delegate {
                 DeckInfo d = decks.Find(x => x.Id == id);
@@ -90,7 +85,6 @@ namespace HoboDeck
             offline.SelectedIndexChanged += delegate { if (!loading && offline.SelectedIndex >= 0) SaveOffline(); };
             stays = c.Fill(stay);
             stay.CheckedChanged += delegate { if (!loading) SaveOffline(); };
-            game = c.Add("Game being played", null, gameLine);
 
             c = screenCard = Group(First, "Screen");
             foreach (string n in RotationNames) rotation.Items.Add(n);
@@ -98,10 +92,10 @@ namespace HoboDeck
             rotation.SelectedIndexChanged += delegate { SaveScreen(); };
             c.Add("Brightness", null, brightness, level);
             brightness.ValueChanged += delegate { ShowLevel(); SaveScreen(); };
-            c.Fill(invert, "If black shows as white.");
+            c.Fill(invert);
             invert.CheckedChanged += delegate { SaveScreen(); };
             foreach (string n in GammaNames) gamma.Items.Add(n);
-            c.Add("Colours", "If they look pale, try the others.", gamma);
+            c.Add("Colours, if they look pale", null, gamma);
             gamma.SelectedIndexChanged += delegate { SaveScreen(); };
 
             c = Group(Second, "Sounds");
@@ -132,6 +126,17 @@ namespace HoboDeck
             VisibleChanged += delegate { if (Visible) Reload(); };
         }
 
+        const string Follows = "Pages set to show with an app come up while you use it.";
+
+        void Rename()
+        {
+            if (id == null) return;
+            string to = TilesForm.Ask(FindForm(), "Name for this deck:", config.ScreenOf(id).Name);
+            if (to == null) return;
+            config.ChangeDeck(id, s => s.Name = to);
+            Reload();
+        }
+
         void ShowLevel() { level.Text = brightness.Value * 5 + "%"; }
 
         List<DeckInfo> decks = new List<DeckInfo>();
@@ -152,7 +157,8 @@ namespace HoboDeck
             // A deck with firmware too old to say which one it is cannot have settings of its own.
             Show(decks.Count == 0, noDeck);
             Show(decks.Count > 1, whichDeck);
-            Show(decks.Count > 0 && id != null, naming, starts, follows, wifi, without);
+            Show(decks.Count == 1 && id != null, naming);
+            Show(decks.Count > 0 && id != null, starts, follows, wifi, without);
             if (decks.Count == 0 || id == null) Show(false, stays);
             Show(decks.Count > 0, screenCard);
             name.Text = string.IsNullOrWhiteSpace(s.Name) ? "None yet" : s.Name;
@@ -162,7 +168,8 @@ namespace HoboDeck
             startArgs.Add("");
             string pages = config.ProfileOf(id);
             if (config.DiscordIn(pages)) { start.Items.Add("Discord"); startArgs.Add("discord"); }
-            foreach (TilePage p in config.PagesCopy(pages)) if (!startArgs.Contains("go|" + p.Name)) { start.Items.Add(p.Name); startArgs.Add("go|" + p.Name); }
+            List<TilePage> own = config.PagesCopy(pages).FindAll(p => !p.Discord);
+            foreach (TilePage p in own) if (!startArgs.Contains("go|" + p.Name)) { start.Items.Add(p.Name); startArgs.Add("go|" + p.Name); }
             start.SelectedIndex = Math.Max(0, startArgs.IndexOf(s.Start ?? ""));
             follow.Checked = s.FollowApps;
             offline.Items.Clear();
@@ -171,7 +178,7 @@ namespace HoboDeck
             offlineArgs.Add("");
             offline.Items.Add("A clock");
             offlineArgs.Add(OfflineMode.Clock);
-            foreach (TilePage p in config.PagesCopy(pages)) if (!offlineArgs.Contains("go|" + p.Name)) { offline.Items.Add("Page: " + p.Name); offlineArgs.Add("go|" + p.Name); }
+            foreach (TilePage p in own) if (!offlineArgs.Contains("go|" + p.Name)) { offline.Items.Add("Page: " + p.Name); offlineArgs.Add("go|" + p.Name); }
             int chosen = offlineArgs.IndexOf(s.Offline ?? "");
             offline.SelectedIndex = chosen < 0 ? 1 : chosen;   // a page that has gone leaves a clock
             stay.Checked = s.OfflineStay;
@@ -191,8 +198,7 @@ namespace HoboDeck
         {
             if (shown != Now()) { Reload(); return; }
             string playing = app.GameStatus();
-            if (gameLine.Text != playing) gameLine.Text = playing;
-            Show(decks.Count > 0 && playing != "" && playing != "none", game);
+            Say(follows, playing == "" || playing == "none" ? Follows : "Game being played: " + (playing.Length > 40 ? playing.Substring(0, 39) + "…" : playing));
             DeckInfo now = app.Decks().Find(d => d.Id == id);
             if (now != null)
             {

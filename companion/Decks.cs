@@ -73,11 +73,31 @@ namespace HoboDeck
 
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly Queue<string> outbox = new Queue<string>();
-        volatile bool dirty = true;
+        volatile bool dirty = true, look;
+        string shown;                     // the Discord page the deck has now, or null for any other
+        DateTime shownAt;
 
         public Deck(Decks owner, string name) { this.owner = owner; Name = name; }
 
         public void Refresh() { dirty = true; wake.Set(); }
+
+        // For readings that may not have changed.
+        public void Look() { look = true; wake.Set(); }
+
+        // What to write of a page. The deck redraws only what changed on a page of tiles, but all of the Discord page, which
+        // flashes. So when only looking, that one is left alone while it is the same, and otherwise sent every 5 seconds at most.
+        public List<string> Due(List<string> page, bool looking, DateTime now)
+        {
+            int end = page.IndexOf("END") + 1;
+            string[] begin = page[1].Split('\t');
+            if (end == 0 || begin.Length < 6 || begin[5] != "D") { shown = null; return page; }
+            // Who is speaking has been sent by itself.
+            string fresh = string.Join("\n", page.GetRange(0, end).ConvertAll(l => l.StartsWith("U\t") ? l.Substring(0, l.LastIndexOf('\t')) : l));
+            if (looking && shown != null && (fresh == shown || (now - shownAt).TotalSeconds < 5)) return page.GetRange(end, page.Count - end);
+            shown = fresh;
+            shownAt = now;
+            return page;
+        }
 
         // For changes too small to need a full redraw.
         public void Send(string line)
@@ -163,11 +183,14 @@ namespace HoboDeck
 
                     if (Port != null)
                     {
-                        if (dirty)
+                        if (dirty || look)
                         {
-                            dirty = false;
-                            lock (outbox) outbox.Clear();    // the full redraw includes who is speaking
-                            port.Write(string.Join("\n", owner.Render(this)) + "\n");
+                            bool looking = !dirty;
+                            if (!looking) dirty = false;    // if it has only just been set, it is for the next time round
+                            look = false;
+                            if (!looking) lock (outbox) outbox.Clear();    // the full redraw includes who is speaking
+                            List<string> due = Due(owner.Render(this), looking, DateTime.UtcNow);
+                            if (due.Count > 0) port.Write(string.Join("\n", due) + "\n");
                         }
                         string[] lines;
                         lock (outbox) { lines = outbox.ToArray(); outbox.Clear(); }

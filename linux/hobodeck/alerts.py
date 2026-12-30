@@ -283,12 +283,12 @@ def switches(t):
         return lights.action_in(t["Arg"]) == ""
     if kind == "ha":
         return t["Arg"].split(".")[0] in ("light", "switch", "fan", "input_boolean", "humidifier", "siren")
-    return kind in ("mute", "mic", "dmic", "whisper", "calllive")
+    return kind in ("mute", "mic", "dmic", "whisper", "calllive") or (kind == "dcall" and t["Arg"] == "deafen")
 
 
 def alone(t):
-    """May it be done with nobody tapping? Going live and closing a game always need somebody."""
-    return t["Kind"] != "" and not (t["Kind"] == "obs" and t["Arg"] == "stream") and not (t["Kind"] in ("steam", "epic") and t["Arg"].startswith("close"))
+    """May it be done with nobody tapping? Going live, showing yourself, leaving a call and closing a game always need somebody."""
+    return t["Kind"] != "" and not (t["Kind"] == "dcall" and t["Arg"] != "deafen") and not (t["Kind"] == "obs" and t["Arg"] == "stream") and not (t["Kind"] in ("steam", "epic") and t["Arg"].startswith("close"))
 
 
 class SelfActing:

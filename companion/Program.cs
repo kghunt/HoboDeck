@@ -77,16 +77,16 @@ namespace HoboDeck
     class DeckProfile
     {
         public string Name = "Default";
-        public bool Discord = true;        // starts with the Discord page, once Discord is set up
+        public bool Discord = true;        // shows its Discord page. That page's own Hidden decides; this is for versions before 1.43
     }
 
-    // What one deck can show: its own pages, by their place in the whole list, after the Discord page if that is on.
+    // What one deck can show: its own pages, by their place in the whole list, without its Discord page if that is hidden.
     class DeckPages
     {
         public List<TilePage> All;
         public List<int> At = new List<int>();
-        public int Offset;                 // 1 with the Discord page, otherwise 0
-        public int Count { get { return At.Count + Offset; } }
+        public int Count { get { return At.Count; } }
+        public int Discord { get { return Find(p => p.Discord); } }
         public TilePage this[int i] { get { return All[At[i]]; } }
         public int Find(Predicate<TilePage> test) { return At.FindIndex(i => test(All[i])); }
     }
@@ -151,14 +151,33 @@ namespace HoboDeck
             if (c.Profiles.Count == 0) c.Profiles.Add(new DeckProfile { Discord = c.DiscordEnabled });   // from before there were profiles
             foreach (TilePage p in c.Pages) if (!c.Profiles.Exists(x => x.Name == p.Profile)) p.Profile = c.Profiles[0].Name;
             c.IsNew = isNew;
+            c.AddDiscordPages();
             // Without Discord there would be nothing on the deck, so begin with a page of PC readings.
-            if (c.Pages.Count == 0 && !c.DiscordShown) c.SetPages(c.Profiles[0].Name, new List<TilePage> { TilesForm.StarterPage() });
+            if (!c.Pages.Exists(p => !p.Hidden && (!p.Discord || c.DiscordReady))) c.SetPages(c.Profiles[0].Name, new List<TilePage> { TilesForm.StarterPage() });
             return c;
         }
 
         [ScriptIgnore] public bool IsNew { get; private set; }   // no settings file yet: the first time on this PC
         [ScriptIgnore] public bool DiscordReady { get { return !string.IsNullOrEmpty(ClientId); } }   // it has been set up
-        [ScriptIgnore] public bool DiscordShown { get { lock (gate) return DiscordReady && Profiles.Exists(p => p.Discord); } }   // on any deck
+        [ScriptIgnore] public bool DiscordShown { get { lock (gate) return DiscordReady && Pages.Exists(p => p.Discord && !p.Hidden); } }   // on any deck
+
+        // Once Discord is set up every deck has a page for it, first in its list until it is moved.
+        public void AddDiscordPages()
+        {
+            lock (gate)
+            {
+                if (!DiscordReady) return;   // one from before stays in the file, and is left out everywhere
+                foreach (DeckProfile p in Profiles)
+                {
+                    if (Pages.Exists(x => x.Discord && x.Profile == p.Name)) continue;
+                    TilePage d = TilePage.ForDiscord();
+                    d.Hidden = !p.Discord;
+                    List<TilePage> its = PagesCopy(p.Name);
+                    its.Insert(0, d);
+                    Put(p.Name, its);
+                }
+            }
+        }
 
         public List<string> EpicNow { get { lock (gate) return new List<string>(EpicPlayed); } }
         public void PlayedEpic(string id)
@@ -179,22 +198,29 @@ namespace HoboDeck
 
         public List<TilePage> PagesNow { get { lock (gate) return Pages; } }
 
-        public List<TilePage> PagesCopy(string profile) { lock (gate) return Pages.FindAll(p => p.Profile == profile).ConvertAll(p => p.Copy()); }
+        public List<TilePage> PagesCopy(string profile) { lock (gate) return Pages.FindAll(p => Has(profile, p)).ConvertAll(p => p.Copy()); }
+
+        bool Has(string profile, TilePage p) { return p.Profile == profile && (!p.Discord || DiscordReady); }
 
         // Pages keep their places in the whole list, as the tiles' ids on the deck are made from those.
-        public void SetPages(string profile, List<TilePage> pages)
+        public void SetPages(string profile, List<TilePage> pages) { lock (gate) { Put(profile, pages); Save(); } }
+
+        // The Discord page stays whatever the list says, and there is never a second one.
+        void Put(string profile, List<TilePage> pages)
         {
-            lock (gate)
-            {
-                var fresh = new Queue<TilePage>(pages.ConvertAll(p => { TilePage c = p.Copy(); c.Normalise(); c.Profile = profile; return c; }));
-                var all = new List<TilePage>();
-                foreach (TilePage p in Pages)
-                    if (p.Profile != profile) all.Add(p);
-                    else if (fresh.Count > 0) all.Add(fresh.Dequeue());
-                all.AddRange(fresh);
-                Pages = all;
-                Save();
-            }
+            List<TilePage> now = pages.ConvertAll(p => { TilePage c = p.Copy(); c.Normalise(); c.Profile = profile; return c; });
+            TilePage had = Pages.Find(p => p.Discord && p.Profile == profile), its = now.Find(p => p.Discord);
+            now.RemoveAll(p => p.Discord && p != its);
+            if (its == null && had != null) now.Insert(0, its = had);
+            DeckProfile owner = Profiles.Find(p => p.Name == profile);
+            if (its != null && owner != null) owner.Discord = !its.Hidden;
+            var fresh = new Queue<TilePage>(now);
+            var all = new List<TilePage>();
+            foreach (TilePage p in Pages)
+                if (p.Profile != profile) all.Add(p);
+                else if (fresh.Count > 0) all.Add(fresh.Dequeue());
+            all.AddRange(fresh);
+            Pages = all;
         }
 
         // Where a profile's page is in the whole list, or -1.
@@ -202,7 +228,7 @@ namespace HoboDeck
         {
             lock (gate)
             {
-                for (int i = 0; i < Pages.Count; i++) if (Pages[i].Profile == profile && page-- == 0) return i;
+                for (int i = 0; i < Pages.Count; i++) if (Has(profile, Pages[i]) && page-- == 0) return i;
                 return -1;
             }
         }
@@ -240,7 +266,7 @@ namespace HoboDeck
             lock (gate)
             {
                 string its = ProfileOf(id);
-                TilePage p = Pages.Find(x => x.Profile == its && x.Name == choice.Substring(3));
+                TilePage p = Pages.Find(x => x.Profile == its && !x.Discord && x.Name == choice.Substring(3));
                 return p == null ? null : p.Tiles;
             }
         }
@@ -285,15 +311,30 @@ namespace HoboDeck
             lock (gate)
             {
                 DeckProfile p = Profile(ScreenOf(id).Profile);
-                var d = new DeckPages { All = Pages, Offset = alwaysDiscord || (DiscordReady && p.Discord) ? 1 : 0 };
-                for (int i = 0; i < Pages.Count; i++) if (Pages[i].Profile == p.Name) d.At.Add(i);
+                var d = new DeckPages { All = Pages };
+                for (int i = 0; i < Pages.Count; i++) if (Pages[i].Profile == p.Name && (!Pages[i].Discord || alwaysDiscord || (DiscordReady && !Pages[i].Hidden))) d.At.Add(i);
+                if (alwaysDiscord && d.Discord < 0)
+                {
+                    // Only for show, so it goes after everybody's and is never saved.
+                    d.All = new List<TilePage>(Pages) { TilePage.ForDiscord() };
+                    d.At.Insert(0, Pages.Count);
+                }
                 return d;
             }
         }
 
-        public bool DiscordIn(string profile) { lock (gate) return DiscordReady && Profile(profile).Discord; }
+        public bool DiscordIn(string profile) { lock (gate) return DiscordReady && Pages.Exists(p => p.Discord && !p.Hidden && p.Profile == profile); }
 
-        public void SetDiscord(string profile, bool on) { lock (gate) { Profile(profile).Discord = on; Save(); } }
+        public void SetDiscord(string profile, bool on)
+        {
+            lock (gate)
+            {
+                Profile(profile).Discord = on;
+                if (DiscordReady) AddDiscordPages();
+                Pages = Pages.ConvertAll(p => { if (!p.Discord || p.Profile != profile) return p; TilePage c = p.Copy(); c.Hidden = !on; return c; });
+                Save();
+            }
+        }
 
         public void SetSkipVersion(string tag)
         {
@@ -334,7 +375,8 @@ namespace HoboDeck
             lock (gate)
             {
                 ClientId = id;
-                if (!Profiles.Exists(p => p.Discord)) Profiles[0].Discord = true;
+                if (!Profiles.Exists(p => p.Discord)) SetDiscord(Profiles[0].Name, true);
+                AddDiscordPages();
                 if (secret != "") SecretEnc = Encrypt(secret);
                 AccessEnc = RefreshEnc = null;
                 Save();
@@ -559,6 +601,7 @@ namespace HoboDeck
             alerts.Holds = arg => Holds(new TileDef { Kind = "smart", Arg = arg }, false);
             alerts.Events = services.Calendar.Coming;
             alerts.Stream = obs.Live;
+            discord.WantsCall = () => config.PagesNow.Exists(p => p.Has(t => t.Kind == "dcall" && DiscordCall.Extra(t.Arg)));
             discord.WantsNotes = () => config.AlertsNow.Exists(r => r.On && r.Kind == "dm");
             discord.Notified += n => alerts.Message(config.AlertsNow, n);
             decks.Render = Render;
@@ -714,10 +757,9 @@ namespace HoboDeck
         {
             string own = config.ScreenOf(id).Start ?? "";
             DeckPages pages = config.PagesOf(id, demo != null);
-            if (own == "discord" && pages.Offset == 1) return 0;
-            int page = own.StartsWith("go|") ? pages.Find(p => "go|" + p.Name == own) : -1;
+            int page = own == "discord" ? pages.Discord : own.StartsWith("go|") ? pages.Find(p => !p.Discord && "go|" + p.Name == own) : -1;
             if (page < 0) page = pages.Find(p => p.First);
-            int at = page < 0 ? 0 : page + pages.Offset;
+            int at = Math.Max(0, page);
             return Closed(pages, at) ? Turn(pages, at, 1) : at;
         }
 
@@ -725,12 +767,12 @@ namespace HoboDeck
 
         volatile HashSet<string> openApps;   // the programs and games open now, or null until the first look
 
-        // Is this one to skip? tab counts the Discord page, as DeckView.Tab does.
+        // Is this one to skip?
         bool Closed(DeckPages pages, int tab)
         {
             HashSet<string> open = openApps;
-            if (open == null || tab < pages.Offset) return false;
-            TilePage p = pages[tab - pages.Offset];
+            if (open == null || tab >= pages.Count) return false;
+            TilePage p = pages[tab];
             return p.OnlyOpen && !string.IsNullOrWhiteSpace(p.Games) && !open.Any(p.Plays);
         }
 
@@ -951,7 +993,7 @@ namespace HoboDeck
                 if (DiscordNeeded) StartDiscord();
                 // Show the page being edited, so changes can be seen on the deck.
                 Deck d = page < 0 ? null : DeckFor(page);
-                if (d != null) { DeckPages p = PagesOf(d.View); d.View.Tab = p.At.IndexOf(page) + p.Offset; }
+                if (d != null) { DeckPages p = PagesOf(d.View); if (p.At.Contains(page)) d.View.Tab = p.At.IndexOf(page); }
                 decks.Refresh();
             }, actions, call);
             tilesForm.ShowTab(tab);
@@ -989,8 +1031,7 @@ namespace HoboDeck
             return all;
         }
 
-        // The squares of an open call menu: everyone's volume, then the mic and whisper if there is room. A person's
-        // tile has their Discord id, so taps and the green speaking border work as on the Discord page.
+        // The squares of an open call menu: everyone's volume, then the mic and whisper if there is room.
         bool Portrait(DeckView view) { return config.ScreenOf(view.Id).Rotation % 2 == 0; }
 
         List<string> CallMenu(DeckView view, int index, TilePage page)
@@ -1005,8 +1046,7 @@ namespace HoboDeck
             int pages = Math.Max(1, (people.Count + each - 1) / each), at = view.CallPage % pages;
             for (int i = 0; i < each && at * each + i < people.Count; i++)
             {
-                Participant p = people[at * each + i];
-                lines.Add(string.Join("\t", "K", slots[i], p.Id, Text.Field(p.Name, 30), "", "", p.Volume, 0, 0, 5 + (p.Muted ? 2 : 0) + (p.Speaking ? 8 : 0)));
+                lines.Add(PersonLine(slots[i], people[at * each + i]));
             }
             int last = slots.Count - 1, free = slots.Count - people.Count;
             if (pages > 1) lines.Add(string.Join("\t", "K", slots[last], "callmore", "More", "", (at + 1) + " of " + pages, -1, 5, 0));
@@ -1015,15 +1055,13 @@ namespace HoboDeck
             return lines;
         }
 
-        // The custom page on show, with its place in the whole list, or null when that is the Discord page.
+        // The page on show, with its place in the whole list, or null when there are none.
         TilePage ActivePage(DeckView view, out int index)
         {
             DeckPages pages = PagesOf(view);
             index = -1;
             if (pages.Count == 0) return null;
-            int at = view.Tab % pages.Count - pages.Offset;
-            if (at < 0) return null;
-            index = pages.At[at];
+            index = pages.At[view.Tab % pages.Count];
             return pages.All[index];
         }
 
@@ -1043,7 +1081,7 @@ namespace HoboDeck
                     {
                         int index;
                         TilePage page = ActivePage(d.View, out index);
-                        if (page == null) continue;
+                        if (page == null || (page.Discord && page.Tiles[TilePage.Own].Kind == "")) continue;
                         on.Add(d);
                         foreach (KeyValuePair<string, TileDef> x in Squares(d.View, index, page)) kinds.Add(x.Value.Kind);
                     }
@@ -1052,12 +1090,12 @@ namespace HoboDeck
                     if (second)
                         foreach (AlertRule r in config.AlertsNow) if (r.On && (r.Kind == "ctemp" || r.Kind == "gtemp") && !kinds.Contains(r.Kind)) kinds.Add(r.Kind);
                     if (kinds.Count == 0) continue;
-                    if (!second) { foreach (Deck d in on) d.Refresh(); continue; }
+                    if (!second) { foreach (Deck d in on) d.Look(); continue; }
                     if (kinds.Contains("fps")) { GameState g = games.Current; services.Fps.Want(g == null ? null : g.Path); }
                     stats.WantCpuTemp = kinds.Contains("ctemp");
                     if (kinds.Exists(TileKinds.IsStat)) stats.Sample();
                     if (kinds.Contains("net")) extras.Net.Sample();
-                    foreach (Deck d in on) d.Refresh();
+                    foreach (Deck d in on) d.Look();
                 }
                 catch (Exception e) { Log.Write("tiles: " + e.Message); }
             }
@@ -1067,13 +1105,13 @@ namespace HoboDeck
         void GoToPage(DeckView view, string to)
         {
             DeckPages pages = PagesOf(view);
-            int offset = pages.Offset, count = pages.Count, at = view.Tab;
+            int count = pages.Count, at = view.Tab;
             if (count == 0) return;
-            if (to == "discord") at = offset == 1 ? 0 : at;
+            if (to == "discord") at = pages.Discord >= 0 ? pages.Discord : at;
             else if (to.StartsWith("go|"))
             {
-                int page = pages.Find(p => p.Name == to.Substring(3));
-                if (page >= 0) at = page + offset;
+                int page = pages.Find(p => !p.Discord && p.Name == to.Substring(3));
+                if (page >= 0) at = page;
             }
             else at = Turn(pages, at % count, to == "prev" ? -1 : 1);
             view.Tab = at % count;
@@ -1162,7 +1200,7 @@ namespace HoboDeck
         string Do(string id, TileDef t, bool held)
         {
             bool extra = Extras.IsExtra(t.Kind), service = Services.Has(t.Kind);
-            return TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : t.Kind == "epic" ? services.Epic.Tap(id, t.Arg, held) : t.Kind == "server" ? services.Servers.Tap(id, t.Arg) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t);
+            return TileKinds.IsDiscord(t.Kind) ? TapDiscord(t.Kind) : t.Kind == "dcall" ? TapDiscordCall(t.Arg) : extra ? extras.Tap(id, t) : t.Kind == "steam" ? services.Steam.Tap(id, t.Arg, held) : t.Kind == "epic" ? services.Epic.Tap(id, t.Arg, held) : t.Kind == "server" ? services.Servers.Tap(id, t.Arg) : service ? services.Tap(t) : t.Kind == "obs" ? obs.Tap(id, t.Arg) : t.Kind == "calllive" ? TapCall() : TileActions.Run(t);
         }
 
         // Would this only ask for a second tap?
@@ -1242,6 +1280,42 @@ namespace HoboDeck
             return null;
         }
 
+        readonly HashSet<string> demoCall = new HashSet<string>();
+
+        // null while it is not known, or for something with no on and off.
+        bool? DiscordCallOn(string what)
+        {
+            what = DiscordCall.Same(what);
+            return demo != null ? demoCall.Contains(what) : what == "deafen" ? discord.SelfDeafened : what == "stream" ? discord.Streaming : what == "camera" ? discord.Filming : (bool?)null;
+        }
+
+        // The program to stream: the game if there is one, else 0 to be asked in Discord, or -1 for a tile that is only for games.
+        public static int StreamOf(string what, bool starting, int game) { return !starting ? 0 : game != 0 ? game : what == "game" ? -1 : 0; }
+
+        // Streaming, the camera, deafening or leaving, from a tile. Returns a short note, or null.
+        string TapDiscordCall(string what)
+        {
+            if (demo != null) { what = DiscordCall.Same(what); if (what != "leave" && !demoCall.Remove(what)) demoCall.Add(what); return null; }
+            if (discord.SelfMuted == null) return "No Discord";
+            if (what == "deafen") return discord.ToggleDeafen() ? null : "No Discord";
+            if (discord.ChannelName == null) return "Not in a call";
+            if (what == "leave") return discord.LeaveCall() ? null : "Discord said no";
+            if (!discord.Allowed(what))
+            {
+                discord.Reauthorise();
+                AppWindows.Bring(AppWindows.Find("Discord"));   // the question is asked there
+                return "Allow in Discord";
+            }
+            if (what == "camera") return discord.ToggleCamera() ? null : "Discord said no";
+            bool on = discord.Streaming != true;
+            GameState g = on ? games.Current : null;
+            int pid = StreamOf(what, on, g == null || g.Path == null ? 0 : Games.PidOf(g.Path));
+            if (pid < 0) return "No game";
+            if (!discord.ToggleStream(pid)) return "Discord said no";
+            if (on && pid == 0) AppWindows.Bring(AppWindows.Find("Discord"));   // it asks what to show
+            return null;
+        }
+
         void DescribeDiscord(string kind, out string detail, out bool lit)
         {
             if (kind == "dmic")
@@ -1255,17 +1329,21 @@ namespace HoboDeck
             detail = lit ? "On" : demo == null && discord.ChannelName == null ? "Not in a call" : "Off";
         }
 
-        // Where the extras go on the Discord page: { mic, whisper, app volume }, -1 for no room or not wanted.
+        // Where the extras go on the Discord page: { mic, whisper, app volume, game }, -1 for no room or not wanted.
         // They take the last free squares, so they stay put as people join. Whisper is the first to give way, as
-        // it has a place in the top bar, then the app, then the mic.
-        public static int[] CallButtons(int people, bool game, bool mic, bool whisper, bool app)
+        // it has a place in the top bar, then the app, then the mic. The game has the sixth square to itself, and no
+        // place here, unless the user has put a tile of their own there: then it takes the next, before the others.
+        public static int[] CallButtons(int people, bool game, bool mic, bool whisper, bool app, bool own = false)
         {
-            int next = game ? 4 : 5, free = people > 5 ? (game ? 0 : 1) : next - people + 1;   // the sixth square is never a person's
+            bool last = game || own;
+            int next = last ? 4 : 5, free = people > 5 ? (last ? 0 : 1) : next - people + 1;   // the sixth square is never a person's
             if (people == 0) free = Math.Min(free, next - 2);   // the message has the top row
+            int moved = -1;
+            if (game && own && free >= 1) { moved = next--; free--; }
             mic &= free >= 1;
             app &= free >= (mic ? 2 : 1);
             whisper &= free >= 1 + (mic ? 1 : 0) + (app ? 1 : 0);
-            var at = new[] { -1, -1, -1 };
+            var at = new[] { -1, -1, -1, moved };
             if (mic) at[0] = next--;
             if (whisper) at[1] = next--;
             if (app) at[2] = next;
@@ -1381,6 +1459,12 @@ namespace HoboDeck
                 case "whisper":
                 case "dmic":
                     DescribeDiscord(t.Kind, out detail, out lit);
+                    break;
+                case "dcall":
+                    bool? going = DiscordCallOn(t.Arg);
+                    lit = going == true;
+                    detail = demo == null && discord.SelfMuted == null ? "No Discord" : t.Arg != "deafen" && demo == null && discord.ChannelName == null ? "Not in a call"
+                           : demo == null && DiscordCall.Extra(t.Arg) && !discord.Allowed(t.Arg) ? "Tap to allow" : t.Arg == "leave" ? "" : lit ? "On" : "Off";
                     break;
                 case "keys":
                     if (!string.IsNullOrWhiteSpace(t.Label)) detail = t.Arg;
@@ -1572,7 +1656,7 @@ namespace HoboDeck
             if (page >= 0)
             {
                 if (view.AppTab < 0) view.TabBefore = view.Tab;
-                view.AppTab = view.Tab = page + pages.Offset;
+                view.AppTab = view.Tab = page;
                 view.Sub = null;
                 Log.Write("app page " + (page + 1) + " on " + deck.Where);
             }
@@ -1748,6 +1832,9 @@ namespace HoboDeck
                 case "dmic": return demo != null ? demoMuted : discord.SelfMuted;
                 case "whisper": return demo != null ? demoWhisper : discord.Whispering;
                 case "calllive": return config.CallOn;
+                case "dcall":
+                    switches = Smart.Switches(t);
+                    return switches ? DiscordCallOn(t.Arg) : null;
                 case "obs":
                     switches = Smart.Switches(t);
                     if (!switches || !obs.Connected) return null;
@@ -1848,11 +1935,11 @@ namespace HoboDeck
             int index;
             TilePage page = ActivePage(view, out index);
             // The pages before and after are named on the deck's back and forward buttons.
-            Func<int, string> name = i => { int p = i - pages.Offset; return Text.Field(p < 0 ? "Discord" : pages[p].Name, 22); };
+            Func<int, string> name = i => Text.Field(pages[i].Name, 22);
             int here = view.Tab % count, before = Turn(pages, here, -1), after = Turn(pages, here, 1);
             bool alone = after == here;
             string tab = alone ? "" : name(here), around = alone ? "\t\t" : "\t" + name(before) + "\t" + name(after);
-            if (page != null)
+            if (!page.Discord)
             {
                 var custom = new List<string> { screen, "BEGIN\t" + (alone ? name(here) : "") + "\t\t0\t" + tab + "\tC" + around };
                 KeyValuePair<string, TileDef>[] shown = Squares(view, index, page);
@@ -1862,6 +1949,21 @@ namespace HoboDeck
                 custom.Add("END");
                 return custom;
             }
+            // While a submenu of its own square is open it is drawn as a page of tiles, as those can cover people.
+            if (page.Tiles[TilePage.Own].Kind != "" && TileKinds.IsMenu(page.Tiles[TilePage.Own].Kind) && view.Sub == "p" + index + "s" + TilePage.Own)
+            {
+                var open = new List<string> { screen, "BEGIN\t" + (alone ? name(here) : "") + "\t\t0\t" + tab + "\tC" + around };
+                List<int> covered = Submenu.Slots(TilePage.Own, page.Tiles[TilePage.Own].Arg, Portrait(view));
+                KeyValuePair<string, TileDef>[] squares = Squares(view, index, page);
+                for (int s = 0; s < 6; s++)
+                    if (squares[s].Value.Kind != "") open.Add(TileLine(view, squares[s].Key, s, squares[s].Value));
+                List<Participant> all = demo ?? discord.People();
+                for (int s = 0; s < 5 && s < all.Count; s++) if (!covered.Contains(s)) open.Add(PersonLine(s, all[s]));
+                foreach (KeyValuePair<int, string> x in CallExtras(page, all.Count)) if (!covered.Contains(x.Key)) open.Add(x.Value);
+                open.AddRange(CallMenu(view, index, page));
+                open.Add("END");
+                return open;
+            }
             string channel = demo != null ? "Demo channel" : discord.ChannelName;
             string message = channel != null ? "Nobody else is here yet" : discord.Status;
             bool whisper = demo != null ? demoWhisper : discord.Whispering;
@@ -1870,15 +1972,34 @@ namespace HoboDeck
             List<Participant> people = demo ?? discord.People();
             foreach (Participant p in people)
                 lines.Add(string.Join("\t", "U", p.Id, Text.Field(p.Name, 30), p.Volume, p.Muted ? 1 : 0, p.Speaking ? 1 : 0));
+            TileDef mine = page.Tiles[TilePage.Own];
             GameState g = games.Current;
-            if (g != null) lines.Add(string.Join("\t", "G", Text.Field(g.Name, 30), g.Volume, g.Muted ? 1 : 0));
-            AppVolume playing = apps.Find("");
-            int[] at = CallButtons(people.Count, g != null, channel != null, channel != null && (people.Count > 0 || whisper), playing != null);
-            if (at[0] >= 0) lines.Add(CallButton(at[0], "dmic"));
-            if (at[1] >= 0) lines.Add(CallButton(at[1], "whisper"));
-            if (at[2] >= 0) lines.Add(VolumeLine(at[2], "app", playing.Name, playing, 4));
+            if (g != null && page.Shows("game") && mine.Kind == "") lines.Add(string.Join("\t", "G", Text.Field(g.Name, 30), g.Volume, g.Muted ? 1 : 0));
+            foreach (KeyValuePair<int, string> x in CallExtras(page, people.Count)) lines.Add(x.Value);
+            if (mine.Kind != "") lines.Add(TileLine(view, "p" + index + "s" + TilePage.Own, TilePage.Own, mine));
             lines.Add("END");
             return lines;
+        }
+
+        // The mic, whisper, music and moved game tiles of the Discord page, by square.
+        List<KeyValuePair<int, string>> CallExtras(TilePage page, int people)
+        {
+            bool inCall = demo != null || discord.ChannelName != null, whisper = demo != null ? demoWhisper : discord.Whispering;
+            GameState g = page.Shows("game") ? games.Current : null;
+            AppVolume playing = page.Shows("music") ? apps.Find("") : null;
+            int[] at = CallButtons(people, g != null, inCall && page.Shows("mic"), inCall && page.Shows("whisper") && (people > 0 || whisper), playing != null, page.Tiles[TilePage.Own].Kind != "");
+            var lines = new List<KeyValuePair<int, string>>();
+            if (at[0] >= 0) lines.Add(new KeyValuePair<int, string>(at[0], CallButton(at[0], "dmic")));
+            if (at[1] >= 0) lines.Add(new KeyValuePair<int, string>(at[1], CallButton(at[1], "whisper")));
+            if (at[2] >= 0) lines.Add(new KeyValuePair<int, string>(at[2], VolumeLine(at[2], "app", playing.Name, playing, 4)));
+            if (at[3] >= 0) lines.Add(new KeyValuePair<int, string>(at[3], VolumeLine(at[3], "game", g.Name, new AppVolume { Volume = g.Volume, Muted = g.Muted }, 1)));
+            return lines;
+        }
+
+        // Somebody in the call, as a tile. It has their Discord id, so taps and the green speaking border work as on the Discord page.
+        static string PersonLine(int slot, Participant p)
+        {
+            return string.Join("\t", "K", slot, p.Id, Text.Field(p.Name, 30), "", "", p.Volume, 0, 0, 5 + (p.Muted ? 2 : 0) + (p.Speaking ? 8 : 0));
         }
 
         static List<Participant> DemoPeople()
@@ -1980,7 +2101,7 @@ namespace HoboDeck
                 if (key == "" && config.SecretEnc == null) { note.Text = "The Client Secret is needed too."; return; }
                 config.SetApp(clientId, key);
                 setup.Close();
-                lock (views) foreach (DeckView v in views.Values) v.Tab = 0;   // the Discord page, to see it connect
+                lock (views) foreach (DeckView v in views.Values) { v.Tab = Math.Max(0, PagesOf(v).Discord); v.Sub = null; }   // the Discord page, to see it connect
                 StartDiscord();
                 if (tilesForm != null) tilesForm.ShowDiscord();
                 decks.Refresh();

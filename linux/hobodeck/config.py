@@ -120,7 +120,8 @@ class Config:
         for p in d["Pages"]:
             if p["Profile"] not in names:
                 p["Profile"] = names[0]
-        if not d["Pages"] and not d["ClientId"]:
+        self.add_discord_pages()
+        if not any(not p["Hidden"] and (d["ClientId"] or not p["Discord"]) for p in d["Pages"]):
             self.set_pages(names[0], [tiles.starter_page()])
 
     def __getitem__(self, name):
@@ -130,6 +131,8 @@ class Config:
     def set(self, **values):
         with self.gate:
             self.d.update(values)
+            if "ClientId" in values:
+                self.add_discord_pages()
             self.save()
 
     # ---- Saving. Sliders change things many times a second, so the file is written once they pause. ----
@@ -171,14 +174,39 @@ class Config:
     def discord_ready(self):
         return bool(self["ClientId"])
 
+    def add_discord_pages(self):
+        """Once Discord is set up every deck has a page for it, first in its list until it is moved."""
+        with self.gate:
+            for p in self.d["Profiles"] if self.d["ClientId"] else ():
+                if not any(x["Discord"] and x["Profile"] == p["Name"] for x in self.d["Pages"]):
+                    self.set_pages(p["Name"], [{**tiles.discord_page(), "Hidden": not p["Discord"]}] + self.pages_copy(p["Name"]))
+
+    def _has(self, profile, page):
+        return page["Profile"] == profile and (not page["Discord"] or bool(self.d["ClientId"]))
+
     def pages_copy(self, profile):
         with self.gate:
-            return copy.deepcopy([p for p in self.d["Pages"] if p["Profile"] == profile])
+            return copy.deepcopy([p for p in self.d["Pages"] if self._has(profile, p)])
+
+    def place_of(self, profile, page):
+        """Where a profile's page is in the whole list, or None."""
+        with self.gate:
+            its = [i for i, p in enumerate(self.d["Pages"]) if self._has(profile, p)]
+            return its[page] if page < len(its) else None
 
     def set_pages(self, profile, pages):
-        """Pages keep their places in the whole list, as the tiles' ids on the deck are made from those."""
+        """Pages keep their places in the whole list, as the tiles' ids on the deck are made from those. The Discord page stays
+        whatever the list says, and there is never a second one."""
         with self.gate:
             fresh = [{**tiles.normalise_page(p), "Profile": profile} for p in pages]
+            had = next((p for p in self.d["Pages"] if p["Discord"] and p["Profile"] == profile), None)
+            its = next((p for p in fresh if p["Discord"]), None)
+            fresh = [p for p in fresh if not p["Discord"] or p is its]
+            if had and not its:
+                its = had
+                fresh.insert(0, had)
+            if its:     # for versions from before there was such a page
+                self._profile(profile)["Discord"] = not its["Hidden"]
             out = []
             for p in self.d["Pages"]:
                 if p["Profile"] != profile:
@@ -192,9 +220,13 @@ class Config:
         self.set(Alerts=[r for r in map(alerts.normalise, copy.deepcopy(rules)) if r])
 
     def send_page(self, page, deck):
-        """Puts a copy of a page after another deck's own. Returns the name it has there."""
+        """Puts a copy of a page after another deck's own. Returns the name it has there. A Discord page is already there, so it
+        only takes on this one's settings and square."""
         with self.gate:
             profile = self.profile_of(deck)
+            if page["Discord"]:
+                self.set_pages(profile, [{**page, "First": p["First"]} if p["Discord"] else p for p in self.pages_copy(profile)])
+                return page["Name"]
             theirs = tiles.add_pages(self.pages_copy(profile), [copy.deepcopy(page)])
             self.set_pages(profile, theirs)
             return theirs[-1]["Name"]
@@ -207,19 +239,24 @@ class Config:
             return self._profile(self.screen(deck)["Profile"])["Name"]
 
     def pages_of(self, deck, always_discord=False):
-        """What a deck can show: (1 with the Discord page otherwise 0, [(place in the whole list, page)...])."""
+        """What a deck can show: [(place in the whole list, page)...], without its Discord page if that is hidden."""
         with self.gate:
-            p = self._profile(self.screen(deck)["Profile"])
-            offset = 1 if always_discord or (self.discord_ready and p["Discord"]) else 0
-            return offset, [(i, page) for i, page in enumerate(self.d["Pages"]) if page["Profile"] == p["Name"]]
+            name = self._profile(self.screen(deck)["Profile"])["Name"]
+            its = [(i, p) for i, p in enumerate(self.d["Pages"]) if p["Profile"] == name
+                   and (not p["Discord"] or always_discord or (self.discord_ready and not p["Hidden"]))]
+            if always_discord and not any(p["Discord"] for _, p in its):
+                its.insert(0, (len(self.d["Pages"]), tiles.discord_page()))    # only for show, so after everybody's and never saved
+            return its
 
     def discord_in(self, profile):
-        return self._profile(profile)["Discord"]
+        with self.gate:
+            return self.discord_ready and any(p["Discord"] and not p["Hidden"] and p["Profile"] == profile for p in self.d["Pages"])
 
     def set_discord_in(self, profile, on):
         with self.gate:
             self._profile(profile)["Discord"] = on
-            self.save()
+            self.add_discord_pages()
+            self.set(Pages=[{**p, "Hidden": not on} if p["Discord"] and p["Profile"] == profile else p for p in self.d["Pages"]])
 
     # ---- Decks ----
 

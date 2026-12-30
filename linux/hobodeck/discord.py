@@ -18,6 +18,13 @@ CHANNEL_EVENTS = ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELET
 
 
 NOTE_SCOPE = "rpc.notifications.read"
+# TOGGLE_SCREENSHARE and TOGGLE_VIDEO are not in Discord's own documents, but in docs.discord.food's.
+CALL_SCOPES = ["rpc.screenshare.read", "rpc.screenshare.write", "rpc.video.read", "rpc.video.write"]
+
+
+def extra(what):
+    """Does Discord have to allow this, apart from the rest?"""
+    return what not in ("deafen", "leave")
 
 
 class SetupError(Exception):
@@ -57,6 +64,10 @@ class Discord:
         self.rooms, self.servers, self.waiting = {}, {}, []      # used under gate
         self.wants_notes = lambda: False      # is there an alert for messages? Discord has to allow those, apart from the rest
         self.notes_on = self.notes_refused = self.asked_notes = False
+        self.wants_call = lambda: False       # is there a tile for streaming or the camera?
+        self.can_stream = self.can_film = self.asked_call = False
+        self.plain = False                    # ask only for the usual, as Discord turned the rest down
+        self.asking, self.answered, self.awaited, self.agreed = threading.Lock(), threading.Event(), None, True
         self.opened, self.opened_channel = threading.Event(), None
         self.sock = None
         self.status = "Starting"
@@ -72,6 +83,7 @@ class Discord:
             self.self_id = self.channel = self.channel_name = None
             self.mute = None            # None until Discord has said
             self.deaf = False
+            self.streaming = self.filming = None    # None until Discord has said
             self.tried_refresh = False
 
     # ---- What the deck shows ----
@@ -85,7 +97,47 @@ class Discord:
         with self.gate:
             return None if self.mute is None else self.mute or self.deaf
 
+    @property
+    def self_deafened(self):
+        with self.gate:
+            return None if self.mute is None else bool(self.deaf)
+
+    def allowed(self, what):
+        return not extra(what) or (self.can_film if what == "camera" else self.can_stream)
+
     # ---- What the deck does ----
+
+    def toggle_deafen(self):
+        with self.gate:
+            if self.mute is None:
+                return False
+            self.deaf = on = not self.deaf
+        return self._try("SET_VOICE_SETTINGS", {"deaf": on})
+
+    def toggle_stream(self, pid=0):
+        """pid: the program to show, or 0 to be asked in Discord."""
+        return self._ask("TOGGLE_SCREENSHARE", {"pid": pid} if pid else {})
+
+    def toggle_camera(self):
+        return self._ask("TOGGLE_VIDEO", {})
+
+    def leave_call(self):
+        return self._ask("SELECT_VOICE_CHANNEL", {"channel_id": None})
+
+    def _ask(self, cmd, args, wait=1.5):
+        """False if Discord turns it down. It may not answer until something has been chosen there, so silence is not a no."""
+        with self.asking:
+            self.answered.clear()
+            self.agreed, self.awaited = True, cmd
+            try:
+                self._send(cmd, args)
+                self.answered.wait(wait)
+            except OSError as e:
+                log("discord %s failed: %s" % (cmd, e))
+                return False
+            finally:
+                self.awaited = None
+            return self.agreed
 
     def toggle_self_mute(self):
         """Like the microphone button in Discord: unmuting also undeafens."""
@@ -167,7 +219,7 @@ class Discord:
 
     def reauthorise(self):
         """After the setup window: drop the connection and authorise afresh."""
-        self.ask_user = True
+        self.ask_user, self.plain = True, False
         s = self.sock
         if s:
             try:
@@ -204,7 +256,7 @@ class Discord:
                 s, self.sock = self.sock, None
                 if s:
                     s.close()
-                self.notes_on = False
+                self.notes_on = self.can_stream = self.can_film = False
                 self._clear()   # Discord itself puts every volume back when the app disconnects
                 self.changed()
             self.wake.wait(wait)
@@ -237,7 +289,7 @@ class Discord:
                     raise SetupError("Discord rejected the client ID")
                 raise OSError("closed: %s" % msg.get("message"))
             if op == 1:
-                self._handle(msg.get("cmd"), msg.get("evt"), msg.get("data") or {})
+                self._handle(msg.get("cmd"), msg.get("evt"), msg.get("data") or {}, msg.get("nonce"))
 
     def _exactly(self, n):
         got = b""
@@ -256,7 +308,7 @@ class Discord:
             s.sendall(struct.pack("<II", op, len(body)) + body)
 
     def _send(self, cmd, args, **more):
-        self._write(1, {"cmd": cmd, "args": args, "nonce": str(uuid.uuid4()), **more})
+        self._write(1, {"cmd": cmd, "args": args, "nonce": "%s %s" % (more.get("evt") or cmd, uuid.uuid4()), **more})     # it comes back with an error, which does not say what for
 
     def _try(self, cmd, args):
         try:
@@ -267,8 +319,13 @@ class Discord:
         self.changed()
         return True
 
-    def _handle(self, cmd, evt, data):
+    def _handle(self, cmd, evt, data, nonce=None):
+        if cmd and cmd == self.awaited:
+            self.agreed = evt != "ERROR"
+            self.answered.set()
         if evt == "ERROR":
+            if cmd in ("SUBSCRIBE", "UNSUBSCRIBE"):
+                log("discord refused %s" % (nonce or "").split(" ")[0])
             self._error(cmd, data)
         elif cmd == "DISPATCH":
             self._event(evt, data)
@@ -285,7 +342,13 @@ class Discord:
             self._send("GET_SELECTED_VOICE_CHANNEL", {})
             self._send("SUBSCRIBE", {}, evt="VOICE_SETTINGS_UPDATE")
             self._send("GET_VOICE_SETTINGS", {})
-            self.notes_on = NOTE_SCOPE in (data.get("scopes") or [])
+            have = data.get("scopes") or []
+            self.can_stream, self.can_film = "rpc.screenshare.write" in have, "rpc.video.write" in have
+            if "rpc.screenshare.read" in have:
+                self._send("SUBSCRIBE", {}, evt="SCREENSHARE_STATE_UPDATE")
+            if "rpc.video.read" in have:
+                self._send("SUBSCRIBE", {}, evt="VIDEO_STATE_UPDATE")
+            self.notes_on = NOTE_SCOPE in have
             if self.notes_on:
                 self.notes_refused = False
                 self._send("SUBSCRIBE", {}, evt="NOTIFICATION_CREATE")
@@ -317,9 +380,14 @@ class Discord:
         if cmd in ("GET_CHANNEL", "GET_GUILD"):
             self._tell_waiting(True)
             return
-        if cmd == "AUTHORIZE" and self.asked_notes and self.config.has("discord-access"):
-            self.notes_refused, self.ask_user = True, False     # carry on with what was allowed before
-            raise OSError("messages were not allowed")
+        if cmd == "AUTHORIZE" and (self.asked_notes or self.asked_call):
+            if self.config.has("discord-access"):
+                self.notes_refused, self.ask_user = self.notes_refused or self.asked_notes, False     # carry on with what was allowed before
+                raise OSError("the extra permission was not given")
+            # Nothing was allowed before, so call volumes should not be lost for the sake of the rest.
+            self.plain = True
+            self._authorise()
+            return
         if cmd == "AUTHENTICATE":
             if not self.tried_refresh and self.config.has("discord-refresh"):
                 self.tried_refresh = True
@@ -336,11 +404,17 @@ class Discord:
     def _event(self, evt, data):
         if evt == "READY":
             if self.ask_user or not self.config.has("discord-access"):
-                self._say("Approve the request in Discord")
-                self.asked_notes = self.wants_notes()
-                self._send("AUTHORIZE", {"client_id": self.config["ClientId"], "scopes": ["rpc", "rpc.voice.read", "rpc.voice.write"] + [NOTE_SCOPE] * self.asked_notes})
+                self._authorise()
             else:
                 self._authenticate()
+        elif evt in ("SCREENSHARE_STATE_UPDATE", "VIDEO_STATE_UPDATE"):
+            if isinstance(data.get("active"), bool):
+                with self.gate:
+                    if evt == "VIDEO_STATE_UPDATE":
+                        self.filming = data["active"]
+                    else:
+                        self.streaming = data["active"]
+                self.changed()
         elif evt == "VOICE_CHANNEL_SELECT":
             self._send("GET_SELECTED_VOICE_CHANNEL", {})
         elif evt == "NOTIFICATION_CREATE":
@@ -398,6 +472,13 @@ class Discord:
         for n in ready:
             self.notified(n)
 
+    def _authorise(self):
+        self._say("Approve the request in Discord")
+        self.asked_notes = not self.plain and self.wants_notes()
+        self.asked_call = not self.plain and self.wants_call()
+        self._send("AUTHORIZE", {"client_id": self.config["ClientId"], "scopes": ["rpc", "rpc.voice.read", "rpc.voice.write"]
+                                 + [NOTE_SCOPE] * self.asked_notes + CALL_SCOPES * self.asked_call})
+
     def _authenticate(self):
         self._send("AUTHENTICATE", {"access_token": self.config.secret("discord-access")})
 
@@ -433,6 +514,8 @@ class Discord:
             old, self.channel = self.channel, channel.get("id")
             self.channel_name = (channel.get("name") or "Private call") if self.channel else None
             self.people = {}
+            if not self.channel:
+                self.streaming = self.filming = None    # both end with the call
         self._set_volumes(back)
         if old != self.channel:
             for where, cmd in ((old, "UNSUBSCRIBE"), (self.channel, "SUBSCRIBE")):

@@ -30,6 +30,18 @@ namespace HoboDeck
         public bool Noise, Echo, PushToTalk;
     }
 
+    // What the Discord call tile can do. stream shows the game being played, or without one asks in Discord what to show; game never asks.
+    static class DiscordCall
+    {
+        public static readonly string[] Args = { "stream", "game", "camera", "deafen", "leave" };
+        public static readonly string[] Names = { "Start / stop streaming (the game, or choose)", "Only stream the game being played", "Camera on / off", "Deafen (hear nobody)", "Leave the call" };
+        public static readonly string[] Labels = { "Stream", "Stream game", "Camera", "Deafen", "Leave call" };
+        public static int Which(string arg) { return Math.Max(0, Array.IndexOf(Args, arg)); }
+        public static string Same(string arg) { return arg == "deafen" || arg == "leave" || arg == "camera" ? arg : "stream"; }
+        // Does Discord have to allow it, apart from the rest?
+        public static bool Extra(string arg) { return arg != "deafen" && arg != "leave"; }
+    }
+
     class Discord
     {
         const string RedirectUri = "http://localhost";
@@ -69,6 +81,15 @@ namespace HoboDeck
         bool triedRefresh;
         bool? selfMute;          // null until Discord has said
         bool selfDeaf;
+        // TOGGLE_SCREENSHARE and TOGGLE_VIDEO are not in Discord's own documents, but in docs.discord.food's.
+        static readonly string[] CallScopes = { "rpc.screenshare.read", "rpc.screenshare.write", "rpc.video.read", "rpc.video.write" };
+        public Func<bool> WantsCall = () => false;   // is there a tile for streaming or the camera?
+        volatile bool canStream, canFilm, askedCall, plain;   // plain: ask only for the usual, as Discord turned the rest down
+        bool? streaming, filming;                    // null until Discord has said
+        readonly object asking = new object();
+        readonly AutoResetEvent answered = new AutoResetEvent(false);
+        volatile string awaited;
+        volatile bool agreed;
         VoiceSetup voice;        // replaced, never changed; null until Discord has said
 
         public Discord(Config config) { this.config = config; }
@@ -79,6 +100,46 @@ namespace HoboDeck
 
         // Your own microphone in Discord: true while muted (or deafened), null while not connected.
         public bool? SelfMuted { get { lock (gate) return selfMute == null ? (bool?)null : selfMute.Value || selfDeaf; } }
+
+        public bool? SelfDeafened { get { lock (gate) return selfMute == null ? (bool?)null : selfDeaf; } }
+        public bool? Streaming { get { lock (gate) return streaming; } }
+        public bool? Filming { get { lock (gate) return filming; } }
+        public bool Allowed(string what) { return !DiscordCall.Extra(what) || (what == "camera" ? canFilm : canStream); }
+
+        public bool ToggleDeafen()
+        {
+            bool on;
+            lock (gate)
+            {
+                if (selfMute == null) return false;
+                selfDeaf = on = !selfDeaf;
+            }
+            try { Send("SET_VOICE_SETTINGS", new Dictionary<string, object> { { "deaf", on } }); }
+            catch (Exception e) { Log.Write("discord deafen failed: " + e.Message); return false; }
+            Changed();
+            return true;
+        }
+
+        // pid: the program to show, or 0 to be asked in Discord.
+        public bool ToggleStream(int pid) { return Ask("TOGGLE_SCREENSHARE", pid == 0 ? new Dictionary<string, object>() : new Dictionary<string, object> { { "pid", pid } }); }
+        public bool ToggleCamera() { return Ask("TOGGLE_VIDEO", new Dictionary<string, object>()); }
+        public bool LeaveCall() { return Ask("SELECT_VOICE_CHANNEL", new Dictionary<string, object> { { "channel_id", null } }); }
+
+        // False if Discord turns it down. It may not answer until something has been chosen there, so silence is not a no.
+        bool Ask(string cmd, Dictionary<string, object> args)
+        {
+            lock (asking)
+            {
+                answered.Reset();
+                agreed = true;
+                awaited = cmd;
+                try { Send(cmd, args); }
+                catch (Exception e) { awaited = null; Log.Write("discord " + cmd + " failed: " + e.Message); return false; }
+                answered.WaitOne(1500);
+                awaited = null;
+                return agreed;
+            }
+        }
 
         // Like the microphone button in Discord: unmuting also undeafens.
         public bool ToggleSelfMute()
@@ -238,6 +299,7 @@ namespace HoboDeck
         public void Reauthorise()
         {
             askUser = true;
+            plain = false;
             NamedPipeClientStream p = pipe;
             if (p != null) p.Dispose();
             wake.Set();
@@ -275,9 +337,9 @@ namespace HoboDeck
                 {
                     if (pipe != null) pipe.Dispose();
                     pipe = null;
-                    notesOn = false;
+                    notesOn = canStream = canFilm = false;
                     // Discord itself puts every volume back when the app disconnects.
-                    lock (gate) { people.Clear(); channelId = channelName = null; whisper.Clear(); whispering = false; selfMute = null; selfDeaf = false; voice = null; }
+                    lock (gate) { people.Clear(); channelId = channelName = null; whisper.Clear(); whispering = false; selfMute = null; selfDeaf = false; streaming = filming = null; voice = null; }
                     Changed();
                 }
                 wake.WaitOne(3000);
@@ -355,7 +417,8 @@ namespace HoboDeck
             string cmd = Str(msg, "cmd"), evt = Str(msg, "evt");
             var data = Obj(msg, "data");
 
-            if (evt == "ERROR") { HandleError(cmd, data); return; }
+            if (evt == "ERROR") { if (cmd != null && cmd == awaited) { agreed = false; answered.Set(); } if (cmd == "SUBSCRIBE" || cmd == "UNSUBSCRIBE") Log.Write("discord refused " + (Str(msg, "nonce") ?? "").Split(' ')[0]); HandleError(cmd, data); return; }
+            if (cmd != null && cmd == awaited) answered.Set();
             if (cmd == "DISPATCH") { HandleEvent(evt, data); return; }
 
             switch (cmd)
@@ -372,9 +435,14 @@ namespace HoboDeck
                     lock (gate) { rooms.Clear(); servers.Clear(); }
                     SetStatus("Not in a voice channel");
                     object allowed;
-                    notesOn = false;
+                    var have = new List<string>();
                     if (data.TryGetValue("scopes", out allowed) && allowed is System.Collections.IEnumerable)
-                        foreach (object s in (System.Collections.IEnumerable)allowed) if (NoteScope.Equals(s)) notesOn = true;
+                        foreach (object s in (System.Collections.IEnumerable)allowed) have.Add(s as string);
+                    notesOn = have.Contains(NoteScope);
+                    canStream = have.Contains("rpc.screenshare.write");
+                    canFilm = have.Contains("rpc.video.write");
+                    if (have.Contains("rpc.screenshare.read")) Subscribe("SCREENSHARE_STATE_UPDATE", null, true);
+                    if (have.Contains("rpc.video.read")) Subscribe("VIDEO_STATE_UPDATE", null, true);
                     if (notesOn) { notesRefused = false; Subscribe("NOTIFICATION_CREATE", null, true); }
                     Subscribe("VOICE_CHANNEL_SELECT", null, true);
                     Send("GET_SELECTED_VOICE_CHANNEL", new Dictionary<string, object>());
@@ -424,12 +492,19 @@ namespace HoboDeck
             Log.Write("discord " + cmd + " error " + Str(data, "code") + ": " + why);
             if (cmd == "SELECT_TEXT_CHANNEL") { opened.Set(); return; }
             if (cmd == "GET_CHANNEL" || cmd == "GET_GUILD") { TellWaiting(true); return; }
-            if (cmd == "AUTHORIZE" && askedNotes && config.AccessToken != null)
+            if (cmd == "AUTHORIZE" && (askedNotes || askedCall) && config.AccessToken != null)
             {
                 // Carry on with what was allowed before.
-                notesRefused = true;
+                notesRefused |= askedNotes;
                 askUser = false;
-                throw new IOException("messages were not allowed");
+                throw new IOException("the extra permission was not given");
+            }
+            if (cmd == "AUTHORIZE" && (askedNotes || askedCall))
+            {
+                // Nothing was allowed before, so call volumes should not be lost for the sake of the rest.
+                plain = true;
+                Authorise();
+                return;
             }
             if (cmd == "AUTHENTICATE")
             {
@@ -470,6 +545,13 @@ namespace HoboDeck
                 case "VOICE_SETTINGS_UPDATE":
                     VoiceSettings(data);
                     break;
+                case "SCREENSHARE_STATE_UPDATE":
+                case "VIDEO_STATE_UPDATE":
+                    object active;
+                    if (data == null || !data.TryGetValue("active", out active) || !(active is bool)) break;
+                    lock (gate) if (evt == "VIDEO_STATE_UPDATE") filming = (bool)active; else streaming = (bool)active;
+                    Changed();
+                    break;
                 case "VOICE_STATE_CREATE":
                 case "VOICE_STATE_UPDATE":
                     if (Merge(data)) Changed();
@@ -505,9 +587,11 @@ namespace HoboDeck
         void Authorise()
         {
             SetStatus("Approve the request in Discord");
-            askedNotes = WantsNotes();
+            askedNotes = !plain && WantsNotes();
+            askedCall = !plain && WantsCall();
             var scopes = new List<string>(Scopes);
             if (askedNotes) scopes.Add(NoteScope);
+            if (askedCall) scopes.AddRange(CallScopes);
             Send("AUTHORIZE", new Dictionary<string, object> { { "client_id", config.ClientId }, { "scopes", scopes.ToArray() } });
         }
 
@@ -553,6 +637,7 @@ namespace HoboDeck
                 string name = Str(channel, "name");
                 channelName = id == null ? null : string.IsNullOrEmpty(name) ? "Private call" : name;
                 people.Clear();
+                if (id == null) streaming = filming = null;   // both end with the call
             }
             if (back != null) SetVolumes(back);
             if (old != id)
@@ -653,7 +738,7 @@ namespace HoboDeck
             var args = new Dictionary<string, object>();
             if (channel != null) args["channel_id"] = channel;
             Write(1, new Dictionary<string, object> {
-                { "cmd", on ? "SUBSCRIBE" : "UNSUBSCRIBE" }, { "evt", evt }, { "args", args }, { "nonce", Guid.NewGuid().ToString() }
+                { "cmd", on ? "SUBSCRIBE" : "UNSUBSCRIBE" }, { "evt", evt }, { "args", args }, { "nonce", evt + " " + Guid.NewGuid() }   // it comes back with an error, which does not say what for
             });
         }
 

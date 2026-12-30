@@ -42,7 +42,8 @@ class Deck:
         self.linked = self.stop = False
         self.version = 0
         self.view = None
-        self.dirty = True
+        self.dirty, self.looking = True, False
+        self.shown, self.shown_at = None, 0     # the Discord page the deck has now, or None for any other
         self.wake = os.eventfd(0, os.EFD_NONBLOCK | os.EFD_CLOEXEC)   # so the link can sleep until there is something to do
         self.outbox = deque()
         self.offline_told, self.offline_at = None, 0     # what it has been told to do without a PC, and when
@@ -58,6 +59,25 @@ class Deck:
     def refresh(self):
         self.dirty = True
         self.rouse()
+
+    def look(self):
+        """For readings that may not have changed."""
+        self.looking = True
+        self.rouse()
+
+    def due(self, page, looking, now):
+        """What to write of a page. The deck redraws only what changed on a page of tiles, but all of the Discord page, which
+        flashes. So when only looking, that one is left alone while it is the same, and otherwise sent every 5 seconds at most."""
+        begin = page[1].split("\t")
+        if "END" not in page or len(begin) < 6 or begin[5] != "D":
+            self.shown = None
+            return page
+        end = page.index("END") + 1
+        fresh = [x.rsplit("\t", 1)[0] if x.startswith("U\t") else x for x in page[:end]]     # who is speaking has been sent by itself
+        if looking and self.shown is not None and (fresh == self.shown or now - self.shown_at < 5):
+            return page[end:]
+        self.shown, self.shown_at = fresh, now
+        return page
 
     def rouse(self):
         try:
@@ -131,10 +151,15 @@ class Deck:
                         log("deck on %s stopped answering" % self.where)
                     return
                 if self.linked:
-                    if self.dirty:
-                        self.dirty = False
-                        self.outbox.clear()    # the full redraw includes who is speaking
-                        self._write(port, self.owner.render(self))
+                    if self.dirty or self.looking:
+                        looking = not self.dirty
+                        self.looking = False
+                        if not looking:     # if it has only just been set, it is for the next time round
+                            self.dirty = False
+                            self.outbox.clear()    # the full redraw includes who is speaking
+                        due = self.due(self.owner.render(self), looking, now)
+                        if due:
+                            self._write(port, due)
                     while self.outbox:
                         self._write(port, [self.outbox.popleft()])
                     if now - last_ping > 1:
